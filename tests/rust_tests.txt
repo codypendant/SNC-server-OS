@@ -4,6 +4,7 @@
 # the OPEN request, "in-memory mode" no --data-dir, "failover" everything the sync pair under witnesses does.
 
 test_server_cli.py : pass
+test_missing_log.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass

@@ -302,7 +302,7 @@ fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
     assert!(points.contains("reclaim") && points.contains("stream-remove"), "{points:?}");
     for plain in ["rename:3:kill", "dir-sync:3:kill", "header-write:3:kill", "header-write:3", "header-sync:3:kill"] {
         for to in [1, 2] {
-            cut(plain, to, "stream-remove:1:kill");
+            assert_eq!(cut(plain, to, "stream-remove:1:kill").1.as_deref(), Some("stream-remove"), "{plain}, {to}");
         }
     }
     // Nothing of it may stay unseen.

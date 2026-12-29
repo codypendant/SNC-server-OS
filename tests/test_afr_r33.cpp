@@ -46,6 +46,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "harness.h"
@@ -86,7 +87,12 @@ struct Built {
   std::vector<std::size_t> flush_at;  // offset where each flush starts
 };
 
-// A segment: header block, then flushes, each padded to a block.
+void put_frame(std::vector<u8>& b, const Frame& f) {
+  b.resize(b.size() + kFrameSize);
+  encode_frame(b.data() + b.size() - kFrameSize, f);
+}
+
+// A segment: header block, then flushes, each between its frames and padded to a block.
 Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes, u16 stream = 0) {
   Built b;
   b.bytes.assign(kBlock, 0);
@@ -100,6 +106,8 @@ Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes,
   std::memcpy(b.bytes.data(), &h, sizeof(h));
   for (const auto& f : flushes) {
     b.flush_at.push_back(b.bytes.size());
+    const Frame frame{f.front().lsn, f.back().lsn, h.seq};
+    put_frame(b.bytes, frame);
     for (const Rec& r : f) {
       std::vector<u8> payload(r.payload);
       for (u32 i = 0; i < r.payload; ++i) payload[i] = static_cast<u8>(r.lsn * 31 + i);
@@ -111,6 +119,7 @@ Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes,
       b.offs.push_back(at);
       b.ends.push_back(b.bytes.size());
     }
+    put_frame(b.bytes, frame);
     b.bytes.resize((b.bytes.size() + kBlock - 1) / kBlock * kBlock, 0);
   }
   return b;
@@ -1875,7 +1884,10 @@ void t38_seed_order() {
   for (long i = std::max(hist, auth) + 1; i < sb_first && i < n; ++i) {
     if (g_syncs[i] == "fsync dir") data_dir = i;
   }
-  bool ok = copy < n && files < copy && !ckpt_files.empty() && seq_dir < n && parent >= 0 &&
+  // The empty log its checkpoint asks for (rule E): the file, its name and its directory's.
+  const long header = before("fdatasync wal/s000/", sb_first), name = before("fsync wal/s000", header);
+  const bool log = header >= 0 && name >= 0 && at("fsync wal") < sb_first;
+  bool ok = log && copy < n && files < copy && !ckpt_files.empty() && seq_dir < n && parent >= 0 &&
             hist >= 0 && auth >= 0 && data_dir >= 0 &&
             std::find(g_syncs.begin() + files, g_syncs.begin() + copy, "fsync dir") != g_syncs.begin() + copy;
   for (const std::string& f : ckpt_files) ok = ok && at(f) < seq_dir;
@@ -1888,7 +1900,70 @@ void t38_seed_order() {
   CHECK(read_superblock(sd, &all).has_value() && all);
   rm_rf(sd);
   rm_rf(pd);
-  std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the data directory, both superblock files and the directory, before the first copy\n");
+  std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the log's first segment, the data directory, both superblock files and the directory, before the first copy\n");
+}
+
+// T39: the log must reach what its checkpoint holds (docs/RUST_STAGE2_DESIGN.md
+// section 3), here images newer than the LSN the log is replayed from. A seeded
+// directory begins there with an empty log, and may be promoted before it has
+// caught up; without that log it is refused, as an older build's seed that
+// died before it made one is.
+void t39_log_reaches_checkpoint() {
+  const std::string dir = fresh_dir("t39");
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, true));
+    eng.start();
+    const std::vector<ObjectID> ids = make_accounts(eng, 20);
+    const u64 seq = read_superblock(dir)->active_ckpt + 1;
+    Engine::debug_ckpt_walk_limit(1);
+    std::thread t([&] { eng.checkpoint(); });
+    while (::access(part_path(dir, seq, 0).c_str(), F_OK) != 0) ::usleep(1000);
+    transfers(eng, ids, 100, 39);
+    Engine::debug_ckpt_walk_limit(0);
+    t.join();
+    std::_Exit(0);
+  });
+  CHECK_EQ(code, 0);
+  const std::optional<Manifest> m = read_manifest(dir, read_superblock(dir)->active_ckpt);
+  const u64 start = m->start_lsn[0];
+  u64 newest = 0;
+  CHECK(scan_part(dir, m->seq, m->parts[0], space_of(dir), [&](const WalRecord& r, const u8*) { newest = std::max(newest, r.lsn); }));
+  CHECK(start == 21 && newest > start);
+  CHECK_EQ(count_accounts(dir), 20u);
+  auto refused = [&](const std::string& why) {
+    auto [c, e] = in_child(dir, [&] {
+      Engine eng(config(dir, false));
+      eng.start();
+    });
+    if (e.find(why) == std::string::npos) std::fprintf(stderr, "exit %d: %s\n", c, e.c_str());
+    CHECK_EQ(c, 128 + SIGABRT);
+    CHECK(e.find(why) != std::string::npos);
+  };
+  const std::vector<u64> segs = list_segments(dir, 0);
+  CHECK(segs.size() == 2 && segs[0] == 1);
+  CHECK_EQ(::unlink(segment_path(dir, 0, segs[1]).c_str()), 0);
+  const std::vector<u8> log = file_bytes(segment_path(dir, 0, 1));
+  auto end_at = [&](u64 lsn) {
+    std::vector<u8> b = log;
+    for (const Flush& f : flushes_of(log)) {
+      if (f.f.first_lsn >= lsn) std::fill(b.begin() + static_cast<long>(f.at), b.end(), 0);
+    }
+    put_file(segment_path(dir, 0, 1), b);
+  };
+  end_at(start - 5);
+  refused("WAL records missing from LSN " + std::to_string(start - 5) + ": the checkpoint was taken with the log up to LSN " +
+          std::to_string(newest) + ": ");
+  end_at(start);
+  refused("WAL records missing from LSN " + std::to_string(start) + ": ");
+  remove_stream(dir, 0);
+  refused("has no segment, but checkpoint " + std::to_string(m->seq) + " needs it from LSN 21 on");
+  WalConfig wc;
+  wc.data_dir = dir;
+  wc.uuid = space_of(dir);
+  WalStream(wc, 0, start);
+  CHECK_EQ(count_accounts(dir), 20u);
+  rm_rf(dir);
+  std::printf("T39: a log that ends before the checkpoint's start, or its newest image, is refused; a seed's empty log is not\n");
 }
 
 // T40: superblock slot placement (docs/AFR_D02_SB_PLACEMENT_DESIGN.md).
@@ -2084,6 +2159,7 @@ int main() {
   t36_refusals_and_init();
   t37_runtime_write_refuses_damaged_file();
   t38_seed_order();
+  t39_log_reaches_checkpoint();
   t40_superblock_placement();
   std::printf("test_afr_r33: OK\n");
   return 0;

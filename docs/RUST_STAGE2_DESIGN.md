@@ -159,6 +159,24 @@ is caught or missed by frames is unchanged. Stage 2 never writes into a used seg
 pre-written segments does not arise. A later design that reuses them must repeat the no-sync control, and
 replace rule C: it refuses a torn log if the segment holds old bytes behind it.
 
+**As built in C++ (S2-3).** The same rules, with these differences. (1) The newest image counts only for a stream whose
+first segment begins before `start_lsn`. A seeded log begins exactly there and may still be catching up with images its
+primary took later, and such a standby can be promoted. So a seeded node is not checked against its images until its
+next start with an older segment, and Rust needs the same exception with Stage 4. (2) A checkpoint now waits until the
+log is durable up to `start_lsn` - 1, not only up to its newest image, so a delete nobody was told of yet no longer
+makes a healthy directory look short. (3) A seed makes every stream's empty first segment before its superblock. (4) A
+start that finds no checkpoint takes one before it serves. Rule N stays Rust's own. (5) A node that does not sync its log
+(`wal_sync` off, tests only) is not checked for how far the log reaches.
+
+**Upgrade.** Stop the old build cleanly first. A directory that an older C++ build left behind when it was killed can
+be refused by the new one in two cases: it died in the gap of the paragraph "Where rule E alone would be wrong", or
+during a checkpoint with an unwritten delete. If no log file is missing or was touched, one clean start and stop of the
+old build cures both. RUN (`experiments/rust_stage2_entry/upgrade_cxx.py`), the old build killed after every step: of 136
+directories left by a start and by changes from 2 to 4 and 4 to 2 shards, 11 were refused with every count, and the cure
+worked for each; the others started with all accounts. 25 of 25 kills under writes with a checkpoint every second
+started with all accounts. A standby whose seeding an older build cut short is seeded again (11 of 16 such states with
+a superblock had no log yet and were refused with that advice).
+
 ### No checkpoint at all: rule N
 
 A missing checkpoint does not mean an empty space. Rust builds of Stage 1 answered writes without ever taking one, and
@@ -279,6 +297,14 @@ gets rule L (S2-4); one start with Rust cures that, except in the case above, so
 Rules E and L together say one thing: **the manifest decides which streams exist and where each begins.** Without a
 manifest, rule N accepts only a first start that provably never finished.
 
+**As built in C++ (S2-4):** the same checks, and the same order: the streams that will go lose their covered segments
+before the new checkpoint, and an error while a stream is removed ends the start. One guard is C++'s own. Its scan
+accepts an all-zero newest file under any name, where Rust's asks for the LSN at which the log ends. So C++ deletes a
+segment here only if a later real one begins at or before the start, or the whole log ends there. Without it, a stray
+file named exactly like the start LSN and a kill lost acknowledged objects (a case Duet named, RUN). `tests/test_missing_log.py`
+runs one set of cases on both servers: each lost file of section 3, a start and two changes of the shard count killed
+after every step, a leftover stream that does not belong, and stray files.
+
 ## 5. Slices and their tests
 
 Each slice is one pull request. All four touch reading or writing of the disk format, so each needs Codex and Duet.
@@ -345,8 +371,8 @@ Codex and Duet: please answer yes, no or defer for each. Items marked *cody* cha
 | **S2-6** | Write the long XXH3-64 ourselves instead of adding a library? | **Yes** |
 | **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block. Accepted by cody on 2026-12-29 with Duet's four conditions (`handoff/RUST_Build_Owner_Decision.md`) |
 
-Rust work does not wait for the C++ pull request. Until that one is merged, the shared test expects today's result of
-C++ and names it as a known difference.
+Rust work did not wait for the C++ pull request. That one brings the shared test `tests/test_missing_log.py`, and both
+engines pass it alike.
 
 ## 8. Answers to the reviews
 

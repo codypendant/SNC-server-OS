@@ -494,7 +494,12 @@ pub fn scan(
                 if off.is_multiple_of(BLOCK) {
                     break;
                 }
-                off = block_end; // padding after a flush
+                off = block_end; // padding after a flush: the next one opened this block with its frame (AFR-R-66)
+                if frame(&buf[off..]).is_none_or(|f| f.nonce != nonce) {
+                    let end = (off + BLOCK).min(buf.len());
+                    torn_tails += u64::from(buf[off..end].iter().any(|&b| b != 0));
+                    break;
+                }
             }
         }
         if let Some(r) = group.last() {

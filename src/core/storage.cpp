@@ -914,8 +914,8 @@ WalRecord record_at(const std::vector<u8>& buf, std::size_t off) {
 // drops (AFR-R-33).
 class SegmentWalk {
  public:
-  SegmentWalk(const std::vector<u8>& buf, u64 expected) : buf_(buf), expected_(expected) {}
-  // false at the end, with `group` holding any group cut off there.
+  SegmentWalk(const std::vector<u8>& buf, u64 nonce, u64 expected) : buf_(buf), nonce_(nonce), expected_(expected) {}
+  // false at the end, with `group` holding any group cut off there. Not called again.
   bool next_group(std::vector<std::size_t>& group) {
     group.clear();
     while (off_ + sizeof(WalRecord) <= buf_.size()) {
@@ -930,14 +930,18 @@ class SegmentWalk {
         // are block-padded and only one is in flight per stream, so nothing
         // written can follow it.
         if (off_ % kBlock == 0 && all_zero(buf_.data() + off_, std::min(off_ + kBlock, buf_.size()) - off_)) break;
-        // Zero padding to the end of a flushed block: skip to the next block.
-        const std::size_t block_end = (off_ / kBlock + 1) * kBlock;
-        if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
+        // Zero padding to the end of a flushed block: skip to the next block,
+        // which the next flush opened with its frame. Records without one are
+        // the rest of a torn flush, or a client's bytes (AFR-R-66).
+        const std::size_t block_end = std::min((off_ / kBlock + 1) * kBlock, buf_.size());
+        if (!all_zero(buf_.data() + off_, block_end - off_)) {
           torn_ = true;
           break;
         }
         off_ = block_end;
-        continue;
+        if (check_frame(buf_.data() + off_, buf_.size() - off_, &f) != 0 && f.nonce == nonce_) continue;
+        torn_ = !all_zero(buf_.data() + off_, std::min(off_ + kBlock, buf_.size()) - off_);
+        break;
       }
       const WalRecord r = record_at(buf_, off_);
       if (expected_ != 0 && r.lsn != expected_) {
@@ -950,15 +954,16 @@ class SegmentWalk {
       // One op's records are flushed together, so a group never spans segments.
       if (!(r.flags & kRecGroupNext)) return true;
     }
-    off_ = buf_.size();
     return false;
   }
+  std::size_t offset() const { return off_; }
   bool torn() const { return torn_; }
   u64 expected() const { return expected_; }
 
  private:
   const std::vector<u8>& buf_;
   std::size_t off_ = kBlock;
+  u64 nonce_;
   u64 expected_;
   bool torn_ = false;
 };
@@ -967,21 +972,66 @@ class SegmentWalk {
 // in flight per stream, so a frame of this segment whose flush starts above
 // the end of the log `e` proves every LSN below that start was durable: the
 // missing records are damage, not a torn tail. The whole segment is searched,
-// since the walk can step over such a frame before it stops.
-void refuse_lost_flushes(const std::vector<u8>& buf, u64 nonce, u64 e, const std::string& path) {
+// since the walk can step over such a frame before it stops, at `end`.
+// Rule C (docs/RUST_STAGE2_DESIGN.md): nothing follows the flush the log ended
+// in, and only its closing frame is left behind `end`. With both there, the
+// walk stopped in the flush before, which was acknowledged.
+void refuse_lost_flushes(const std::vector<u8>& buf, u64 nonce, u64 e, std::size_t end, const std::string& path) {
+  auto refuse = [&](const std::string& why) {
+    storage_fatal("acknowledged WAL records missing from LSN " + std::to_string(e) + " (" + why + "): " + path);
+  };
+  std::size_t closing = 0, later = 0;
   for (std::size_t at = kBlock; at + kFrameSize <= buf.size(); at += 8) {
     u32 len;
     std::memcpy(&len, buf.data() + at + 4, 4);
     Frame f;
     if (len != kFrameSize || check_frame(buf.data() + at, buf.size() - at, &f) == 0) continue;
-    if (f.nonce == nonce && f.last_lsn >= f.first_lsn && f.first_lsn > e) {
-      storage_fatal("acknowledged WAL records missing from LSN " + std::to_string(e) + " (frame for LSN " +
-                    std::to_string(f.first_lsn) + " at offset " + std::to_string(at) + "): " + path);
-    }
+    if (f.nonce != nonce || f.last_lsn < f.first_lsn) continue;
+    if (f.first_lsn > e) refuse("frame for LSN " + std::to_string(f.first_lsn) + " at offset " + std::to_string(at));
+    if (at < end || f.last_lsn < e) continue;
+    if (closing == 0) closing = at;
+    else if (later == 0) later = at;
   }
+  if (closing == 0) return;
+  for (std::size_t at = (closing + kFrameSize + kBlock - 1) / kBlock * kBlock; later == 0 && at < buf.size(); ++at) {
+    if (buf[at] != 0) later = at;
+  }
+  if (later != 0) refuse("a later flush at offset " + std::to_string(later));
 }
 
 }  // namespace
+
+namespace {
+void remove_synced(const std::string& path, const std::string& in, int (*remove)(const char*)) {
+  if (remove(path.c_str()) != 0 && errno != ENOENT) storage_fatal("cannot remove " + path);
+  fsync_dir(in);
+}
+
+// Segment `i` lies wholly below `from_lsn`: a later real segment (not a stray
+// under a segment name, AFR-R-48) starts at or before it.
+bool covered(const std::string& d, u16 stream, const std::vector<u64>& segs, std::size_t i, u64 from_lsn,
+             const Uuid& uuid) {
+  for (std::size_t j = i + 1; j < segs.size() && segs[j] <= from_lsn; ++j) {
+    if (segment_header_ok(d, stream, segs[j], uuid)) return true;
+  }
+  return false;
+}
+}  // namespace
+
+void remove_covered(const std::string& d, u16 stream, u64 start_lsn, u64 end_lsn, const Uuid& uuid) {
+  const std::vector<u64> segs = list_segments(d, stream);
+  for (std::size_t i = 0; i + 1 < segs.size(); ++i) {
+    if (end_lsn > start_lsn && !covered(d, stream, segs, i, start_lsn, uuid)) break;
+    remove_synced(segment_path(d, stream, segs[i]), stream_dir(d, stream), ::unlink);
+  }
+}
+
+void remove_stream(const std::string& d, u16 stream) {
+  const std::string dir = stream_dir(d, stream);
+  for (u64 first : list_segments(d, stream)) remove_synced(segment_path(d, stream, first), dir, ::unlink);
+  remove_synced(spare_path(d, stream), dir, ::unlink);
+  remove_synced(dir, d + "/wal", ::rmdir);
+}
 
 StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uuid& uuid,
                        const RecordFn& fn, bool synced) {
@@ -990,23 +1040,18 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
   u64 expected = 0;  // next LSN the stream must continue with; 0 = not started
   std::vector<u8> buf;
   std::vector<std::size_t> group;
-  // Covered entirely by the checkpoint: a later real segment (not a stray
-  // under a segment name, AFR-R-48) starts at or before from_lsn. Not read.
-  auto covered = [&](std::size_t si) {
-    for (std::size_t j = si + 1; j < segs.size() && segs[j] <= from_lsn; ++j) {
-      if (segment_header_ok(d, stream, segs[j], uuid)) return true;
-    }
-    return false;
-  };
   for (std::size_t si = 0; si < segs.size(); ++si) {
-    if (covered(si)) continue;
+    if (covered(d, stream, segs, si, from_lsn, uuid)) continue;  // by the checkpoint
     std::string path = segment_path(d, stream, segs[si]);
     if (!read_file(path, buf)) storage_fatal("cannot read WAL segment " + path);
     FileHeader h{};
     if (buf.size() >= sizeof(h)) std::memcpy(&h, buf.data(), sizeof(h));
     if (buf.size() < kBlock || !header_ok(h, kWalMagic, stream, uuid)) {
       // A crash while creating the newest segment leaves it empty or zero.
-      if (si + 1 == segs.size() && all_zero(buf.data(), buf.size())) break;
+      if (si + 1 == segs.size() && all_zero(buf.data(), buf.size())) {
+        if (expected == 0) expected = segs[si];
+        break;
+      }
       FileHeader c = h;
       c.crc32c = 0;
       if (std::memcmp(h.magic, kWalMagic, 8) == 0 && crc32c(&c, sizeof(c)) == h.crc32c && h.format != kFormatVersion) {
@@ -1018,7 +1063,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     if (expected != 0 && h.first_lsn != expected) {
       storage_fatal("WAL gap before segment (spec C4): " + path);
     }
-    SegmentWalk w(buf, expected);
+    SegmentWalk w(buf, h.seq, expected);
     while (true) {
       const bool whole = w.next_group(group);
       if (group.empty()) break;
@@ -1042,9 +1087,10 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
       }
     }
     if (w.torn()) ++out.torn_tails;
-    expected = w.expected();
-    if (synced) refuse_lost_flushes(buf, h.seq, expected != 0 ? expected : h.first_lsn, path);
+    expected = w.expected() != 0 ? w.expected() : h.first_lsn;
+    if (synced) refuse_lost_flushes(buf, h.seq, expected, w.offset(), path);
   }
+  out.next_lsn = expected;
   return out;
 }
 
@@ -1067,7 +1113,7 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
     if (buf.size() < kBlock) return false;
     std::memcpy(&h, buf.data(), sizeof(h));
     if (!header_ok(h, kWalMagic, stream, uuid)) return false;
-    SegmentWalk w(buf, 0);
+    SegmentWalk w(buf, h.seq, 0);
     u32 seen = 0;
     while (next < to_lsn) {
       const bool whole = w.next_group(group);
@@ -1117,6 +1163,29 @@ bool scan_part(const std::string& d, u64 seq, const Manifest::Part& p, const Uui
 
 // ---- WAL writer -------------------------------------------------------------------
 
+namespace {
+// `spare.tmp`, sized, all zero and synced; the caller syncs its directory.
+int make_spare(const std::string& dir, u16 stream, u64 bytes, bool try_direct, bool* direct) {
+  const std::string path = spare_path(dir, stream);
+  ::unlink(path.c_str());  // a leftover spare from an earlier run
+  const int flags = O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC;
+  int fd = -1;
+  if (try_direct) {
+    fd = ::open(path.c_str(), flags | O_DIRECT, 0644);
+    if (fd < 0 && errno == EINVAL) ::unlink(path.c_str());
+  }
+  *direct = fd >= 0;
+  if (fd < 0) fd = ::open(path.c_str(), flags, 0644);
+  if (fd < 0) storage_fatal("create WAL spare failed: " + path);
+  lock_ring_file(fd, path);
+  if (::fallocate(fd, 0, 0, static_cast<off_t>(bytes)) != 0 && ::ftruncate(fd, static_cast<off_t>(bytes)) != 0) {
+    storage_fatal("size WAL spare failed: " + path);
+  }
+  if (::fsync(fd) != 0) storage_fatal("fsync WAL spare failed: " + path);
+  return fd;
+}
+}  // namespace
+
 WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
     : cfg_(cfg), stream_(stream), next_lsn_(next_lsn), durable_lsn_(next_lsn - 1) {
   if (cfg_.max_active_bytes < kWalActiveInitial || cfg_.max_active_bytes > kWalActiveHardMax) {
@@ -1132,9 +1201,18 @@ WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
   // Recovery found no valid record at or after next_lsn, so a segment that
   // already carries this name holds only a header, zeros or an unacknowledged
   // tail (a crash right after a rollover, or a restart with no writes since
-  // the last one). Replace it rather than tripping over O_EXCL.
-  ::unlink(segment_path(cfg_.data_dir, stream_, next_lsn_).c_str());
-  open_segment(next_lsn_);
+  // the last one). An all-zero file takes its place in one step: the stream is
+  // never without the segment its checkpoint needs (rule E,
+  // docs/RUST_STAGE2_DESIGN.md).
+  const std::string path = segment_path(cfg_.data_dir, stream_, next_lsn_);
+  fd_ = make_spare(cfg_.data_dir, stream_, cfg_.segment_bytes, cfg_.direct, &direct_);
+  if (::rename(spare_path(cfg_.data_dir, stream_).c_str(), path.c_str()) != 0) {
+    storage_fatal("rename WAL segment failed: " + path);
+  }
+  fsync_dir(stream_dir(cfg_.data_dir, stream_));
+  write_header(fd_, next_lsn_, path);
+  ++stats_.segments;
+  if (cfg_.spares) cfg_.spares->request(stream_);
 }
 
 WalStream::~WalStream() {
@@ -1166,17 +1244,21 @@ void WalStream::open_segment(u64 first_lsn) {
       ::ftruncate(fd_, static_cast<off_t>(cfg_.segment_bytes)) != 0) {
     storage_fatal("size WAL segment failed: " + path);
   }
+  write_header(fd_, first_lsn, path);
+  if (::fsync(fd_) != 0) storage_fatal("fsync WAL segment failed: " + path);
+  fsync_dir(stream_dir(cfg_.data_dir, stream_));
+  ++stats_.segments;
+}
+
+void WalStream::write_header(int fd, u64 first_lsn, const std::string& path) {
   u8* block = aligned_block(kBlock);
   std::memset(block, 0, kBlock);
   nonce_ = new_nonce();
-  FileHeader h = make_header(kWalMagic, stream_, nonce_, first_lsn, cfg_.uuid);
+  const FileHeader h = make_header(kWalMagic, stream_, nonce_, first_lsn, cfg_.uuid);
   std::memcpy(block, &h, sizeof(h));
-  write_all_sync(fd_, block, kBlock, 0, path);
+  write_all_sync(fd, block, kBlock, 0, path);
   std::free(block);
-  if (::fsync(fd_) != 0) storage_fatal("fsync WAL segment failed: " + path);
-  fsync_dir(stream_dir(cfg_.data_dir, stream_));
   seg_off_ = kBlock;
-  ++stats_.segments;
 }
 
 u64 WalStream::grown_capacity(u64 cap, u64 len, u64 extra, u64 max) {
@@ -1317,13 +1399,7 @@ bool WalStream::take_spare(u64 first_lsn) {
   // never leave records in a file that recovery would not adopt.
   const std::string spare = spare_path(cfg_.data_dir, stream_);
   std::string path = segment_path(cfg_.data_dir, stream_, first_lsn);
-  u8* block = aligned_block(kBlock);
-  std::memset(block, 0, kBlock);
-  const u64 nonce = new_nonce();
-  FileHeader h = make_header(kWalMagic, stream_, nonce, first_lsn, cfg_.uuid);
-  std::memcpy(block, &h, sizeof(h));
-  write_all_sync(fd, block, kBlock, 0, spare);
-  std::free(block);
+  write_header(fd, first_lsn, spare);
   if (::renameat2(AT_FDCWD, spare.c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) != 0) {
     storage_fatal("rename WAL spare failed: " + path);
   }
@@ -1333,8 +1409,6 @@ bool WalStream::take_spare(u64 first_lsn) {
   ::close(fd_);
   fd_ = fd;
   direct_ = direct;
-  nonce_ = nonce;
-  seg_off_ = kBlock;
   ++stats_.segments;
   ++stats_.spares_used;
   return true;
@@ -1410,24 +1484,9 @@ void SegmentPreparer::run() {
 
 void SegmentPreparer::prepare(u16 stream) {
   Slot& sl = slots_[stream];
-  std::string path = spare_path(dir_, stream);
   make_dirs(stream_dir(dir_, stream));
-  ::unlink(path.c_str());  // a leftover spare from an earlier run
-  int flags = O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC;
-  int fd = -1;
-  if (direct_) {
-    fd = ::open(path.c_str(), flags | O_DIRECT, 0644);
-    if (fd < 0 && errno == EINVAL) ::unlink(path.c_str());
-  }
-  bool direct = fd >= 0;
-  if (fd < 0) fd = ::open(path.c_str(), flags, 0644);
-  if (fd < 0) storage_fatal("create WAL spare failed: " + path);
-  lock_ring_file(fd, path);
-  if (::fallocate(fd, 0, 0, static_cast<off_t>(segment_bytes_)) != 0 &&
-      ::ftruncate(fd, static_cast<off_t>(segment_bytes_)) != 0) {
-    storage_fatal("size WAL spare failed: " + path);
-  }
-  if (::fsync(fd) != 0) storage_fatal("fsync WAL spare failed: " + path);
+  bool direct = false;
+  const int fd = make_spare(dir_, stream, segment_bytes_, direct_, &direct);
   fsync_dir(stream_dir(dir_, stream));
   sl.direct.store(direct, std::memory_order_relaxed);
   sl.wanted.store(false);

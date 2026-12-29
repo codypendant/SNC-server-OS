@@ -2047,6 +2047,15 @@ void Shard::install(const WalRecord& r, const u8* payload) {
   map_.upsert(o);
 }
 
+bool Shard::agrees(const WalRecord& r, const u8* payload) const {
+  const ObjectHeader* o = map_.find(r.id);
+  const bool deleted = static_cast<RecType>(r.rec_type) == RecType::DELETE;
+  if (o == nullptr || deleted) return o == nullptr && deleted;
+  if (o->version != r.version) return o->version > r.version;
+  return o->type_id == r.type_id && o->schema_ver == r.schema_ver && o->length == r.payload_len &&
+         std::memcmp(o->payload(), payload, r.payload_len) == 0;
+}
+
 void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
   if (repl_cfg_.standby) {
     // A standby runs no follow-ups and serves no lookups: it installs,
@@ -2573,6 +2582,8 @@ void Shard::begin_checkpoint(const std::string& data_dir, const Uuid& uuid, u64 
   pacer_ = ckpt::reset(pacing_.cfg, t0);
   ckpt_enter(CkptPhase::SNAPSHOT, t0);
   c.start_lsn = wal_ ? wal_->next_lsn() : 0;
+  // Recovery asks for the log up to there, deletes that no image shows included.
+  c.max_lsn = c.start_lsn != 0 ? c.start_lsn - 1 : 0;
   XXH3_64bits_reset(&c.digest);
   c.ids.reserve(map_.size());
   map_.for_each([&](ObjectHeader* o) {
