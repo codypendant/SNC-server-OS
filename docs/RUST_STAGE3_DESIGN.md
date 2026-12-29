@@ -46,7 +46,9 @@ a session's ID. So this is rare, but silent.
   size and the schema version stay. `last_app_code`, also always zero today, becomes 1 to say "this is a hash". That
   keeps the sessions from before `OPEN`, which have a client's number there, refused as they are now.
 - **What.** XXH3-64 over kind, op or type, target, expected version and arguments. The flags for durability are left
-  out. **A result of 0 is stored as 1**, in both engines, so a marked session never has 0 in this field.
+  out, on purpose: a repeat that differs only in them is the same change, and its answer waits for the durable record
+  whatever they say (READ, `replay_if_seen`). **A result of 0 is stored as 1**, in both engines, so a marked session
+  never has 0 in this field.
 - **Answer.** The same sequence with another hash: `E_BAD_ARGS`, without the replayed mark, and nothing runs. This is
   true: that request was not run under this number. An older sequence stays `E_REPLAYED_OLD`.
 - **An exact repeat** answers what it answers today: status, ID, version and app code 0. The mark is never sent.
@@ -165,7 +167,7 @@ Codex and Duet: please answer yes, no or defer for each. *cody* marks what chang
 | **S3-1** *cody* | Bind a session's last answer to its request with a stored hash, in both engines (AFR-R-05)? | **Yes.** A false "done" is worse than a refusal, the record keeps its size, and before Rust has sessions is the cheapest time |
 | **S3-2** *cody* | Let a refund wait until the delete it was decided on is on disk, in both engines (X-21)? | **Yes.** A few lines, and only refused transfers wait |
 | **S3-3** *cody* | Go for the five slices of section 4, under the merge rule of Stage 2? | **Yes** |
-| **S3-4** | May a rule that Rust's types enforce count as shown, with the row naming the type? | **Yes**, each named in the slice's pull request |
+| **S3-4** | May a rule that Rust's types enforce count as shown, with the row naming the type? | **Yes**, if no public constructor and no unsafe code can build the value without the check; the row names that |
 
 ## 7. Answers to the reviews
 
@@ -179,3 +181,7 @@ gives the go.
 | An unmarked last answer keeps the old risk | Stated in section 2 |
 | The crash test must check the recipient's credit, not only the sum | Taken into slice C |
 | D right after C; runtime tests stay for order, limits and durability | Agreed. S3-4 is only for what a named type or signature makes impossible |
+
+**Duet at `fc13c498`, APPROVE**, S3-1 to S3-4 yes. Its condition on S3-4 (no public constructor or unsafe path around the
+check, named in the row) is now part of S3-4. Its case, a repeat that differs only in the durability flags: yes, it is
+meant to replay; section 2 says so, and slice A tests it.
