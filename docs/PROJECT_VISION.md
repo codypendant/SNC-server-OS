@@ -29,7 +29,7 @@ The parallel Rust implementation is built from the specification. At the [Stage 
 | Area | Assessment and remaining question |
 |---|---|
 | Architecture, identity and execution | A credible working foundation. Can an application team use it without understanding shard internals? |
-| Durability and recovery | Stronger failure evidence. Lost log segments can still go unnoticed (AFR-R-64). |
+| Durability and recovery | Stronger failure evidence. The loss of only the newest log segments can still go unnoticed (AFR-R-64). |
 | Replication and failover | Substantial C++ prototype experience. Rust still needs the full pair and cluster stages. |
 | Performance | Specific encouraging results. The advantage for a complete Rust application remains unmeasured. |
 | Developer experience and adoption | Early. We need evidence from developers and operators outside the engine team. |
