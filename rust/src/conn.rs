@@ -24,17 +24,22 @@ const ACCEPT_REST: Duration = Duration::from_millis(100);
 const LISTENER: u64 = u64::MAX;
 const WAKE: u64 = u64::MAX - 1;
 
-/// One connection, for an answer that comes later. It names nothing once the connection is closed.
+/// One connection, for an answer that comes later. It names nothing once the connection is closed. In the order in
+/// which these `Conns` took them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct ConnId(u64);
+pub struct ConnId(pub u64);
+
+/// Of a `ConnId`: the slot, below the connection's number.
+const SLOT_BITS: u32 = 24;
 
 impl ConnId {
-    fn new(slot: usize, generation: u32) -> ConnId {
-        ConnId(u64::from(generation) << 32 | slot as u64)
+    fn new(slot: usize, number: u64) -> ConnId {
+        assert!(slot < 1 << SLOT_BITS && number < (1 << (64 - SLOT_BITS)) - 1); // never LISTENER or WAKE
+        ConnId(number << SLOT_BITS | slot as u64)
     }
 
     fn slot(self) -> usize {
-        self.0 as u32 as usize
+        (self.0 & ((1 << SLOT_BITS) - 1)) as usize
     }
 }
 
@@ -65,8 +70,17 @@ pub trait Handler {
     /// Bytes that arrived, with whole frames first, before the frames are run one by one.
     fn ahead(&self, _input: &[u8]) {}
 
-    /// Appends the answer to `frame`, or returns false when `Conns::respond` will bring it.
-    fn run(&mut self, from: ConnId, frame: &[u8], out: &mut Vec<u8>) -> bool;
+    fn run(&mut self, from: ConnId, frame: &[u8], out: &mut Vec<u8>) -> Ran;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ran {
+    /// The answer is appended.
+    Answered,
+    /// `Conns::respond` will bring it.
+    Later,
+    /// The connection is closed, without an answer.
+    Close,
 }
 
 /// The whole frames at the start of `input`.
@@ -110,7 +124,8 @@ pub struct Conns {
     epoll: Epoll,
     slots: Vec<Option<Conn>>,
     free: Vec<usize>,
-    generation: u32,
+    /// How many were taken.
+    taken: u64,
     dirty: Vec<ConnId>,
     scratch: Vec<u8>,
     /// No new request is taken.
@@ -131,7 +146,7 @@ impl Conns {
             epoll,
             slots: Vec::new(),
             free: Vec::new(),
-            generation: 0,
+            taken: 0,
             dirty: Vec::new(),
             scratch: vec![0; READ_CHUNK],
             closing: false,
@@ -144,7 +159,7 @@ impl Conns {
     }
 
     /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
-    /// gets a frame and appends its answer, or returns false when `respond` will bring it. False if nothing was ready.
+    /// gets each frame. False if nothing was ready.
     pub fn poll(&mut self, wait: Option<Duration>, run: &mut impl Handler) -> Result<bool, Failed> {
         if self.resting.is_some_and(|t| t.elapsed() >= ACCEPT_REST) {
             self.listen_again()?;
@@ -181,7 +196,7 @@ impl Conns {
         Ok(!events.is_empty())
     }
 
-    /// The answer to a request `run` returned false for. Dropped if the client is gone.
+    /// The answer to a request `run` returned `Later` for. Dropped if the client is gone.
     pub fn respond(&mut self, id: ConnId, answer: &[u8]) {
         if let Some(c) = self.get(id) {
             c.owed -= 1;
@@ -266,8 +281,8 @@ impl Conns {
             self.slots.push(None);
             self.slots.len() - 1
         });
-        self.generation = self.generation.wrapping_add(1) & (u32::MAX >> 1); // never LISTENER or WAKE
-        let id = ConnId::new(slot, self.generation);
+        self.taken += 1;
+        let id = ConnId::new(slot, self.taken);
         self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0).map_err(CTL)?;
         self.slots[slot] = Some(Conn {
             s,
@@ -324,10 +339,13 @@ impl Conns {
             if input.len() - at < len {
                 break;
             }
-            if run.run(id, &input[at..at + len], &mut c.out) {
-                self.answered(id);
-            } else {
-                c.owed += 1;
+            match run.run(id, &input[at..at + len], &mut c.out) {
+                Ran::Answered => self.answered(id),
+                Ran::Later => c.owed += 1,
+                Ran::Close => {
+                    self.close(id);
+                    return;
+                }
             }
             at += len;
         }
