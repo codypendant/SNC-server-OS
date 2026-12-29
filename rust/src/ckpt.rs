@@ -2,28 +2,27 @@
 //! the superblock to them (spec section 12, steps 1 to 5; CC-1 to CC-5).
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use crate::clock::now_ns;
 use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
+use crate::part::{PartFile, SyncTokens};
 use crate::shard::{OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
-use crate::wal::{self, BLOCK, FILE_HEADER, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
-use crate::xxh3::{Xxh3, hash};
+use crate::wal::{self, BLOCK, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
+use crate::xxh3::hash;
 
-const PART_MAGIC: &[u8; 8] = b"SNCCKP01";
+pub(crate) const PART_MAGIC: &[u8; 8] = b"SNCCKP01";
 const MANIFEST_MAGIC: &[u8; 8] = b"SNCMANI1";
-/// Bytes of a part that are written together.
-pub(crate) const CHUNK: usize = 1 << 20;
-/// Chunks that wait for the disk.
-const WINDOW: usize = 1;
 
 /// Every stream's file: its number is its place in the manifest.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -194,93 +193,72 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
 #[derive(Clone)]
 pub struct Place {
     path: PathBuf,
-    seq: u64,
-    uuid: [u8; 16],
+    pub(crate) seq: u64,
+    pub(crate) uuid: [u8; 16],
     /// The directory stays this engine's until the last part is closed.
     _lock: Arc<File>,
 }
 
+impl Place {
+    pub(crate) fn part(&self, stream: u16) -> PathBuf {
+        part_path(&self.path, stream)
+    }
+}
+
 /// A part that is written and synced.
 pub struct Done {
-    stream: u16,
-    start_lsn: u64,
-    part: Part,
+    pub(crate) stream: u16,
+    pub(crate) start_lsn: u64,
+    pub(crate) part: Part,
 }
 
-/// The way to the thread that writes one part, so that no shard waits for the disk.
-pub(crate) struct PartFile {
-    to: SyncSender<(Vec<u8>, u64)>,
-    /// Buffers to use again.
-    back: Receiver<Vec<u8>>,
-    end: Sender<()>,
+/// Where the node's checkpoint is: 0 none, 1 the shards write their parts, 2 it becomes the space's, 3 what it replaces
+/// goes. Times as in `clock`; the lengths are the last one's.
+#[derive(Default)]
+pub struct Progress {
+    pub phase: AtomicU64,
+    pub seq: AtomicU64,
+    pub started_ns: AtomicU64,
+    pub last_shards_us: AtomicU64,
+    pub last_commit_us: AtomicU64,
+    pub last_reclaim_us: AtomicU64,
+    pub last_total_us: AtomicU64,
+    pub completed: AtomicU64,
+    /// Where a start now would begin to read each stream; 0 without a space on disk.
+    pub start_lsn: Vec<AtomicU64>,
+    pub tokens: Arc<SyncTokens>,
 }
 
-impl PartFile {
-    /// Any error ends the process, before anything names the checkpoint (C7): the one before stays in force.
-    pub fn new(at: &Place, stream: u16, start_lsn: u64, done: Sender<Done>) -> PartFile {
-        let (to, chunks) = sync_channel::<(Vec<u8>, u64)>(WINDOW);
-        let (end, ended) = channel();
-        let (free, back) = channel();
-        let at = at.clone();
-        let write = move || {
-            let path = part_path(&at.path, stream);
-            let shown = path.display();
-            let mut head = vec![0; BLOCK];
-            head[..FILE_HEADER].copy_from_slice(&wal::file_header(PART_MAGIC, stream, start_lsn, &at.uuid, at.seq));
-            let mut f = fault("part-create")
-                .and_then(|_| File::create(&path))
-                .unwrap_or_else(|e| fatal(&format!("creating checkpoint part {shown}"), e));
-            let mut put = |b: &[u8]| {
-                let r = fault("part-write").and_then(|_| f.write_all(b));
-                r.unwrap_or_else(|e| fatal(&format!("writing checkpoint part {shown}"), e));
-            };
-            put(&head);
-            let (mut part, mut digest) = (Part::default(), Xxh3::default());
-            for (b, objects) in chunks {
-                digest.update(&b);
-                put(&b);
-                part.bytes += b.len() as u64;
-                part.objects += objects;
-                let _ = free.send(b);
-            }
-            if ended.recv().is_err() {
-                return; // the shard is gone
-            }
-            let r = fault("part-sync").and_then(|_| f.sync_all());
-            r.unwrap_or_else(|e| fatal(&format!("syncing checkpoint part {shown}"), e));
-            part.digest = digest.finish();
-            let _ = done.send(Done { stream, start_lsn, part });
-        };
-        thread::Builder::new()
-            .name(format!("ckpt-{stream}"))
-            .spawn(write)
-            .unwrap_or_else(|e| fatal("starting a checkpoint", e));
-        PartFile { to, back, end }
+impl Progress {
+    pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32) -> Progress {
+        let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
+        Progress { start_lsn, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
     }
 
-    /// Hands over a chunk and what it counts, or gives it back: the disk has enough to do.
-    pub fn write(&self, chunk: Vec<u8>, objects: u64) -> Result<Vec<u8>, Vec<u8>> {
-        match self.to.try_send((chunk, objects)) {
-            Ok(()) => {
-                let mut empty = self.back.try_recv().unwrap_or_default();
-                empty.clear();
-                Ok(empty)
-            }
-            Err(TrySendError::Full((b, _)) | TrySendError::Disconnected((b, _))) => Err(b),
-        }
+    fn began(&self, seq: u64, at: u64) {
+        self.seq.store(seq, Relaxed);
+        self.started_ns.store(at, Relaxed);
+        self.phase.store(1, Relaxed);
     }
 
-    /// To be called once the log is durable up to everything the part holds (CC-3).
-    pub fn finish(self) {
-        let _ = self.end.send(());
+    /// The checkpoint this start took before there were shards.
+    pub(crate) fn count_first(&self, took: Duration) {
+        self.seq.store(1, Relaxed);
+        self.last_total_us.store(took.as_micros() as u64, Relaxed);
+        self.completed.store(1, Relaxed);
     }
-}
 
-/// Appends the object as a part holds it.
-pub(crate) fn image(chunk: &mut Vec<u8>, r: &Record) {
-    let at = chunk.len();
-    chunk.resize(at + wal::record_size(r.payload.len()), 0);
-    wal::encode(r, &mut chunk[at..]);
+    /// `t`: when each phase began, and the end.
+    fn ended(&self, t: [u64; 4]) {
+        let us = |from: usize, to: usize| (t[to] - t[from]) / 1000;
+        self.last_shards_us.store(us(0, 1), Relaxed);
+        self.last_commit_us.store(us(1, 2), Relaxed);
+        self.last_reclaim_us.store(us(2, 3), Relaxed);
+        self.last_total_us.store(us(0, 3), Relaxed);
+        self.completed.fetch_add(1, Relaxed);
+        self.started_ns.store(0, Relaxed);
+        self.phase.store(0, Relaxed);
+    }
 }
 
 /// Where the next checkpoint goes: an empty directory, whatever one cut short had left there.
@@ -296,21 +274,25 @@ fn place(dir: &Path, sb: &Superblock, lock: &Arc<File>) -> io::Result<Place> {
 }
 
 /// Makes the parts the space's checkpoint (C6): its files durable under their names, then the manifest, then the
-/// superblock, and only then go the older one and the log segments below this one's start (C10), which are counted.
-fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, mut parts: Vec<Done>) -> io::Result<u64> {
+/// superblock.
+fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, parts: &mut [Done]) -> io::Result<()> {
     parts.sort_unstable_by_key(|d| d.stream);
     sync_dir(&at.path)?;
     let start_lsn = parts.iter().map(|d| d.start_lsn).collect();
     let m = Manifest { seq: at.seq, epoch, start_lsn, parts: parts.iter().map(|d| d.part).collect() };
     put(&at.path, "manifest", &m.encode(&sb.uuid))?;
-    let all = dir.join("ckpt");
-    sync_dir(&all)?;
+    sync_dir(&dir.join("ckpt"))?;
     sb.active_ckpt = at.seq;
-    space::write(dir, sb)?;
+    space::write(dir, sb)
+}
+
+/// Only then go the older one and the log segments below this one's start (C10), which are counted.
+fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
+    let all = dir.join("ckpt");
     for e in fs::read_dir(&all)? {
         let name = e?.file_name();
         let seq = name.to_str().and_then(|n| u64::from_str_radix(n, 16).ok());
-        if seq.is_some_and(|q| q < at.seq && dir_of(dir, q) == all.join(&name)) {
+        if seq.is_some_and(|q| q < sb.active_ckpt && dir_of(dir, q) == all.join(&name)) {
             // One that stays is tried again next time.
             let _ = fault("ckpt-remove").and_then(|_| fs::remove_dir_all(all.join(name)));
         }
@@ -322,12 +304,10 @@ fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, mut parts: Ve
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.
 pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<File>) -> io::Result<()> {
     let at = place(dir, sb, lock)?;
-    let (done, parts) = channel();
-    for s in 0..shards {
-        PartFile::new(&at, s, 1, done.clone()).finish();
-    }
-    drop(done);
-    commit(dir, sb, 1, &at, parts.iter().collect()).map(drop)
+    let files: Vec<PartFile> = (0..shards).map(|s| PartFile::new(&at, s)).collect();
+    let mut parts: Vec<Done> = (0..).zip(files).map(|(s, f)| f.empty(&at, s)).collect();
+    commit(dir, sb, 1, &at, &mut parts)?;
+    reclaim(dir, sb, &parts).map(drop)
 }
 
 /// Takes the checkpoints of a space that is open: the one writer of its superblock.
@@ -337,28 +317,46 @@ pub struct Checkpointer {
     shards: u16,
     epoch: u32,
     lock: Arc<File>,
+    progress: Arc<Progress>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
 }
 
 impl Checkpointer {
-    pub(crate) fn new(dir: &Path, sb: Superblock, shards: u16, epoch: u32, lock: Arc<File>) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, first: None }
+    pub(crate) fn new(
+        dir: &Path,
+        sb: Superblock,
+        (shards, epoch): (u16, u32),
+        lock: Arc<File>,
+        progress: Arc<Progress>,
+    ) -> Checkpointer {
+        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with
     /// the number of objects in it and of log segments it let go.
     pub fn take(&mut self, begin: impl FnOnce(&Place, Sender<Done>)) -> (u64, u64) {
+        let p = &self.progress;
+        let mut t = [now_ns(); 4];
+        p.began(self.sb.active_ckpt + 1, t[0]);
         let at = place(&self.dir, &self.sb, &self.lock).unwrap_or_else(|e| fatal("starting a checkpoint", e));
         let (done, parts) = channel();
         begin(&at, done);
-        let parts: Vec<Done> = parts.iter().take(self.shards.into()).collect();
+        let mut parts: Vec<Done> = parts.iter().take(self.shards.into()).collect();
         if parts.len() < self.shards.into() {
             return (0, 0); // a shard is gone
         }
-        let objects = parts.iter().map(|d| d.part.objects).sum();
-        let r = commit(&self.dir, &mut self.sb, self.epoch, &at, parts);
-        (objects, r.unwrap_or_else(|e| fatal("checkpoint", e)))
+        t[1] = now_ns();
+        p.phase.store(2, Relaxed);
+        let r = commit(&self.dir, &mut self.sb, self.epoch, &at, &mut parts);
+        r.unwrap_or_else(|e| fatal("checkpoint", e));
+        t[2] = now_ns();
+        parts.iter().zip(&p.start_lsn).for_each(|(d, l)| l.store(d.start_lsn, Relaxed));
+        p.phase.store(3, Relaxed);
+        let deleted = reclaim(&self.dir, &self.sb, &parts).unwrap_or_else(|e| fatal("checkpoint", e));
+        t[3] = now_ns();
+        p.ended(t);
+        (parts.iter().map(|d| d.part.objects).sum(), deleted)
     }
 
     /// `take`, with shards no thread serves yet.
@@ -366,12 +364,14 @@ impl Checkpointer {
         self.take(|at, done| {
             shards.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
             drop(done);
-            for s in shards {
-                while s.checkpointing() {
+            while shards.iter().any(Shard::checkpointing) {
+                let mut did = false;
+                for s in shards.iter_mut() {
                     s.commit();
-                    if !s.step_checkpoint() {
-                        thread::yield_now();
-                    }
+                    did |= s.step_checkpoint();
+                }
+                if !did {
+                    thread::yield_now();
                 }
             }
         })

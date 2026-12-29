@@ -5,11 +5,15 @@
 
 pub mod account;
 mod ckpt;
+#[doc(hidden)]
+pub mod clock;
 pub mod conn;
 mod crc32c;
 mod id;
 pub mod lease;
 mod node;
+pub mod pacer;
+mod part;
 pub mod ring;
 mod shard;
 mod space;
@@ -22,12 +26,13 @@ mod xxh3;
 #[doc(hidden)]
 pub mod testdir;
 
-pub use ckpt::{Checkpointer, Done, Place};
+pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
 pub use id::{IdMap, ObjectId, SLOTS};
 #[doc(hidden)]
 pub use node::{open_history, read_history};
+pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use shard::{
     Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
     init, init_with, owner, recover, replay,

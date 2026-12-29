@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use snc_core::account::{TYPE_ID, create_args};
 use snc_core::testdir::{leases, snapshot};
 use snc_core::wal::{BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
-use snc_core::{ObjectId, Shard};
+use snc_core::{CkptConfig, ObjectId, Shard};
 
 /// splitmix64: deterministic, seedable, no dependency.
 pub struct Rng(pub u64);
@@ -72,7 +72,7 @@ pub fn account_records(lsns: Range<u64>, forged: bool, grouped: impl Fn(u64) -> 
         out
     };
     let email = if forged { record(1 << 30, RecType::Delete, 1, false, &[]) } else { b"a@b".to_vec() };
-    let mut s = Shard::in_memory(&leases(), 1).unwrap().remove(0);
+    let mut s = Shard::in_memory(&leases(), 1, CkptConfig::default()).unwrap().remove(0);
     let _ = s.create(TYPE_ID, &create_args(0, 1, &email, b"n"));
     let mut payload = s.objects().next().unwrap().1.payload.clone();
     let of = |lsn: u64| {
