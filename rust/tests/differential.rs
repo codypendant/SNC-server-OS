@@ -808,6 +808,16 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
                     seen.insert(ask(entry, target, kind, SEQUENCED, op, 0, Some((session, n)), args));
                 }
                 seen.insert(ask(entry, target, kind, SEQUENCED, op, 1 << 40, Some((session, n + 3)), args));
+                seen.insert(ask(
+                    entry,
+                    [2, 3, 0, 1, 5, 4][target],
+                    kind,
+                    SEQUENCED,
+                    op,
+                    0,
+                    Some((session, n + 3)),
+                    args,
+                ));
                 n += 4;
             }
         }
