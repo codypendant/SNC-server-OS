@@ -704,6 +704,10 @@ impl Shard {
         let hole = ends.iter().zip(&m.start_lsn).any(|(end, start)| end.0 >= *start);
         let mut start_lsn = m.start_lsn;
         if remapped {
+            // An object may have come from a stream that goes, and its later records are elsewhere: rule L could not
+            // tell a record from before that, should the removal be cut short.
+            (shards..was)
+                .try_for_each(|s| wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], true).map(drop))?;
             recovered = redistribute(recovered, shards);
             start_lsn.resize(shards.into(), 1);
             (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
@@ -970,7 +974,8 @@ impl Shard {
     /// object's last write whatever its status (R-U7-1); `lazy` requests answer at once (R-U7-5).
     fn observed(&self, status: Status, id: ObjectId, version: u64, lsn: u64, lazy: bool) -> Pending {
         let mut p = self.reply(status, id, version, if lazy { 0 } else { lsn });
-        p.reply.durable = lsn != 0 && self.durable(lsn);
+        // LSN 0: recovered, or never there.
+        p.reply.durable = (lsn != 0 || status != Status::NotFound) && self.durable(lsn);
         p
     }
 

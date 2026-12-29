@@ -39,6 +39,15 @@ fn child() {
         println!("O {id} {} {}", o.version, balance(&o.payload).0);
     }
     println!("S");
+    if std::env::var("SNC_KILL_OPS").is_ok_and(|s| s == "delete") {
+        for s in &mut all {
+            let ids: Vec<_> = s.objects().map(|(id, _)| *id).collect();
+            let gone: Vec<_> = ids.iter().map(|id| s.delete(*id, ExecOptions::default())).collect();
+            s.commit();
+            gone.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
+        }
+        return;
+    }
     let Some(ops) = std::env::var("SNC_KILL_OPS").ok().and_then(|s| s.parse::<u64>().ok()) else { return };
     if ops == 0 {
         // Enough objects that a walk takes several turns.
@@ -109,6 +118,13 @@ fn child_on(dir: &Path, fault: &str) -> Command {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["child", "--exact", "--nocapture", "--test-threads=1"]).env(DIR, dir).env("SNC_FAULT", fault);
     c
+}
+
+/// `run` with another number of shards; `ops` "": none.
+fn on(dir: &Path, shards: u16, fault: &str, ops: &str) -> (String, Option<String>) {
+    let mut c = child_on(dir, fault);
+    c.env("SNC_KILL_SHARDS", shards.to_string()).env("SNC_KILL_OPS", ops);
+    ended(c)
 }
 
 fn ended(mut c: Command) -> (String, Option<String>) {
@@ -227,26 +243,20 @@ fn a_kill_while_leftover_streams_are_removed_does_not_stop_the_next_start() {
 #[test]
 fn a_change_of_the_shard_count_killed_at_any_step_loses_nothing() {
     let objects = |said: &str| said.lines().filter(|l| l.starts_with("O ")).map(object).collect::<State>();
-    let on = |dir: &Path, shards: u16, fault: &str, ops: Option<u64>| {
-        let mut c = child_on(dir, fault);
-        c.env("SNC_KILL_SHARDS", shards.to_string());
-        ops.inspect(|o| drop(c.env("SNC_KILL_OPS", o.to_string())));
-        ended(c)
-    };
     let change = |from: u16, to: u16| {
         let (base, d) = (TestDir::new("reshardkill-base"), TestDir::new("reshardkill"));
-        on(base.path(), from, "", Some(0));
-        on(base.path(), from, "", Some(1));
-        let want = objects(&on(base.path(), from, "", None).0);
+        on(base.path(), from, "", "0");
+        on(base.path(), from, "", "1");
+        let want = objects(&on(base.path(), from, "", "").0);
         let mut points = BTreeSet::new();
         for n in 1.. {
             copy(base.path(), d.path());
-            let Some(point) = on(d.path(), to, &format!("any:{n}:kill"), None).1 else { break };
+            let Some(point) = on(d.path(), to, &format!("any:{n}:kill"), "").1 else { break };
             points.insert(point);
             let then = if n % 2 == 0 { from } else { to };
-            on(d.path(), then, &format!("any:{}:kill", 1 + n * 7 % 40), None);
+            on(d.path(), then, &format!("any:{}:kill", 1 + n * 7 % 40), "");
             for shards in [then, from + to - then] {
-                assert_eq!(objects(&on(d.path(), shards, "", None).0), want, "{from} to {to}, {n}, then {shards}");
+                assert_eq!(objects(&on(d.path(), shards, "", "").0), want, "{from} to {to}, {n}, then {shards}");
                 assert_eq!(std::fs::read_dir(d.path().join("wal")).unwrap().count(), shards.into());
             }
         }
@@ -257,6 +267,29 @@ fn a_change_of_the_shard_count_killed_at_any_step_loses_nothing() {
             t.spawn(move || change(from, to));
         }
     });
+}
+
+/// An object that moved is deleted in another stream than the one that made it, whose old segments a cut had kept.
+#[test]
+fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
+    let (base, d) = (TestDir::new("movedel-base"), TestDir::new("movedel"));
+    on(base.path(), 3, "", "0");
+    assert!(on(base.path(), 4, "reclaim:3:kill", "").1.is_some());
+    on(base.path(), 4, "", "delete");
+    let mut points = BTreeSet::new();
+    for n in 1.. {
+        copy(base.path(), d.path());
+        let Some(point) = on(d.path(), 1, &format!("any:{n}:kill"), "").1 else { break };
+        points.insert(point);
+        for shards in [1 + n as u16 % 4, 4] {
+            let (said, _) = on(d.path(), shards, "", "");
+            assert!(said.lines().any(|l| l == "S") && !said.contains("\nO "), "{n}, {shards} shards: {said}");
+        }
+    }
+    assert!(points.contains("reclaim") && points.contains("stream-remove"), "{points:?}");
+    // Nothing of it may stay unseen.
+    copy(base.path(), d.path());
+    assert!(on(d.path(), 1, "reclaim:1", "").0.lines().all(|l| l != "S"));
 }
 
 /// All steps of the second start for one of the first in `SNC_KILL_STRIDE` (default 5).

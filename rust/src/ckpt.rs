@@ -298,7 +298,7 @@ fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
         }
     }
     sync_dir(&all)?;
-    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn)).sum()
+    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, false)).sum()
 }
 
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.

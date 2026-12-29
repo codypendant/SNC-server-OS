@@ -579,11 +579,22 @@ fn several_shards_answer_as_the_cxx_engine() {
         assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
         assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
+        let mut refusals = None;
         for (bin, shards) in
             [(&*cxx, shards), (rust, 1), (&cxx, 4), (rust, 2), (rust, 4), (&cxx, 1), (&cxx, 3), (rust, 3)]
         {
             let mut c = Client::start(bin, rd.path(), &auth, shards);
             assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
+            let refused: Vec<Answer> = rids
+                .iter()
+                .take(40)
+                .flat_map(|&id| {
+                    [(EXEC, OP_GET, 99), (EXEC, 9999, 0), (EXEC, OP_DEPOSIT, 0), (DELETE, 0, 99)].map(|r| (id, r))
+                })
+                .map(|(id, (kind, op, version))| norm(c.call(kind, 0, op, id, version, &[]), true))
+                .collect();
+            let as_before = refusals.get_or_insert_with(|| refused.clone());
+            assert!(refused == *as_before, "{} with {shards} shards", bin.display());
             for i in 0..50 {
                 c.entry = i % usize::from(shards);
                 let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;

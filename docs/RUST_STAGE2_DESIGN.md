@@ -267,10 +267,14 @@ slices B and D do.
 **As built in slice D.** Between the superblock with the new lease and the new checkpoint, a change makes only the new
 streams' directories and empty segments, and a new history ID, as C++ does. The objects' LSNs are cleared, as C++ clears
 them at every start: an object may leave the stream that logged it, and a checkpoint that kept such a number would look
-newer than its own log. The old streams go only once the new checkpoint is in force, in the order of rule L. So a start
-cut short at any step leaves the old checkpoint with new streams that hold nothing, or the new checkpoint with leftovers
-it covers, and Rust then starts with any number. C++ can still refuse such a directory, as in the table above, until it
-gets rule L (S2-4); one start with Rust cures that.
+newer than its own log. Before the new checkpoint, the streams that will go lose the segments the old one covers, and an
+error there ends the start. An object may have left such a stream in an earlier change and been deleted since; its
+delete is then in another stream, and rule L could not tell that the old record means nothing. An independent review
+found this: with the removal of covered segments cut short once, a delete, and a decrease cut short, Rust refused every
+number of shards. The old streams go only once the new checkpoint is in force, in the order of rule L. So a start cut
+short at any step leaves the old checkpoint with new streams that hold nothing, or the new checkpoint with leftovers it
+covers, and Rust then starts with any number. C++ can still refuse such a directory, as in the table above, until it
+gets rule L (S2-4); one start with Rust cures that, except in the case above, so S2-4 also has to bring C++ this order.
 
 Rules E and L together say one thing: **the manifest decides which streams exist and where each begins.** Without a
 manifest, rule N accepts only a first start that provably never finished.
@@ -288,8 +292,9 @@ Each slice is one pull request. All four touch reading or writing of the disk fo
 
 **Slice C is two pull requests:** the segments first (deletion, spares), then pacing with its flags and gauges. As
 built, Rust renames a spare before it writes its header, as it does for every new segment. The name is durable before
-the header, and the header before any record, so a crash leaves at worst an all-zero newest segment, which both engines
-accept. C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
+the header, and the header before any record. A crash before the header write leaves an all-zero newest segment, which
+both engines accept. A crash during it leaves that or the whole header: its 48 bytes lie in one sector, which a disk is
+taken to write whole (a torn one would be refused). C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
 after each deleted segment: a power cut then leaves no gap, which rule L would refuse if the stream is ever a leftover.
 The walk, its pacing and the tokens are C++'s; one thread writes a shard's part, so the window bounds what waits for it
 and not how many writes the disk has at once. Latency on both engines: `experiments/rust_ckpt_latency/`.
