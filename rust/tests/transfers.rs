@@ -556,3 +556,18 @@ fn a_shard_whose_disk_stands_still_is_not_flooded() {
     let paid: i64 = ids[3].iter().map(|&id| n.balance(id).unwrap() - 1000).sum();
     assert_eq!(paid, 3 * 1024 - sent[3]);
 }
+
+/// With the limits switched off an owner takes what other shards forward, however much waits on it.
+#[test]
+fn an_owner_refuses_forwarded_changes_only_with_limits_on() {
+    for on in [true, false] {
+        let d = TestDir::new("transfer-owner");
+        let intake = Intake { on, budget: 2000, ..Intake::default() };
+        let mut n = Node::start_as(&d, 2, intake, Admission::default());
+        let (from, to): (Vec<_>, _) = ((0..60).map(|_| n.create(1000, 0)).collect(), n.create(0, 1));
+        for i in 0..1200 {
+            assert_eq!(n.transfer(from[i % 60], to, 1), Status::Ok);
+            assert_eq!(n.shards[0].refuses_forwarded(None), on && i >= 1024, "{i}");
+        }
+    }
+}
