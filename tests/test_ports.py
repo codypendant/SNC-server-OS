@@ -20,9 +20,11 @@ assert len(owned) == len(set(owned)), "two picks share a port block"
 assert all(ports.LO <= r.start and r.stop <= ports.HI for r in picks), "outside 20000-32000"
 
 with socket.socket() as s:  # a live listener's block is skipped
-    s.bind(("127.0.0.1", ports.LO + ports._next * ports.BLOCK + 3))
+    base = ports.free_ports(1)[0]  # free now: the next block may hold an earlier test's port
+    s.bind(("127.0.0.1", base + 3))
     s.listen()
     held = s.getsockname()[1]
+    ports._next = (base - ports.LO) // ports.BLOCK
     assert all(not (b <= held < b + ports.BLOCK) for b in ports.free_ports(1)), held
 
 
