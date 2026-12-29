@@ -124,3 +124,13 @@ generation 2 only if a valid generation 1 is still in `superblock.b`. Codex (com
 (`REVIEW_PR837_a450e861.md`) approved both in the code. The coordinator put them to cody at 04:09:12 UTC, with the cost:
 Rust can refuse a healthy C++ directory after a crash, seen only with a much longer commit delay than the default, and
 one C++ start cures it. It recommended yes. cody, 04:09:42 UTC, verbatim: "Yes."
+
+## The C++ repairs and the result of Stage 2 accepted (2026-12-29)
+
+- 14:50:17 UTC: cody chose "Merge PR 849" on a card that asked "Merge PR 849, the C++ repairs, once its checks are
+  green?".
+- 15:01:59 UTC: cody chose "Accept all six, start Stage 3 design" on a card that asked "Accept the Stage 2 result with
+  all six recommendations, and start Stage 3's design?". The card said that Stage 3's design starts once PRs 849 and 857
+  are merged, and "No Stage 3 code yet." S2-8 to S2-13 are therefore accepted as `docs/RUST_STAGE2_RESULT.md` recommends
+  them. S2-12 is the check that a checkpoint part starts where its manifest says, in both engines; its C++ half needs
+  both reviews and cody's merge tap.

@@ -995,35 +995,35 @@ fatal.shard.result-larger-than-max-result-4cb9	result larger than max_result	src
 fatal.shard.unlogged-op-emitted-or-used-local-a4e2	unlogged op emitted or used local()	src/core/shard.cpp:695	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.validate-modified-the-object-69d4	validate modified the object	src/core/shard.cpp:531	none	none	no	1		
 fatal.storage.acknowledged-wal-records-missing-from-lsn-c074	acknowledged WAL records missing from LSN … (…):	src/core/storage.cpp:981	RUST_STAGE2_DESIGN	test_afr_r33.cpp	yes	2		
-fatal.storage.adopt-wal-spare-failed-1100	adopt WAL spare failed:	src/core/storage.cpp:1553	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.adopt-wal-spare-failed-1100	adopt WAL spare failed:	src/core/storage.cpp:1554	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.bad-checkpoint-part-header-22b6	bad checkpoint part header:	src/core/storage.cpp:1146	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.bad-wal-segment-header-6a2d	bad WAL segment header:	src/core/storage.cpp:1061	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
-fatal.storage.cannot-check-wal-segment-6f79	cannot check WAL segment	src/core/storage.cpp:1522	WAL_FORMAT_V1	none	no	0		
+fatal.storage.cannot-check-wal-segment-6f79	cannot check WAL segment	src/core/storage.cpp:1523	WAL_FORMAT_V1	none	no	0		
 fatal.storage.cannot-create-superblock-file-f68c	cannot create superblock file	src/core/storage.cpp:724	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-lock-75ee	cannot lock (2 places)	src/core/storage.cpp:221	WAL_FORMAT_V1	none	no	0		
 fatal.storage.cannot-map-the-extents-of-c83f	cannot map the extents of …:	src/core/storage.cpp:606	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-open-3b56	cannot open	src/core/storage.cpp:289	WAL_FORMAT_V1	test_refound_state.py	partial	0		
 fatal.storage.cannot-open-superblock-file-to-map-dc30	cannot open superblock file … to map its extents	src/core/storage.cpp:591	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.cannot-open-wal-spare-dfa1	cannot open WAL spare	src/core/storage.cpp:1502	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.cannot-open-wal-spare-dfa1	cannot open WAL spare	src/core/storage.cpp:1503	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.cannot-read-wal-segment-b3df	cannot read WAL segment	src/core/storage.cpp:1046	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
-fatal.storage.cannot-read-wal-spare-cdac	cannot read WAL spare	src/core/storage.cpp:1509	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.cannot-read-wal-spare-cdac	cannot read WAL spare	src/core/storage.cpp:1510	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.cannot-remove-927b	cannot remove (2 places)	src/core/storage.cpp:427	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-rename-03b1	cannot rename (2 places)	src/core/storage.cpp:392	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-stat-3d5a	cannot stat	src/core/storage.cpp:232	WAL_FORMAT_V1	none	no	0		
 fatal.storage.cannot-stat-wal-directory-entry-263e	cannot stat WAL directory entry	src/core/storage.cpp:208	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-write-24a9	cannot write (3 places)	src/core/storage.cpp:282	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1153	CORE_CONTRACTS 13A	none	yes	2		
-fatal.storage.create-wal-segment-failed-29d1	create WAL segment failed:	src/core/storage.cpp:1239	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1179	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1154	CORE_CONTRACTS 13A	none	yes	2		
+fatal.storage.create-wal-segment-failed-29d1	create WAL segment failed:	src/core/storage.cpp:1240	WAL_FORMAT_V1	none	partial	0		
+fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1180	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.damaged-d981	damaged	src/core/storage.cpp:264	WAL_FORMAT_V1	none	yes	0		
 fatal.storage.fdatasync-failed-e048	fdatasync failed:	src/core/storage.cpp:95	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.fsync-dir-failed-0ee1	fsync dir failed:	src/core/storage.cpp:164	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.fsync-wal-segment-failed-7d4b	fsync WAL segment failed:	src/core/storage.cpp:1248	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.fsync-wal-spare-failed-f8a4	fsync WAL spare failed:	src/core/storage.cpp:1184	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.fsync-wal-segment-failed-7d4b	fsync WAL segment failed:	src/core/storage.cpp:1249	WAL_FORMAT_V1	none	partial	0		
+fatal.storage.fsync-wal-spare-failed-f8a4	fsync WAL spare failed:	src/core/storage.cpp:1185	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.getrandom-failed-73ea	getrandom failed (2 places)	src/core/storage.cpp:122	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.missing-checkpoint-part-3e71	missing checkpoint part:	src/core/storage.cpp:1141	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.mkdir-failed-c717	mkdir failed:	src/core/storage.cpp:181	WAL_FORMAT_V1	none	no	0		
-fatal.storage.non-image-in-part-6b29	non-image in part:	src/core/storage.cpp:1156	WAL_FORMAT_V1	none	yes	2		
+fatal.storage.non-image-in-part-6b29	non-image in part:	src/core/storage.cpp:1157	WAL_FORMAT_V1	none	yes	2		
 fatal.storage.not-a-directory-da4a	not a directory: (2 places)	src/core/storage.cpp:241	WAL_FORMAT_V1	test_io_fence.cpp	yes	0		
 fatal.storage.not-a-directory-in-wal-directory-2fc7	not a directory in WAL directory:	src/core/storage.cpp:209	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 fatal.storage.not-a-regular-file-b5ce	not a regular file:	src/core/storage.cpp:248	WAL_FORMAT_V1	test_io_fence.cpp	yes	0		
@@ -1034,25 +1034,25 @@ fatal.storage.open-superblock-failed-8c34	open superblock failed: (2 places)	src
 fatal.storage.out-of-memory-for-i-o-a641	out of memory for I/O buffer	src/core/storage.cpp:46	WAL_FORMAT_V1	none	no	0		
 fatal.storage.read-failed-c778	read failed:	src/core/storage.cpp:77	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.rename-manifest-failed-ccf9	rename manifest failed	src/core/storage.cpp:859	CORE_CONTRACTS 13A	none	partial	2		
-fatal.storage.rename-wal-segment-failed-54c6	rename WAL segment failed:	src/core/storage.cpp:1210	WAL_FORMAT_V1	none	partial	2		
-fatal.storage.rename-wal-spare-failed-22b2	rename WAL spare failed:	src/core/storage.cpp:1404	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.rename-wal-segment-failed-54c6	rename WAL segment failed:	src/core/storage.cpp:1211	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.rename-wal-spare-failed-22b2	rename WAL spare failed:	src/core/storage.cpp:1405	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.short-checkpoint-part-8207	short checkpoint part:	src/core/storage.cpp:1143	CORE_CONTRACTS 13A	none	yes	2		
-fatal.storage.size-wal-segment-failed-5aa2	size WAL segment failed:	src/core/storage.cpp:1245	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.size-wal-spare-failed-355e	size WAL spare failed:	src/core/storage.cpp:1182	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.size-wal-segment-failed-5aa2	size WAL segment failed:	src/core/storage.cpp:1246	WAL_FORMAT_V1	none	partial	0		
+fatal.storage.size-wal-spare-failed-355e	size WAL spare failed:	src/core/storage.cpp:1183	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.statfs-failed-bd0c	statfs failed:	src/core/storage.cpp:679	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.superblock-file-is-missing-or-has-4f4f	superblock file … is missing or has the wrong size	src/core/storage.cpp:749	WAL_FORMAT_V1	test_afr_r33.cpp test_lease_authority.cpp	yes	0		
 fatal.storage.unknown-entry-in-wal-directory-49a7	unknown entry in WAL directory:	src/core/storage.cpp:312	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 fatal.storage.unknown-entry-in-wal-stream-directory-4ee5	unknown entry in WAL stream directory …:	src/core/storage.cpp:330	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 fatal.storage.wal-gap-before-segment-spec-c4-020d	WAL gap before segment (spec C4):	src/core/storage.cpp:1064	WAL_FORMAT_V1	none	yes	0		
-fatal.storage.wal-max-active-bytes-outside-cc51	WAL max_active_bytes … outside […, …]	src/core/storage.cpp:1192	WAL_FORMAT_V1	none	no	0		
+fatal.storage.wal-max-active-bytes-outside-cc51	WAL max_active_bytes … outside […, …]	src/core/storage.cpp:1193	WAL_FORMAT_V1	none	no	0		
 fatal.storage.wal-missing-records-before-8ced	WAL missing records before	src/core/storage.cpp:1071	WAL_FORMAT_V1	none	yes	0		
 fatal.storage.wal-segment-has-format-this-build-5943	WAL segment has format …, this build reads only …:	src/core/storage.cpp:1058	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
-fatal.storage.wal-spare-has-a-header-for-28fa	WAL spare has a header for another stream, space or format:	src/core/storage.cpp:1528	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
-fatal.storage.wal-spare-holds-data-but-no-74a3	WAL spare holds data but no valid header:	src/core/storage.cpp:1542	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
-fatal.storage.wal-spare-names-an-existing-segment-d653	WAL spare names an existing segment:	src/core/storage.cpp:1521	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
-fatal.storage.wal-stream-active-buffer-would-exceed-ba5e	WAL stream …: active buffer would exceed its supported maximum (… buffered + … + padding > … bytes)	src/core/storage.cpp:1284	WAL_FORMAT_V1	none	no	0		
-fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush inside an atomic group (LSN … continues)	src/core/storage.cpp:1343	WAL_FORMAT_V1	none	partial	2		
-fatal.storage.wal-write-failed-spec-c7-fail-66bd	WAL write failed (spec C7: fail-stop)	src/core/storage.cpp:1563	WAL_FORMAT_V1	none	partial	0		
+fatal.storage.wal-spare-has-a-header-for-28fa	WAL spare has a header for another stream, space or format:	src/core/storage.cpp:1529	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
+fatal.storage.wal-spare-holds-data-but-no-74a3	WAL spare holds data but no valid header:	src/core/storage.cpp:1543	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
+fatal.storage.wal-spare-names-an-existing-segment-d653	WAL spare names an existing segment:	src/core/storage.cpp:1522	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
+fatal.storage.wal-stream-active-buffer-would-exceed-ba5e	WAL stream …: active buffer would exceed its supported maximum (… buffered + … + padding > … bytes)	src/core/storage.cpp:1285	WAL_FORMAT_V1	none	no	0		
+fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush inside an atomic group (LSN … continues)	src/core/storage.cpp:1344	WAL_FORMAT_V1	none	partial	2		
+fatal.storage.wal-write-failed-spec-c7-fail-66bd	WAL write failed (spec C7: fail-stop)	src/core/storage.cpp:1564	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.write-failed-7037	write failed:	src/core/storage.cpp:90	WAL_FORMAT_V1	none	partial	0		
 field.migrate.TEXT.authority	TEXT field authority=%llx	tools/migrate.h:139	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_afr_r33.py +29	no	5		
 field.snc_server.GAUGES.ckpt	GAUGES field ckpt=%s	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	yes	3		
@@ -1179,7 +1179,7 @@ file./node	file or directory /node	tools/control.h:228	CONTROL_PLANE	test_afr_r3
 file./part-%03u.ckpt	file or directory /part-%03u.ckpt	src/core/storage.cpp:157	CORE_CONTRACTS 13A	test_lease_authority.cpp	yes	2		
 file./placement	file or directory /placement (2 places)	tools/control.h:228	CONTROL_PLANE	test_afr_r33.cpp test_baseline_move.py +27	no	5		
 file./role	file or directory /role (2 places)	src/core/engine.cpp:193	none	test_afr_r33.py test_async_failover.py +30	partial	4		
-file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1419	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	yes	2		
+file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1420	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	yes	2		
 file./superblock.a	file or directory /superblock.a	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +4	yes	0		
 file./superblock.b	file or directory /superblock.b	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +3	yes	0		
 file./wal	file or directory /wal (4 places)	src/core/engine.cpp:2085	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +9	yes	0		
@@ -1887,7 +1887,7 @@ refuse.snc_witness.snc-witness-tls-dir-and-cluster-3a97	snc_witness: --tls-dir a
 refuse.snc_witness.takes-name-host-admin-af4a	%s takes [NAME@]HOST:ADMIN	tools/snc_witness.cpp:720	CONTROL_PLANE	none	yes	4		
 refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:765	CONTROL_PLANE	none	partial	4		
 refuse.storage.cannot-read-superblock-copy-b9ab	cannot read superblock copy …: (2 places)	src/core/storage.cpp:486	WAL_FORMAT_V1	test_lease_authority.cpp	partial	0		
-refuse.storage.checkpoint-part-differs-from-its-manifest-892c	checkpoint part differs from its manifest in	src/core/storage.cpp:1589	CORE_CONTRACTS 13A	none	partial	2		
+refuse.storage.checkpoint-part-differs-from-its-manifest-892c	checkpoint part differs from its manifest in	src/core/storage.cpp:1590	CORE_CONTRACTS 13A	none	partial	2		
 refuse.storage.file-still-locked-after-ms-an-ff03	file still locked after … ms: …; an earlier process's I/O has not finished (AFR-R-49)	src/core/storage.cpp:295	WAL_FORMAT_V1	none	yes	1		
 refuse.storage.snc-storage-errno-bbc9	snc storage: %s (errno %d)	src/core/storage.cpp:137	WAL_FORMAT_V1	test_afr_r33.cpp	no	0		
 refuse.storage.snc-superblock-placement-is-on-tmpfs-5a33	snc: superblock placement: %s is on tmpfs; no device-placement evidence	src/core/storage.cpp:701	WAL_FORMAT_V1	none	partial	0		
@@ -1896,7 +1896,7 @@ refuse.storage.snc-superblock-placement-unchecked-accepted-by-bec8	snc: superblo
 refuse.storage.superblock-copy-has-format-this-build-a711	superblock copy … has format …; this build reads only format	src/core/storage.cpp:466	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 refuse.storage.superblock-copy-has-the-one-copy-9c60	superblock copy … has the one-copy layout of a format-2 build before the four-slot superblock; this build reads only the four-slot layout	src/core/storage.cpp:517	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 refuse.storage.superblock-file-is-missing-or-has-4f4f	superblock file … is missing or has the wrong size	src/core/storage.cpp:552	WAL_FORMAT_V1	test_afr_r33.cpp test_lease_authority.cpp	partial	0		
-refuse.storage.superblock-names-a-checkpoint-with-no-ac0c	superblock names a checkpoint with no valid manifest in	src/core/storage.cpp:1585	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
+refuse.storage.superblock-names-a-checkpoint-with-no-ac0c	superblock names a checkpoint with no valid manifest in	src/core/storage.cpp:1586	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
 refuse.storage.superblock-placement-check-failed-in-this-1914	superblock placement check failed in …: …. This node does not start until the space is re-seeded or re-initialized (docs/AFR_D02_SB_PLACEMENT_DESIGN.md)	src/core/storage.cpp:712	WAL_FORMAT_V1	none	partial	0		
 refuse.storage.superblock-placement-in-cannot-be-checked-0086	superblock placement in … cannot be checked (…); --sb-placement unchecked accepts that, never in a qualified run	src/core/storage.cpp:705	WAL_FORMAT_V1	none	partial	0		
 refuse.storage.this-data-directory-was-last-written-9f3a	this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)	src/core/storage.cpp:268	WAL_FORMAT_V1	none	yes	1		

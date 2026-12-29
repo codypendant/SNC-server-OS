@@ -2001,7 +2001,7 @@ void t39_log_reaches_checkpoint() {
   const std::optional<Manifest> m = read_manifest(dir, read_superblock(dir)->active_ckpt);
   const u64 start = m->start_lsn[0];
   u64 newest = 0;
-  CHECK(scan_part(dir, m->seq, m->parts[0], space_of(dir), [&](const WalRecord& r, const u8*) { newest = std::max(newest, r.lsn); }));
+  CHECK(scan_part(dir, *m, m->parts[0], space_of(dir), [&](const WalRecord& r, const u8*) { newest = std::max(newest, r.lsn); }));
   CHECK(start == 21 && newest > start);
   CHECK_EQ(count_accounts(dir), 20u);
   lagging_seed(dir);
