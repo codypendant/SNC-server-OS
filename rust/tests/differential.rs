@@ -2252,6 +2252,82 @@ fn an_audit_counts_open_transfers_as_the_cxx_engine_does() {
     }
 }
 
+/// The backup and restore of docs/BACKUP_RESTORE.md for one node, by each engine and put back under each: the state of
+/// the copy, a repeat still known, and no ID a second time.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_backup_is_restored_by_either_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("backup-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let copy = |from: &Path, to: &Path| {
+        let ok = Command::new("cp").args(["-a", "--reflink=never"]).args([from, to]).status().unwrap();
+        assert!(ok.success());
+    };
+    let rust = Path::new(RUST);
+    for (n, (saves, restores)) in [(&*cxx, rust), (rust, &*cxx), (rust, rust)].into_iter().enumerate() {
+        let (dir, stage) = (w.path().join(format!("d{n}")), w.path().join(format!("s{n}")));
+        let start = |bin| Client::start_with(bin, &dir, &auth, 2, &["--checkpoint-s", "0.05"]);
+        let make = |e: &mut Client, balance| {
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(balance, 1, b"", b"")).id
+        };
+        let mut e = start(saves);
+        let ids: Vec<_> = (0..40)
+            .map(|i| {
+                e.entry = i % 2;
+                make(&mut e, 1000 + i as i64)
+            })
+            .collect();
+        let (paying, still) = ids.split_at(20);
+        let empty = make(&mut e, 0);
+        e.entry = usize::from(owner(still[0], 2));
+        let session = e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id;
+        let deposit = numbered(session, 1, &amount_args(7, 1));
+        assert_eq!(e.call(EXEC, SEQUENCED, OP_DEPOSIT, still[0], 0, &deposit).status, Status::Ok);
+        std::thread::sleep(Duration::from_millis(150)); // some checkpoints
+        e.entry = usize::from(owner(paying[0], 2));
+        let sent = e.pipeline(EXEC, OP_TRANSFER, &[paying[0]; 30], &transfer_args(paying[1], 3, 1));
+        assert!(sent.iter().all(|a| a.1 == 0));
+        assert!(Command::new("kill").args(["-TERM", &e.child.id().to_string()]).status().unwrap().success());
+        assert!(e.child.wait().unwrap().success(), "{} did not stop cleanly", saves.display());
+
+        copy(&dir, &stage);
+        let high = Command::new(cxx.with_file_name("snc_ctl")).arg("high-water").arg(&stage).output().unwrap();
+        assert!(high.status.success() && String::from_utf8_lossy(&high.stdout).contains(&auth.id), "{high:?}");
+        let history = std::fs::read(stage.join("history")).unwrap();
+        std::fs::remove_file(stage.join("history")).unwrap();
+
+        let mut e = start(saves);
+        e.entry = usize::from(owner(still[1], 2));
+        assert_eq!(e.call(EXEC, 0, OP_DEPOSIT, still[1], 0, &amount_args(500, 1)).status, Status::Ok);
+        assert_eq!(e.call(DELETE, 0, 0, empty, 0, &[]).status, Status::Ok);
+        let later: Vec<_> = (0..50).map(|_| make(&mut e, 5)).collect();
+        e.kill();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        copy(&stage, &dir);
+        for bin in [restores, saves] {
+            let mut e = start(bin);
+            e.settle(&ids);
+            let now: Vec<_> = ids.iter().map(|&id| balance(&e.call(EXEC, 0, OP_GET, id, 0, &[]).result).0).collect();
+            let mut want: Vec<_> = (0..40).map(|i| 1000 + i).collect();
+            want[20] += 7;
+            (want[0], want[1]) = (want[0] - 90, want[1] + 90);
+            assert_eq!(now, want, "{} after {}", bin.display(), saves.display());
+            assert_eq!(e.call(EXEC, 0, OP_GET, empty, 0, &[]).status, Status::Ok);
+            assert!(later.iter().all(|&id| e.call(EXEC, 0, OP_GET, id, 0, &[]).status == Status::NotFound));
+            e.entry = usize::from(owner(still[0], 2));
+            let again = e.call(EXEC, SEQUENCED, OP_DEPOSIT, still[0], 0, &deposit);
+            assert!(again.status == Status::Ok && again.replayed, "{again:?}");
+            let newest = later.iter().map(ObjectId::lease).max().unwrap();
+            assert!((0..50).all(|_| make(&mut e, 0).lease() > newest));
+        }
+        assert_ne!(std::fs::read(dir.join("history")).unwrap()[8..24], history[8..24]);
+    }
+}
+
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }

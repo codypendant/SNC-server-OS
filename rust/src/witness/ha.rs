@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use super::net::{self, Endpoint, host_port};
 use super::paxos::Value;
 use super::serve::Witness;
-use super::trace::{self, Caller};
 use super::{Line, say};
+use crate::trace::{self, Caller};
 
 pub fn machine(group: u32) -> Vec<u8> {
     format!("ha/{group}").into_bytes()

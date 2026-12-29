@@ -79,6 +79,7 @@ fn main() {
         admission: flags.admission,
         intake: flags.intake,
         ckpt: flags.ckpt,
+        rebind: flags.rebind,
         ..Config::default()
     };
     let notify = |s: u16| {
