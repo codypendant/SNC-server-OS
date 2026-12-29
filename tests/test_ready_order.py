@@ -41,6 +41,7 @@ import os
 import signal
 import sys
 import time
+from types import SimpleNamespace
 
 ARGS = list(sys.argv[1:])
 JSON_DIR = None
@@ -110,6 +111,30 @@ def grounding_self_test():
     assert first_ready_line([refused, good]) == good
     assert ready_after(first_ready_line([stale, good])) < base  # the first line decides: not grounded
     assert ready_after(first_ready_line([good])) >= base
+
+
+def retry_self_test():
+    """sr.stop_ready_primary on a fixed run: a late NOT READY at the first
+    stop, a promotion at the second. The client must run at both stops."""
+    ready, late, promoted = (2, 1, 1, False), (3, 1, 1, True), (5, 2, 0, True)
+    sync = "witness: standby back in sync (READY after v={})"
+
+    def run(client_at_stops):
+        node = SimpleNamespace(lines=[sync.format(1), GRANTED, sync.format(3)], signal=lambda s: sent.append(s))
+        pr = SimpleNamespace(nodes=[None, node], wait_ready=lambda *a, **k: ready)
+        sent, states, runs = [], iter([late, promoted]), iter(client_at_stops)
+        client = SimpleNamespace(running=lambda: next(runs))
+        real, sr.wait_state = sr.wait_state, lambda *a, **k: next(states)
+        try:
+            return sr.stop_ready_primary(pr, {}, k=1, term=1, client=client), sent
+        except AssertionError as e:
+            return str(e), sent
+        finally:
+            sr.wait_state = real
+
+    stop, cont = signal.SIGSTOP, signal.SIGCONT
+    assert run([True, True]) == (promoted, [stop, cont, stop])
+    assert run([True, False]) == ("the client finished before node 1 was stopped at term 1", [stop, cont])
 
 
 def c1_delayed_ready(pr):
@@ -194,7 +219,8 @@ def c2_restart_held(pr):
     restarts (the standby frozen, so it starts as primary with
     --resume-single-copy and runs alone under a new grant); the old process's READY, released, is refused.
     The standby resumes, the new process proves it and says READY after its
-    own NOT READY; then a failover is exact."""
+    own NOT READY; then a failover is exact. A NOT READY in flight at a stop: see
+    sr.stop_ready_primary."""
     res = {}
     assert pr.wait_ready(30, term=0)
     b = sr.Bench(pr, 60)
@@ -232,8 +258,8 @@ def c2_restart_held(pr):
     res["new_ready_line"] = ready_line
     res["grounded"] = after >= base  # the new process's READY names its own NOT READY
     time.sleep(1)
+    res["promoted"] = sr.stop_ready_primary(pr, res, client=b)
     pr.nodes[0].signal(signal.SIGKILL)
-    res["promoted"] = sr.wait_state(pr, 1, 20)
     pr.rejoin(0)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["refused"] and bool(st) and res["grounded"] and bool(res["promoted"]) and sr.exact(r))
@@ -265,10 +291,8 @@ def c3_two_failovers(pr):
     st = pr.wait_ready(60, term=1)
     res["ready_term_1"] = st
     time.sleep(1)
-    assert b.running(), "the client finished before the second failure"
+    res["second_promoted"] = st2 = sr.stop_ready_primary(pr, res, k=1, term=1, client=b)
     pr.nodes[1].signal(signal.SIGKILL)
-    st2 = sr.wait_state(pr, 0, 20)
-    res["second_promoted"] = st2
     pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["promotion_not_ready"] and res["refused"] and bool(st) and bool(st2) and st2[1] == 2 and
@@ -389,6 +413,7 @@ if OLD:
 
 def main():
     grounding_self_test()
+    retry_self_test()
     names = SCENARIOS or list(SCEN)
     failed = []
     for name in names:
