@@ -35,9 +35,10 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
   pressure on the log and up to 250 when it is late (`src/pacer.rs`, `docs/S2_PACING.md`); a shard has at most
   `--ckpt-window` chunks of 1 MiB on their way, each synced as it is written; and `--ckpt-sync-tokens` bounds how many
-  parts do their last sync at once. All `--ckpt-*` flags are there except `--ckpt-io legacy`, which is not offered. Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and
-  only then the older checkpoint goes. An error on the way ends the process, with the older one still in force.
-  With it go the log segments below the new start, oldest first, each only if a real segment follows it (AFR-R-48).
+  parts do their last sync at once. All `--ckpt-*` flags are there except `--ckpt-io legacy`, which is not offered.
+  Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and only then the
+  older checkpoint goes. An error on the way ends the process, with the older one still in force. With it go the log
+  segments below the new start, oldest first, each only if a real segment follows it (AFR-R-48).
 - **The next log segment is ready before it is needed**, as in C++: a thread allocates and syncs `spare.tmp`, and the
   sync thread renames it when the segment in use is full. If it is not ready, the sync thread waits for it.
 - **A start needs a checkpoint** (rules E, L and N of `docs/RUST_STAGE2_DESIGN.md`). A new space gets its first, empty
