@@ -98,7 +98,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
-| D-10 | A directory is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | Stage 2, slice D |
+| D-10 | A directory was refused with another number of shards | closed | Rust moves the objects at start, as C++ does (`tests/checkpoint.rs`, `tests/ckpt_kill.rs`) |
 | D-12 | C++ starts without a listed stream, and with a directory that has no checkpoint; Rust refuses both (rules E, N). C++ refuses an unlisted stream; Rust checks and removes it (rule L) | C++ defect, open | S2-3 and S2-4: the same rules E and L come to C++ in a pull request of its own |
 | D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
@@ -108,7 +108,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 ## Server
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1), `CLUSTER`. An empty or missing
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`. An empty or missing
 directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
 is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
 (`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
@@ -127,7 +127,9 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
   status): `snc_rs_server: --witness is not built yet: needs witnesses`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
-- A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- A directory opens with any number of shards, and only with every stream present. Another number than before gives each
+  object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
+  streams without a shard go.
 - `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
@@ -144,7 +146,7 @@ Where it still differs from `snc_server` started the same way:
 
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
-  directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
+  directory that holds anything but `lost+found`, `ha-hold`, and a `spare.tmp` that holds
   data, which may be a renamed segment. With `--io-fence-adopt`, C++ writes `io_fence` before it looks at the rest, so after a
   start that it refuses the flag is not needed again; Rust writes it once nothing stands in the way. A taken client port ends it
   with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory

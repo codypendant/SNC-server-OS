@@ -320,6 +320,8 @@ pub struct Checkpointer {
     progress: Arc<Progress>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
+    /// Whether the start changed the number of shards.
+    pub remapped: bool,
 }
 
 impl Checkpointer {
@@ -330,7 +332,7 @@ impl Checkpointer {
         lock: Arc<File>,
         progress: Arc<Progress>,
     ) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None }
+        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None, remapped: false }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with

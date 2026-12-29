@@ -560,7 +560,7 @@ fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
 }
 
 /// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
-/// and C++ goes on from Rust's, also with another number of shards.
+/// and both in turn go on from Rust's, also with another number of shards.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn several_shards_answer_as_the_cxx_engine() {
@@ -579,9 +579,11 @@ fn several_shards_answer_as_the_cxx_engine() {
         assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
         assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
-        for shards in [shards, 1, 4, 2] {
-            let mut c = Client::start(&cxx, rd.path(), &auth, shards);
-            assert_eq!(all(&mut c, &rids), want, "C++ with {shards} shards on Rust's directory");
+        for (bin, shards) in
+            [(&*cxx, shards), (rust, 1), (&cxx, 4), (rust, 2), (rust, 4), (&cxx, 1), (&cxx, 3), (rust, 3)]
+        {
+            let mut c = Client::start(bin, rd.path(), &auth, shards);
+            assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
             for i in 0..50 {
                 c.entry = i % usize::from(shards);
                 let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
@@ -1139,15 +1141,18 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
     // The slot map's epoch counts how often the number of shards changed.
     drop(Client::start(&cxx, d.path(), &auth, 1));
     let map = |c: &mut Client| c.call(TOPOLOGY, 0, 0, ObjectId::NULL, 0, &[]).result;
-    let maps = map(&mut Client::start(&cxx, d.path(), &auth, 2));
-    assert_eq!(maps[..4], [2, 0, 0, 0]);
-    for bin in [&rust, &cxx, &rust, &rust, &cxx, &cxx, &rust] {
-        let mut c = Client::start_with(bin, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
+    let (mut was, mut epoch) = (1, 1u32);
+    let turns =
+        [(&rust, 2), (&cxx, 2), (&rust, 4), (&rust, 4), (&cxx, 2), (&cxx, 2), (&rust, 2), (&cxx, 4), (&rust, 1)];
+    for (bin, shards) in turns {
+        let mut c = Client::start_with(bin, d.path(), &auth, shards, &["--checkpoint-s", "0.3"]);
         assert_eq!(all(&mut c, &ids), want, "{}", bin.display());
-        assert!(map(&mut c) == maps, "{}", bin.display());
+        epoch += u32::from(shards != was);
+        was = shards;
+        assert_eq!(map(&mut c)[..4], epoch.to_le_bytes(), "{}", bin.display());
         let mut work = |c: &mut Client, ids: &mut Vec<ObjectId>| {
             for _ in 0..200 {
-                c.entry = rng.below(2) as usize;
+                c.entry = rng.below(shards.into()) as usize;
                 let id = ids.get(rng.below(ids.len().max(1) as u64) as usize).copied();
                 match (rng.below(4), id) {
                     (0, Some(id)) => c.call(DELETE, 0, 0, id, 0, &[]),

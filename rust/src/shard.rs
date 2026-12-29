@@ -524,6 +524,22 @@ fn leftovers(dir: &Path, uuid: &[u8; 16], recovered: &[Recovered]) -> Result<Vec
     Ok(left)
 }
 
+/// Gives each object to its owner among `shards`. A stream that goes on keeps its end, a new one begins at LSN 1, and an
+/// object may leave the stream that logged it: its LSN there means nothing any more, and all of them are durable.
+fn redistribute(recovered: Vec<Recovered>, shards: u16) -> Vec<Recovered> {
+    let mut to: Vec<Recovered> = (0..shards).map(|_| (IdMap::default(), wal::ScanEnd::empty())).collect();
+    for (s, (objects, end)) in recovered.into_iter().enumerate() {
+        match to.get_mut(s) {
+            Some(t) => t.1 = end,
+            None => to[0].1.torn_tails += end.torn_tails,
+        }
+        for (id, o) in objects {
+            to[usize::from(owner(id, shards))].0.insert(id, Object { last_lsn: 0, ..o });
+        }
+    }
+    to
+}
+
 /// The shard that owns `id` in a space of `shards` (include/snc/slot_map.h's default assignment).
 pub fn owner(id: ObjectId, shards: u16) -> u16 {
     id.slot() % shards
@@ -655,15 +671,16 @@ impl Shard {
             before_serving = Some(from.elapsed());
         }
         let m = Manifest::read(dir, sb.active_ckpt, &sb.uuid)?;
-        if m.shards() != shards {
-            return Err(OpenError::Unsupported(format!(
-                "{} was written with {} shards: start with that number (changing it is a later slice)",
-                dir.display(),
-                m.shards()
-            )));
-        }
+        let (was, remapped) = (m.shards(), m.shards() != shards);
+        let Some(epoch) = m.epoch.checked_add(remapped.into()) else {
+            return Err(OpenError::Unsupported(format!("the shard count of {} changed too often", dir.display())));
+        };
         wal::adopt_spares(dir, &sb.uuid)?;
-        let recovered = recover_shards(dir, &sb.uuid, &m, enter)?;
+        let mut recovered = recover_shards(dir, &sb.uuid, &m, |s| {
+            if s < shards {
+                enter(s);
+            }
+        })?;
         let left = leftovers(dir, &sb.uuid, &recovered)?;
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
@@ -672,9 +689,12 @@ impl Shard {
         if !fenced {
             node::write_fence(dir, cfg.io_fence_adopt)?;
         }
-        (0..shards).for_each(|s| wal::sync_segments(dir, s));
-        let ends: Vec<_> = recovered.iter().map(|(_, end)| (end.hole, end.next_lsn)).collect();
-        node::open_history(dir, history, fresh, &ends)?;
+        (0..was).for_each(|s| wal::sync_segments(dir, s));
+        let ends: Vec<_> = (0..)
+            .zip(&recovered)
+            .map(|(s, (_, end))| (end.hole, if s < shards { end.next_lsn } else { 1 })) // that stream goes
+            .collect();
+        node::open_history(dir, history, fresh, remapped, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
@@ -682,7 +702,14 @@ impl Shard {
         left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;
         // A dropped group above the checkpoint: no copy made from here may need the log across it (AFR-R-33).
         let hole = ends.iter().zip(&m.start_lsn).any(|(end, start)| end.0 >= *start);
-        let progress = Arc::new(Progress::new(&m.start_lsn, cfg.ckpt.sync_tokens));
+        let mut start_lsn = m.start_lsn;
+        if remapped {
+            recovered = redistribute(recovered, shards);
+            start_lsn.resize(shards.into(), 1);
+            (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
+            wal::sync_dir(&dir.join("wal"))?;
+        }
+        let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens));
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
@@ -696,7 +723,7 @@ impl Shard {
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
-                map_epoch: m.epoch,
+                map_epoch: epoch,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
                 stats: Stats { payload_bytes, ..Stats::default() },
@@ -709,13 +736,16 @@ impl Shard {
             })
         };
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
-        let mut checkpointer = Checkpointer::new(dir, sb, (shards, m.epoch), lock, progress);
-        if hole {
+        let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, progress);
+        if hole || remapped {
             let from = Instant::now();
             checkpointer.take_from(&mut all);
             before_serving = Some(from.elapsed());
         }
+        // Only now does nothing need them.
+        (shards..was).try_for_each(|s| wal::remove_stream(dir, s))?;
         checkpointer.first = before_serving;
+        checkpointer.remapped = remapped;
         Ok((checkpointer, all))
     }
 

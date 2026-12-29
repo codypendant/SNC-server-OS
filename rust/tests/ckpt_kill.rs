@@ -31,7 +31,8 @@ fn child() {
             Leases::from_witnesses(u64::from_str_radix(id, 16).unwrap(), vec![at.parse().unwrap()])
         },
     );
-    let started = Shard::start(dir.as_ref(), &leases, &seg(4 << 20), SHARDS, |_| {}, |_| Box::new(|| {}));
+    let shards = std::env::var("SNC_KILL_SHARDS").map_or(SHARDS, |s| s.parse().unwrap());
+    let started = Shard::start(dir.as_ref(), &leases, &seg(4 << 20), shards, |_| {}, |_| Box::new(|| {}));
     let (mut ckpt, mut all) = started.unwrap_or_else(|e| panic!("refused: {e:?}"));
     println!(); // the test harness began the line
     for (id, o) in all.iter().flat_map(|s| s.objects()) {
@@ -78,7 +79,10 @@ fn child() {
         }
     };
     for _ in 0..2 {
-        (0..6).for_each(|i| op(&mut all[i % 2]));
+        (0..6).for_each(|i| {
+            let n = all.len();
+            op(&mut all[i % n])
+        });
         ckpt.take(|at, done| {
             all.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
             drop(done);
@@ -216,6 +220,43 @@ fn a_kill_while_leftover_streams_are_removed_does_not_stop_the_next_start() {
             break;
         }
     }
+}
+
+/// Killed at each step of a change of the number of shards, and at a step of the start after it, which wants the old
+/// number or the new one: every start that ends has everything.
+#[test]
+fn a_change_of_the_shard_count_killed_at_any_step_loses_nothing() {
+    let objects = |said: &str| said.lines().filter(|l| l.starts_with("O ")).map(object).collect::<State>();
+    let on = |dir: &Path, shards: u16, fault: &str, ops: Option<u64>| {
+        let mut c = child_on(dir, fault);
+        c.env("SNC_KILL_SHARDS", shards.to_string());
+        ops.inspect(|o| drop(c.env("SNC_KILL_OPS", o.to_string())));
+        ended(c)
+    };
+    let change = |from: u16, to: u16| {
+        let (base, d) = (TestDir::new("reshardkill-base"), TestDir::new("reshardkill"));
+        on(base.path(), from, "", Some(0));
+        on(base.path(), from, "", Some(1));
+        let want = objects(&on(base.path(), from, "", None).0);
+        let mut points = BTreeSet::new();
+        for n in 1.. {
+            copy(base.path(), d.path());
+            let Some(point) = on(d.path(), to, &format!("any:{n}:kill"), None).1 else { break };
+            points.insert(point);
+            let then = if n % 2 == 0 { from } else { to };
+            on(d.path(), then, &format!("any:{}:kill", 1 + n * 7 % 40), None);
+            for shards in [then, from + to - then] {
+                assert_eq!(objects(&on(d.path(), shards, "", None).0), want, "{from} to {to}, {n}, then {shards}");
+                assert_eq!(std::fs::read_dir(d.path().join("wal")).unwrap().count(), shards.into());
+            }
+        }
+        assert!(points.contains("sb-write") && points.contains("stream-remove") == (to < from), "{points:?}");
+    };
+    std::thread::scope(|t| {
+        for (from, to) in [(1, 2), (2, 1), (2, 4), (4, 2)] {
+            t.spawn(move || change(from, to));
+        }
+    });
 }
 
 /// All steps of the second start for one of the first in `SNC_KILL_STRIDE` (default 5).

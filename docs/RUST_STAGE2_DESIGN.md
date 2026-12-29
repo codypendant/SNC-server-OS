@@ -264,6 +264,14 @@ Rule L then refuses and keeps the files, and an operator decides.
 The removal by hand above shows that such a directory can be recovered. It does not test this algorithm. The tests of
 slices B and D do.
 
+**As built in slice D.** Between the superblock with the new lease and the new checkpoint, a change makes only the new
+streams' directories and empty segments, and a new history ID, as C++ does. The objects' LSNs are cleared, as C++ clears
+them at every start: an object may leave the stream that logged it, and a checkpoint that kept such a number would look
+newer than its own log. The old streams go only once the new checkpoint is in force, in the order of rule L. So a start
+cut short at any step leaves the old checkpoint with new streams that hold nothing, or the new checkpoint with leftovers
+it covers, and Rust then starts with any number. C++ can still refuse such a directory, as in the table above, until it
+gets rule L (S2-4); one start with Rust cures that.
+
 Rules E and L together say one thing: **the manifest decides which streams exist and where each begins.** Without a
 manifest, rule N accepts only a first start that provably never finished.
 

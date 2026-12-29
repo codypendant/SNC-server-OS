@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::{Rng, account_records, copy, crc32c, leftover, log, seed, segment, state};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
-use snc_core::wal::{BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
+use snc_core::wal::{self, BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
 use snc_core::{Checkpointer, ExecOptions, Manifest, ObjectId, OpenError, Shard, Status, owner, recover};
 
 type State = HashMap<ObjectId, (u64, Vec<u8>)>;
@@ -117,6 +117,39 @@ fn images_and_the_log_behind_them_give_the_last_state() {
 }
 
 #[test]
+fn another_number_of_shards_moves_the_objects_to_their_owners() {
+    let mut rng = Rng(seed());
+    let d = TestDir::new("reshard");
+    let (mut want, mut was, mut epoch) = (State::new(), 1, 1);
+    for shards in [1, 2, 4, 4, 1, 3, 2, 1, 4] {
+        let (mut ckpt, mut all_shards) = start(d.path(), shards).unwrap();
+        epoch += u32::from(shards != was);
+        assert!(all(&all_shards) == want, "{was} to {shards}");
+        assert_eq!((ckpt.remapped, all_shards[0].map_epoch()), (shards != was, epoch));
+        assert_eq!(wal::streams(d.path()).unwrap(), (0..shards).collect::<Vec<_>>());
+        for (s, shard) in (0..).zip(&all_shards) {
+            assert!(shard.objects().all(|(id, _)| owner(*id, shards) == s));
+        }
+        if was == 1 {
+            take(&mut ckpt, &mut all_shards, &mut rng);
+        }
+        work(&mut all_shards, 500, &mut rng);
+        (want, was) = (all(&all_shards), shards);
+    }
+    // The epoch ends before it wraps.
+    let sb = recover(d.path()).unwrap().2;
+    let manifest = d.path().join(format!("ckpt/{:016x}/manifest", sb.active_ckpt));
+    let mut b = fs::read(&manifest).unwrap();
+    b[36..40].fill(0xff);
+    let end = b.len() - 4;
+    let crc = crc32c(&b[..end]).to_le_bytes();
+    b[end..].copy_from_slice(&crc);
+    fs::write(&manifest, b).unwrap();
+    refused(d.path(), 2, "changed too often");
+    assert!(all(&start(d.path(), 4).unwrap().1) == want);
+}
+
+#[test]
 fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
     let (base, d) = (TestDir::new("gone-base"), TestDir::new("gone"));
     let want = space(base.path());
@@ -143,7 +176,8 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
         copy(base.path(), d);
         fs::remove_dir_all(stream_dir(d, s)).unwrap();
         refused(d, 2, &no_segment);
-        refused(d, 1, "was written with 2 shards");
+        refused(d, 1, &no_segment); // no way round it
+        refused(d, 4, &no_segment);
         // The oldest is there, but its records end before the checkpoint begins.
         gone(&all_of_it[1..]);
         refused(d, 2, "WAL records missing from LSN");
