@@ -595,7 +595,8 @@ def only_grants_self_test():
     for said in ([GRANTED], [GRANTED, GRANTED, refused, started], [GRANTED, refused, GRANTED, refused, started]):
         assert only_grants(said), said
     for said in ([], [started], [refused, started], [GRANTED, started], [GRANTED, refused], [lost], [GRANTED, lost],
-                 [GRANTED, refused, lost], [GRANTED, refused, started, started]):
+                 [GRANTED, refused, lost], [GRANTED, refused, started, started],
+                 [GRANTED, started, refused, started]):  # the last: restarted
         assert not only_grants(said), said
 
 
