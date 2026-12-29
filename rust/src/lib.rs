@@ -4,6 +4,7 @@
 #![deny(unsafe_code)]
 
 pub mod account;
+mod ckpt;
 pub mod conn;
 mod crc32c;
 mod id;
@@ -16,10 +17,14 @@ mod sys;
 mod types;
 pub mod wal;
 pub mod witness;
+mod xxh3;
 
 #[doc(hidden)]
 pub mod testdir;
 
+pub use ckpt::{Checkpointer, Done, Place};
+#[doc(hidden)]
+pub use ckpt::{Manifest, Part};
 pub use id::{IdMap, ObjectId, SLOTS};
 #[doc(hidden)]
 pub use node::{open_history, read_history};

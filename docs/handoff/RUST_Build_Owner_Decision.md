@@ -90,3 +90,29 @@ The design is `docs/RUST_STAGE2_DESIGN.md`, PR 827 at `dda90e9b`: Codex APPROVE 
 
 **Not included:** RB-6 and RB-7 stay deferred. No R640 run, outside dependency, changed byte format, other C++ change, or
 later stage is covered.
+
+## S2-7 accepted (2026-12-29)
+
+S2-7 was added with slice A: after the zeros that fill up a block, a reader goes on only if the next block begins with a
+frame of this segment (AFR-R-66). Codex: yes (PR 834, comment 8169697492). Duet: yes, with four conditions
+(`4a3ef175`, `REVIEW_PR834_rulec2_S2-7.md`). The coordinator put it to cody at 01:19:49 UTC with "I recommend yes, with
+Duet's conditions taken on", together with the prompt for both reviewers. cody, 01:23:05 UTC, verbatim: "Yes, on both."
+At 01:23:20 UTC, verbatim: "I meant yes to your question." The coordinator reads this as yes to S2-7 with the four
+conditions, and told cody so.
+
+1. A torn tail is counted as C++ counts it: one, unless the next block is all zero.
+2. In C++ the shared `SegmentWalk` changes, because catch-up reads with it too.
+3. Both engines run the same tests: the two `padding_jump` cases, and a frame with another segment's nonce behind the
+   zeros.
+4. AFR-R-66 stays open until both engines have the rule.
+
+It ships with S2-3 and S2-4 in the C++ repair pull request, which needs both reviews and cody's merge tap.
+
+## The second part of rule C accepted (2026-12-29)
+
+Slice A (PR 834) added a case to rule C that the accepted design did not have: a start is also refused if both frames of
+the flush in which the log ends are left behind the end, because reading then stopped in the flush before, which was
+acknowledged (`docs/RUST_STAGE2_DESIGN.md` section 2, "Second part"). Codex approved it (comment 8170326161) and so did
+Duet (`9074419e`; 342 of 342 damaged logs refused, 0 of 545 healthy ones). The coordinator put it to cody at 01:41:59
+UTC as one more kind of damaged log end that Rust refuses to start on, and recommended yes. cody, 01:42:30 UTC,
+verbatim: "Going with your recommendations."

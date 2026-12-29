@@ -8,15 +8,14 @@ start ("open"):
   rollover            run   no inode is left, so the next WAL segment cannot be created
   sync                run   ext4 data=journal (writes land in the page cache), then the error target: the flush's
                             sync fails after its write succeeded (strace shows both)
-  header-write-run    run   failpoint at the 2nd segment creation (rollover): header write, header sync, directory
-  header-sync-run           sync. The server is built with --features faults; SNC_FAULT=POINT:N
+  header-write-run    run   failpoint at the 3rd segment creation (rollover; a first start makes two): header write,
+  header-sync-run           header sync, directory sync. The server is built with --features faults; SNC_FAULT=POINT:N
   dir-sync-run
   header-write-open   open  the same failpoints at the 1st segment creation of the next start
   header-sync-open
   dir-sync-open
   set-len-run/-open         failpoint at sizing the new segment, at rollover and at open
-  leftover-remove-open      a failed header write leaves an empty segment; the next start's removal of it,
-  leftover-sync-open        or the directory sync after the removal, fails
+  rename-run/-open          and at giving it its name
   recovered-sync      open  dm-flakey fails every write and flush, reads pass: syncing the recovered segments fails
   read                open  the error target covers the oldest segment's first record block, caches dropped:
                             recovery's read fails (strace shows EIO)
@@ -55,8 +54,8 @@ CASES = {
     "dir-sync-open": ("open", ABRT, "snc storage: segment directory sync"),
     "set-len-run": ("run", ABRT, "WAL segment rollover failed: segment sizing"),
     "set-len-open": ("open", ABRT, "snc storage: segment sizing"),
-    "leftover-remove-open": ("open", ABRT, "snc storage: leftover segment removal"),
-    "leftover-sync-open": ("open", ABRT, "snc storage: leftover segment directory sync"),
+    "rename-run": ("run", ABRT, "WAL segment rollover failed: segment rename"),
+    "rename-open": ("open", ABRT, "snc storage: segment rename"),
     "recovered-sync": ("open", ABRT, "syncing recovered WAL segments failed"),
     "read": ("open", ABRT, "snc storage: cannot read WAL segment"),
 }
@@ -275,7 +274,7 @@ def case(server, work, name, armed):
                   "-e", f"trace={STRACE.get(name, '')}"] + cmd
         env = None
         if name.endswith(("-run", "-open")) and armed:
-            env = dict(os.environ, SNC_FAULT=f"{name.rsplit('-', 1)[0]}:{2 if site == 'run' else 1}")
+            env = dict(os.environ, SNC_FAULT=f"{name.rsplit('-', 1)[0]}:{3 if site == 'run' else 1}")
         run_cmd = traced if site == "run" and name in STRACE and armed else cmd
         port = free_port()
         proc, up = launch(run_cmd, port, log, env if site == "run" else None)
@@ -328,10 +327,6 @@ def case(server, work, name, armed):
             if name in DM_CASES:
                 with open("/proc/sys/vm/drop_caches", "w") as f:
                     f.write("3\n")
-            if name.startswith("leftover-"):
-                left, served = launch(cmd, free_port(), log, dict(os.environ, SNC_FAULT="header-write:1"))
-                stop(left) if served else left.wait()
-                rec["leftover"] = left.returncode == ABRT and len(segments(data)) == rec["segments"] + 1
             fenv = dict(os.environ, SNC_FAULT=env["SNC_FAULT"]) if env else None
             port = free_port()
             proc, up = launch(traced if name in STRACE and armed else cmd, port, log, fenv)
@@ -384,7 +379,6 @@ def case(server, work, name, armed):
             reached = rec.get("observed", True) not in (None, [])
             ok = stopped and reached and not rec.get("served") and (site == "run" or name.endswith("-open")
                                                                      or rec["files_unchanged"])
-            reached = reached and rec.get("leftover", True)
             rec["verdict"] = "PASS" if ok and reached and not bad else "UNTESTED" if not reached else "FAIL"
         else:
             kept = rec["alive_after_load"] and rec.get("served", True)

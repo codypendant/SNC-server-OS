@@ -2,12 +2,18 @@
 //! and nothing else init makes means init never finished and runs again; anything more is refused.
 #![cfg(feature = "faults")]
 
+mod common;
+
 use std::fs;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::{TestDir, lease_flags, leases};
+use common::{account_records, log};
+use snc_core::testdir::{TestDir, lease_flags, leases, snapshot};
+use snc_core::wal::BLOCK;
 use snc_core::{OpenError, Shard, init, recover};
 
 /// snc_rs_server's init, aborted at the given pass through the superblock copy write.
@@ -45,9 +51,12 @@ fn refused(dir: &Path) {
     }
 }
 
-/// One test: a child spawned beside a test that reopens a released shard can hold its lock (InUse).
+/// A child spawned beside a test that reopens a released shard can hold its lock (InUse).
+static ONE: Mutex<()> = Mutex::new(());
+
 #[test]
 fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
+    let _one = ONE.lock();
     let d = TestDir::new("initkill");
     killed_at_copy(d.path(), 1);
     assert!(matches!(recover(d.path()).err(), Some(OpenError::NotInitialized)));
@@ -106,4 +115,49 @@ fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
     assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
     assert_eq!(fs::read(d.path().join("superblock.a")).unwrap(), a);
     drop(Shard::open(d.path(), &leases()).unwrap());
+}
+
+/// A first start killed before or while generation 3 is written, the first with a lease (rule N). Then copies are lost.
+#[test]
+fn a_first_start_goes_on_only_if_no_later_generation_can_be_lost() {
+    let _one = ONE.lock();
+    const SECOND: u64 = 8192 + (4 << 20); // where slot 1 begins
+    let flip = |dir: &Path, name: &str, at: u64| {
+        let f = fs::OpenOptions::new().read(true).write(true).open(dir.join(name)).unwrap();
+        let mut b = [0];
+        f.read_exact_at(&mut b, at + 100).unwrap();
+        f.write_all_at(&[b[0] ^ 1], at + 100).unwrap();
+    };
+    let (a, b) = ("superblock.a", "superblock.b");
+    const RECORD: &[(&str, u64)] = &[("wal", 0)]; // none lost, but somebody was served
+    for (pass, lost, starts) in [
+        (3, &[][..], true),
+        (4, &[], true),
+        (4, &[(b, SECOND)], false),
+        (5, &[], true),
+        (5, &[(b, 0)], true), // cut short while it was written
+        (5, &[(a, SECOND)], true),
+        (6, &[], true),
+        (5, &[(a, 0), (b, 0)], false),
+        (5, &[(b, SECOND)], false),
+        (5, &[(a, SECOND), (b, SECOND)], false),
+        (5, RECORD, false),
+        (3, RECORD, false),
+    ] {
+        let d = TestDir::new("lone");
+        killed_at_copy(d.path(), pass);
+        if lost == RECORD {
+            let seg = d.path().join("wal/s000/0000000000000001.wal");
+            let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
+            fs::write(seg, log(&head, &[&account_records(1..2, false, |_| false)])).unwrap();
+        } else {
+            lost.iter().for_each(|(name, at)| flip(d.path(), name, *at));
+        }
+        let before = snapshot(d.path());
+        match Shard::open(d.path(), &leases()) {
+            Ok(_) => assert!(starts, "{pass} {lost:?}"),
+            Err(OpenError::Lease(m)) if !starts && m.contains("rule N") => assert!(before == snapshot(d.path())),
+            Err(e) => panic!("{pass} {lost:?}: {e:?}"),
+        }
+    }
 }

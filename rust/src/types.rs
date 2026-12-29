@@ -59,6 +59,11 @@ impl TypeDesc {
 
 static TYPES: &[&TypeDesc] = &[&account::TYPE];
 
+/// The type list of every checkpoint: ID, schema version and name. C++ refuses one that names a type otherwise.
+/// This build keeps no object of the last two yet.
+pub const CATALOG: [(u32, u16, &str); 3] =
+    [(account::TYPE_ID, 1, "Account"), (1, 1, "System.Session"), (2, 1, "System.SlotState")];
+
 /// The largest record any type can have.
 pub fn largest_record() -> usize {
     TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()

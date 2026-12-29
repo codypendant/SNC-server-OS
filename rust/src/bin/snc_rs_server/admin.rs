@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use snc_core::account::{self, balance};
 
 use crate::audit::{self, AuditDir};
+use crate::checkpoints::Progress;
 use crate::worker::Desk;
 
 const READ: Duration = Duration::from_millis(500);
@@ -157,7 +158,8 @@ pub struct Node {
     uuid: String,
     term: u64,
     leases: String,
-    desks: Vec<Desk>,
+    desks: Arc<[Desk]>,
+    checkpoints: Arc<Progress>,
     durable: bool,
     audit_dir: Option<AuditDir>,
     debug: bool,
@@ -182,7 +184,7 @@ impl Node {
     pub fn new(
         (uuid, term): (String, u64),
         (lo, hi): (u64, u64),
-        desks: Vec<Desk>,
+        (desks, checkpoints): (Arc<[Desk]>, Arc<Progress>),
         durable: bool,
         audit_dir: Option<AuditDir>,
         debug: bool,
@@ -194,6 +196,7 @@ impl Node {
             term,
             leases: format!("{lo}-{hi}"),
             desks,
+            checkpoints,
             durable,
             audit_dir,
             debug,
@@ -539,7 +542,7 @@ impl Node {
 
     fn resources(&self) -> String {
         let (mut heap, mut waiters, mut overflow, mut undurable) = (0, 0, 0, 0);
-        for d in &self.desks {
+        for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
                 (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log)
@@ -557,9 +560,11 @@ impl Node {
         format!(
             "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight=0 emits_held=0 \
              repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
-             disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running=0 ckpts=0",
+             disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
             kb("VmRSS:"),
             kb("VmHWM:"),
+            u8::from(self.checkpoints.running.load(Relaxed)),
+            self.checkpoints.done.load(Relaxed),
         )
     }
 
@@ -576,7 +581,7 @@ impl Node {
         };
         let list = to.is_some();
         let (mut accounts, mut total, mut text) = (0u64, 0i64, String::new());
-        for d in &self.desks {
+        for d in self.desks.iter() {
             let (n, sum, some) = d.ask(move |s| {
                 let (mut n, mut sum, mut text) = (0u64, 0i64, String::new());
                 for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {

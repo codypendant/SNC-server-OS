@@ -174,10 +174,26 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
     }
 }
 
+/// Whether no lease can have been recorded and lost again, asked of a space without one before anything is repaired
+/// (rule N, docs/RUST_STAGE2_DESIGN.md). The second file is written last and every later generation waits for it: slot 0
+/// takes generation 2, and slot 1, which holds generation 1, then takes 3, the first with a lease. `second`: generation
+/// 2 is the newest there is.
+pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
+    if second {
+        let (slots, _) = read_slots(dir)?;
+        return Ok(slots[1][1].as_ref().is_some_and(|c| c.0.generation == 1));
+    }
+    let path = dir.join(FILES[1]);
+    let mut slot = vec![0u8; SLOT];
+    let read = File::open(&path).and_then(|f| f.read_exact_at(&mut slot, 0));
+    read.map_err(|e| format!("cannot read superblock copy {}: {}", path.display(), strerror(&e)))?;
+    Ok(slot.iter().all(|&b| b == 0))
+}
+
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ckpt", "ha-hold", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["ha-hold", "lease_authority", "links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -196,6 +212,7 @@ pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
 pub fn create_files(dir: &Path) -> io::Result<()> {
     let undo = |made: usize, e: io::Error| {
         FILES[..made].iter().for_each(|n| drop(fs::remove_file(dir.join(n))));
+        let _ = sync_dir(dir); // before the caller removes the stream, as in `remove_files`
         Err(e)
     };
     for (i, n) in FILES.iter().enumerate() {
@@ -214,11 +231,13 @@ pub fn create_files(dir: &Path) -> io::Result<()> {
     sync_dir(dir).or_else(|e| undo(FILES.len(), e))
 }
 
-/// Removes both superblock files, for an init that made them and wrote no copy.
-pub fn remove_files(dir: &Path) {
+/// Removes both superblock files, for an init that made them and wrote no copy. Durable before its stream goes too:
+/// such a file without the stream is not init's.
+pub fn remove_files(dir: &Path) -> io::Result<()> {
     for n in FILES {
         let _ = fs::remove_file(dir.join(n));
     }
+    sync_dir(dir)
 }
 
 const EOPNOTSUPP: i32 = 95;
@@ -500,7 +519,7 @@ mod tests {
         let (slots, bad) = read_slots(dir.path()).unwrap();
         assert_eq!(bad, None);
         let gens: Vec<_> = slots.iter().flatten().map(|s| s.as_ref().map(|c| c.0.generation)).collect();
-        assert_eq!(gens, [Some(2), Some(1), Some(2), Some(1)]);
+        assert_eq!(gens, [Some(2), Some(3), Some(2), Some(3)]);
     }
 
     #[test]

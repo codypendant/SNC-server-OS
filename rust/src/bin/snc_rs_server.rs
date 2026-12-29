@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{abort, exit};
+use std::sync::Arc;
 use std::thread;
 
 use snc_core::conn::{Conns, Waker};
@@ -19,12 +20,16 @@ use snc_core::{
 mod admin;
 #[path = "snc_rs_server/audit.rs"]
 mod audit;
+#[path = "snc_rs_server/checkpoints.rs"]
+mod checkpoints;
 #[path = "snc_rs_server/flags.rs"]
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
 mod gauges;
 #[path = "snc_rs_server/worker.rs"]
 mod worker;
+
+use checkpoints::{Periodic, Progress};
 
 fn main() {
     // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
@@ -78,11 +83,14 @@ fn main() {
         let waker = wakers[usize::from(s)].clone();
         Box::new(move || waker.wake()) as Box<dyn Fn() + Send>
     };
-    let shards = match dir {
-        Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify),
-        None => Shard::in_memory(&leases, flags.shards),
+    let opened = match dir {
+        Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).map(|(c, all)| (Some(c), all)),
+        None => Shard::in_memory(&leases, flags.shards).map(|all| (None, all)),
     };
-    let shards = shards.unwrap_or_else(|e| refuse(e, dir));
+    let (checkpointer, shards) = opened.unwrap_or_else(|e| refuse(e, dir));
+    if let Some(took) = checkpointer.as_ref().and_then(|c| c.first) {
+        say(format_args!("recovery: checkpoint before serving in {:.2}s", took.as_secs_f64()));
+    }
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shards.iter().map(|s| s.objects().count()).sum::<usize>(),
@@ -110,6 +118,8 @@ fn main() {
     };
     let stop = worker::Stop::new(flags.shards);
     let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
+    let desks: Arc<[_]> = desks.into();
+    let progress = Arc::new(Progress::default());
     let admin = (flags.admin_port != 0).then(|| {
         let at = flags.admin_port as u16;
         let listener =
@@ -119,7 +129,8 @@ fn main() {
             });
         let durable = dir.is_some();
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
-        admin::start(listener, admin::Node::new((uuid, term), leases, desks, durable, audit, debug, flags.keep))
+        let shared = (desks.clone(), progress.clone());
+        admin::start(listener, admin::Node::new((uuid, term), leases, shared, durable, audit, debug, flags.keep))
     });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
@@ -132,7 +143,11 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
+        let periodic = checkpointer.zip(flags.checkpoint).map(|(c, every)| Periodic::start(c, every, desks, progress));
         wait_stop_signal();
+        if let Some(p) = periodic {
+            p.stop();
+        }
         if let Some(node) = admin {
             node.stop();
         }

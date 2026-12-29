@@ -28,9 +28,12 @@ fn add(d: &TestDir, l: &Leases) -> snc_core::ObjectId {
 }
 
 fn refused(d: &TestDir, l: &Leases, why: &str) {
+    refused_with(d, l, &Config { io_fence_wait: Duration::from_millis(50), ..Config::default() }, why);
+}
+
+fn refused_with(d: &TestDir, l: &Leases, cfg: &Config, why: &str) {
     let before = snapshot(d.path());
-    let cfg = Config { io_fence_wait: Duration::from_millis(50), ..Config::default() };
-    let e = Shard::open_with(d.path(), l, &cfg).err().expect("opened");
+    let e = Shard::open_with(d.path(), l, cfg).err().expect("opened");
     assert!(format!("{e:?}").contains(why), "{e:?}");
     assert!(snapshot(d.path()) == before, "a refused open changed the directory");
 }
@@ -117,20 +120,18 @@ fn without_a_block_an_interrupted_init_is_left_as_it_is() {
     init(d.path(), &leases()).unwrap();
 }
 
-/// With no WAL file a missing io_fence may be written, but only by a start that is let in.
+/// Where the operator allows it, a missing io_fence is written, but only by a start that is let in.
 #[test]
 fn a_missing_io_fence_is_written_only_once_the_start_is_let_in() {
     let d = TestDir::new("fence-late");
     init(d.path(), &fixed(FIRST_BLOCK_LEASE + 9)).unwrap();
     fs::remove_file(d.path().join("io_fence")).unwrap();
     let other = |want| Some(Block { lo: FIRST_BLOCK_LEASE + 10, hi: FIRST_BLOCK_LEASE + 10 + want, authority: 8 });
-    refused(&d, &Leases::new(8, other), "authority");
-    refused(&d, &fixed(FIRST_BLOCK_LEASE), "below one this directory used");
-    let stream = wal::stream_dir(d.path(), 0);
-    fs::remove_dir(&stream).unwrap();
-    refused(&d, &fixed(FIRST_BLOCK_LEASE + 10), "s000");
-    fs::create_dir(&stream).unwrap();
-    drop(Shard::open(d.path(), &fixed(FIRST_BLOCK_LEASE + 10)).unwrap());
+    refused(&d, &fixed(FIRST_BLOCK_LEASE + 10), "without I/O fencing");
+    let adopt = || Config { io_fence_adopt: true, ..Config::default() };
+    refused_with(&d, &Leases::new(8, other), &adopt(), "authority");
+    refused_with(&d, &fixed(FIRST_BLOCK_LEASE), &adopt(), "below one this directory used");
+    drop(Shard::open_with(d.path(), &fixed(FIRST_BLOCK_LEASE + 10), &adopt()).unwrap());
     assert!(d.path().join("io_fence").is_file());
 }
 

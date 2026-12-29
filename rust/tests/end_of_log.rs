@@ -60,6 +60,19 @@ fn a_group_cut_off_anywhere_is_dropped_whole() {
     }
 }
 
+/// No writer makes a group over two flushes, but it shows where rule C begins: at the physical end, not where the dropped
+/// group began.
+#[test]
+fn a_group_over_two_flushes_ends_where_the_second_is_torn() {
+    let (d, seg, head) = space("two-flushes");
+    let records = account_records(1..101, false, |lsn| lsn < 100);
+    let mut b = log(&head, &[&records[..2], &records[2..]]);
+    b[2 * BLOCK + FRAME + 5 * RECORD..].fill(0);
+    fs::write(&seg, b).unwrap();
+    let end = &recover(d.path()).unwrap().1[0];
+    assert_eq!((end.hole, end.next_lsn), (7, 8));
+}
+
 /// (ID, forked-through LSNs)
 fn history(d: &TestDir) -> (Vec<u8>, Vec<u64>) {
     let b = fs::read(d.path().join("history")).unwrap();
@@ -80,38 +93,48 @@ fn a_dropped_group_takes_a_new_history_once() {
     let (second, forked) = history(&d);
     assert!(second != first);
     assert_eq!(forked, [5]);
+    assert_eq!(recover(d.path()).unwrap().1[0].hole, 0, "a checkpoint covers the hole");
     open();
-    assert_eq!(history(&d), (second.clone(), vec![5]), "the hole is still in the log, and answered for");
+    assert_eq!(history(&d), (second.clone(), vec![5]));
 
     let file = d.path().join("history");
-    fs::remove_file(&file).unwrap();
-    open();
-    let (third, forked) = history(&d);
-    assert!(third != second);
-    assert_eq!(forked, [5]);
     let whole = fs::read(&file).unwrap();
-    for bad in [&whole[..whole.len() - 1], &whole[..3], &[]] {
-        fs::write(&file, bad).unwrap();
+    let mut flipped = whole.clone();
+    flipped[9] ^= 1;
+    for bad in [None, Some(&whole[..whole.len() - 1]), Some(&whole[..3]), Some(&[]), Some(&flipped)] {
+        match bad {
+            None => fs::remove_file(&file).unwrap(),
+            Some(b) => fs::write(&file, b).unwrap(),
+        }
         open();
-        assert!(history(&d).0 != third);
+        let (new, forked) = history(&d);
+        assert!(new[..] != whole[8..24] && new[..] != flipped[8..24] && forked.is_empty());
+        open();
+        assert_eq!(history(&d), (new, vec![]));
     }
-    let mut bad = whole.clone();
-    bad[9] ^= 1;
-    fs::write(&file, &bad).unwrap();
-    open();
-    let (fourth, forked) = history(&d);
-    assert!(fourth != bad[8..24] && fourth != third);
-    assert_eq!(forked, [5]);
-    open();
-    assert_eq!(history(&d), (fourth, vec![5]));
+}
 
-    // A stream that starts over at LSN 1 can drop those LSNs again.
-    for f in fs::read_dir(wal::stream_dir(d.path(), 0)).unwrap() {
-        fs::remove_file(f.unwrap().path()).unwrap();
+/// Killed after the new history and before the checkpoint: the hole is still in the log, and answered for.
+#[test]
+fn a_hole_still_in_the_log_is_answered_for_once() {
+    let (d, seg, head) = space("hole");
+    let ckpt = snapshot(&d.path().join("ckpt"));
+    let sb = ["superblock.a", "superblock.b"].map(|n| (d.path().join(n), fs::read(d.path().join(n)).unwrap()));
+    let torn = log(&head, &[&account_records(1..6, false, |lsn| lsn > 2)]);
+    fs::write(&seg, &torn).unwrap();
+    drop(Shard::open(d.path(), &leases()).unwrap());
+    let first = history(&d);
+    fs::remove_dir_all(d.path().join("ckpt")).unwrap();
+    for (p, b) in &ckpt {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        if let Some(b) = b {
+            fs::write(p, b).unwrap();
+        }
     }
-    fs::write(&file, &whole).unwrap();
-    open();
-    assert_eq!(history(&d), (third, vec![0]));
+    sb.iter().for_each(|(p, b)| fs::write(p, b).unwrap());
+    assert_eq!(recover(d.path()).unwrap().1[0].hole, 5);
+    drop(Shard::open(d.path(), &leases()).unwrap());
+    assert_eq!(history(&d), first);
 }
 
 /// A start that cannot read the file, or write the new one, has not changed anything a later start goes by.

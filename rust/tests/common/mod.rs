@@ -1,11 +1,15 @@
 #![allow(dead_code)]
 
+pub mod cxx;
+
 use std::collections::HashMap;
+use std::fs;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use snc_core::account::{TYPE_ID, create_args};
-use snc_core::testdir::leases;
-use snc_core::wal::{BLOCK, RecType, Record, encode, record_size};
+use snc_core::testdir::{leases, snapshot};
+use snc_core::wal::{BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
 use snc_core::{ObjectId, Shard};
 
 /// splitmix64: deterministic, seedable, no dependency.
@@ -225,4 +229,31 @@ pub fn images(head: &[u8], rng: &mut Rng) -> Vec<(String, Vec<u8>, Expect)> {
     second.remove(2);
     out.push(("a record out of sequence".into(), log(head, &[&first, &second]), Exactly(FIRST + 2)));
     out
+}
+
+pub fn segment(dir: &Path, stream: u16, first: u64) -> PathBuf {
+    stream_dir(dir, stream).join(format!("{first:016x}.wal"))
+}
+
+pub fn copy(from: &Path, to: &Path) {
+    let _ = fs::remove_dir_all(to);
+    fs::create_dir_all(to).unwrap();
+    for (p, b) in snapshot(from) {
+        let p = to.join(p.strip_prefix(from).unwrap());
+        fs::create_dir_all(if b.is_some() { p.parent().unwrap() } else { &p }).unwrap();
+        b.inspect(|b| fs::write(p, b).unwrap());
+    }
+}
+
+/// `from`'s stream 0 as stream `to` of `d`.
+pub fn leftover(from: &Path, d: &Path, to: u16) {
+    fs::create_dir_all(stream_dir(d, to)).unwrap();
+    for first in segments(from, 0).unwrap() {
+        let mut b = fs::read(segment(from, 0, first)).unwrap();
+        b[10..12].copy_from_slice(&to.to_le_bytes());
+        b[12..16].fill(0);
+        let crc = crc32c(&b[..48]);
+        b[12..16].copy_from_slice(&crc.to_le_bytes());
+        fs::write(segment(d, to, first), b).unwrap();
+    }
 }

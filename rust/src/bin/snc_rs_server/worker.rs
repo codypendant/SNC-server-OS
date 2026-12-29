@@ -22,7 +22,6 @@ const IDLE_SPIN: Duration = Duration::from_micros(50);
 const SPARE: usize = 16;
 /// Turns after a stop in which requests that already arrived are still read.
 const STOP_TURNS: u32 = 64;
-const MAP_EPOCH: u32 = 1;
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
@@ -98,7 +97,7 @@ pub struct Config {
 }
 
 /// Runs on the shard's thread, between two turns.
-type Task = Box<dyn FnOnce(&State) + Send>;
+type Task = Box<dyn FnOnce(&mut State) + Send>;
 
 /// How another thread reaches a shard.
 pub struct Desk {
@@ -108,7 +107,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn post(&self, f: impl FnOnce(&State) + Send + 'static) {
+    pub fn post(&self, f: impl FnOnce(&mut State) + Send + 'static) {
         self.tasks.send(Box::new(f)).expect("a shard thread");
         self.waker.wake();
     }
@@ -220,6 +219,7 @@ impl Worker<'_> {
             let sleep = !cfg.spin
                 && !queued
                 && !s.shard.gathering()
+                && !s.shard.checkpointing()
                 && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
                 && inbox.going_to_sleep();
             let now = Instant::now();
@@ -247,7 +247,7 @@ impl Worker<'_> {
                 board.awake(gauges::now_ns());
             }
             while let Ok(task) = tasks.try_recv() {
-                task(&s);
+                task(&mut s);
                 did = true;
             }
             did |= inbox.drain(TURN, |m| match m {
@@ -269,6 +269,7 @@ impl Worker<'_> {
                 }
             });
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
+            did |= s.shard.step_checkpoint();
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
@@ -465,7 +466,7 @@ impl State {
     }
 
     fn topology(&self) -> Vec<u8> {
-        let mut b = MAP_EPOCH.to_le_bytes().to_vec();
+        let mut b = self.shard.map_epoch().to_le_bytes().to_vec();
         b.extend_from_slice(&self.shards.to_le_bytes());
         b.extend_from_slice(&[0; 2]);
         b.extend((0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()));
@@ -503,7 +504,7 @@ impl State {
         h[6..8].copy_from_slice(&(status as u16).to_le_bytes());
         h[8..10].copy_from_slice(&app_code.to_le_bytes());
         h[10..12].copy_from_slice(&owner(id, self.shards).to_le_bytes());
-        h[12..16].copy_from_slice(&MAP_EPOCH.to_le_bytes());
+        h[12..16].copy_from_slice(&self.shard.map_epoch().to_le_bytes());
         h[16..24].copy_from_slice(&to.req_id.to_le_bytes());
         h[24..40].copy_from_slice(&id.to_bytes());
         h[40..48].copy_from_slice(&version.to_le_bytes());
@@ -536,7 +537,7 @@ mod tests {
     impl Two {
         fn start(tag: &str, pending_budget: u64) -> Two {
             let dir = TestDir::new(tag);
-            let mut shards =
+            let (_, mut shards) =
                 Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
             let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
             let id = shards[0].wait(made).id;

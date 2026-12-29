@@ -71,7 +71,7 @@ server (Duet's probes `p1` and `p2`, my run: largest flush 1.3 MiB) rule C and K
 tears start, and 30 of 30 controls with the later flush's frames gone refuse. In Duet's run the largest flush was 15.7
 MiB; I did not get one above 2 MiB from the server.
 
-**Second part, added with slice A (2026-12-28).** The independent review of PR 834 found a loss that the rule above does
+**Second part, added with slice A (2026-12-28).** An independent review of PR 834 (a separate Claude session, not Duet) found a loss that the rule above does
 not see: damage in the last bytes of an acknowledged flush (its closing frame or the padding behind it), followed by one
 flush of a single block. The log then ends exactly where that flush begins, and its *opening* frame is taken for the
 closing one. **So refuse also if two frames that cover the end are left behind it.** A torn flush never leaves both there:
@@ -79,7 +79,8 @@ reading had passed the opening one. RUN, one bit flipped before the last flush o
 acknowledged records silently in 3,735, rule C in 1,858, with this part 0. Of 30,000 healthy torn logs it refused none.
 
 **What rule C misses:** the closing frame of the damaged flush is gone too, or nothing at all of a later flush reached
-the disk. Then one copy holds no evidence (D02-2, D02-3).
+the disk, or the damage reaches the last flush's opening frame; that looks like a tear. Then one copy holds no evidence
+(D02-2, D02-3).
 
 **Proposed (S2-1).** Replace the 2 MiB check by rule C in Rust's recovery. Rust's own 2 MiB flush limit stays. C++ is
 silent in the 36 control cases today, so S2-3 brings rule C to C++ too. The code of the experiment is
@@ -134,6 +135,24 @@ again, and only from a source confirmed to be the group's authority. Both cases 
 **Mixed use.** If C++ itself dies in the gap above and the directory is then started with Rust, Rust refuses it.
 Starting it once with C++ cures that, and S2-3 removes the case.
 
+**Added with slice B: the log must also reach what the checkpoint holds**, which is everything before its start and the
+newest change in any of its images. The rule above looks at names, and while an older segment is still there it accepts
+a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in the flush that crosses the start.
+The independent review of slice B started such a directory with 80 of 140 acknowledged objects. With a log that ends
+just before `start_lsn`, Duet's review found images newer than the log: they answered nobody until enough new writes had
+come, kept the server from stopping, and new records took their LSNs (F2). A checkpoint counts only once the log is
+durable up to all of that, so an earlier end proves a loss: refuse. For the images this costs a healthy C++ directory
+nothing: C++ syncs a part only once its log holds every change in it, and its restart clears the LSNs it recovered. Only
+a standby promoted before it had caught up with its seed could differ (Stage 4). For what was before the start, in C++
+the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
+extend that wait along with the rule. Until then Rust refuses a healthy C++ directory after a crash in which such a
+delete was still unwritten when the whole checkpoint was already done. RUN by the second reviewer, with deletes sent
+just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at 10
+ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24 cases
+followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when the
+records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file is
+missing or was touched; otherwise restore or reseed.
+
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
 is caught or missed by frames is unchanged. Stage 2 never writes into a used segment again, so Codex's caveat on
@@ -150,13 +169,23 @@ So Rust must never take its first checkpoint over a log it cannot judge. Two rul
    generation 1 (no checkpoint, no lease) in slot 1 of `superblock.a`, then of `superblock.b`; the empty first segments
    and the empty checkpoint 1; generation 2 (names checkpoint 1, no lease) in slot 0 of `a`, then of `b`; generation 3
    (the first lease block). Only then clients. C++ takes the lease first. The bytes of each structure are the same, only
-   the order differs. Slice B tests that C++ starts from each state in between.
+   the order differs. **Tested with slice B:** the process killed at each of the 63 steps, then a real C++ server on what
+   is left. C++ starts from 27 of these states and refuses 36: those without a complete superblock and those with
+   generation 1 alone, because it wants all four copies before a first lease block (AD-2). In every one of them nobody was
+   served, and starting Rust again finishes the first start. So a first start that was cut short is finished by the engine
+   that began it, on both sides.
 2. **Without a checkpoint, Rust starts only on proof that its first start never got further.** The proof is read from the
    bytes as they are, before anything is written or repaired, and needs all of these:
    - the newest valid copy is generation 1, without a checkpoint and without a lease. One valid copy is enough;
    - **slot 0 of `superblock.b` is all zero**, as it was allocated. This slot is the last write of generation 2, and every
      later step waits for it. If it was never written, no lease was taken and no client was served;
    - no stream holds a record, and both superblock files have their full size.
+
+**Added with slice B: generation 2 as the newest copy.** It names checkpoint 1 and has no lease, and a crash can leave it
+in one file only. The proof is then that slot 1 of `superblock.b` still holds a valid generation 1: generation 3, the
+first with a lease, is written there last, and clients wait for it. Without that proof Rust refuses. Limit: generation 3
+goes unnoticed if its synced write to `b` was lost, so that generation 1 is back there, **and** its copy in `a` is
+damaged.
 
 Then the normal repair (crash design rule 4) copies generation 1 to the file that lacks it, and the first start goes on
 under the same generation. The repair writes only slot 1, so a crash inside it leaves the proof as it was. Without the
@@ -225,7 +254,8 @@ After the listed streams are loaded and before anything else is written:
    contradiction and refuses.
 3. **Only when every leftover has passed, remove them**, oldest segment first, with a directory sync after each removal,
    then the directory, then a sync of `wal/`. A failed removal or sync ends the start.
-4. Only then does this start open its own streams, change the shard count, or serve.
+4. Only then does this start open its own streams, change the shard count, or serve. (As built, the superblock with the new
+   lease is written between steps 2 and 3, so that the checkpoint the removal relies on is surely named on disk.)
 
 A crash inside step 3 leaves a suffix of one leftover and whole other ones, which the next start checks again. The syncs
 make this hold after a power cut too. C++ syncs only once per stream today, so a power cut there can leave a gap (READ).
@@ -292,7 +322,7 @@ Codex and Duet: please answer yes, no or defer for each. Items marked *cody* cha
 | **S2-4** *cody* | Rule L in Rust, and in C++ in the same pull request as S2-3? | **Yes.** The node cannot start otherwise |
 | **S2-5** | Keep "only the newest segments gone" as a stated limit with a test, for D02-2 and D02-3? | **Yes** |
 | **S2-6** | Write the long XXH3-64 ourselves instead of adding a library? | **Yes** |
-| **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block |
+| **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block. Accepted by cody on 2026-12-29 with Duet's four conditions (`handoff/RUST_Build_Owner_Decision.md`) |
 
 Rust work does not wait for the C++ pull request. Until that one is merged, the shared test expects today's result of
 C++ and names it as a known difference.

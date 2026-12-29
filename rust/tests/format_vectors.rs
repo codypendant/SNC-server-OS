@@ -5,16 +5,16 @@ mod common;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::fs::FileExt;
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
 use common::crc32c;
-use snc_core::testdir::{TestDir, lease_flags, leases};
+use snc_core::testdir::{TestDir, free_ports, lease_flags, leases, snapshot};
 use snc_core::wal::{self, BLOCK, RecType};
-use snc_core::{ObjectId, OpenError, init_with, open_history, read_history, recover};
+use snc_core::{Manifest, ObjectId, OpenError, Part, Shard, init_with, open_history, read_history, recover};
 
 const SLOT_1: u64 = 4_202_496;
 const FILE: u64 = 2 * SLOT_1;
@@ -56,6 +56,13 @@ fn fill(dir: &TestDir, superblock: &[u8], segment: &[u8]) {
     fs::write(wal::stream_dir(dir.path(), 0).join("0000000000000001.wal"), segment).unwrap();
 }
 
+/// Its CRC, where a superblock copy and a file header have it.
+fn seal(b: &mut [u8]) {
+    b[12..16].fill(0);
+    let crc = crc32c(b);
+    b[12..16].copy_from_slice(&crc.to_le_bytes());
+}
+
 fn plain_superblock() -> Vec<u8> {
     vector("superblock", "slot 1, generation 1")
 }
@@ -82,7 +89,7 @@ fn superblock_and_wal() {
 
     let mut seen = Vec::new();
     let mut last = HashMap::new();
-    wal::scan(dir.path(), 0, &sb.uuid, |r| {
+    wal::scan(dir.path(), 0, &sb.uuid, 1, |r| {
         seen.push((r.lsn, r.rec_type, r.version));
         last.insert(r.id, r.payload.to_vec());
         let mut again = vec![0; wal::record_size(r.payload.len())];
@@ -107,11 +114,86 @@ fn torn_group_ends_the_log() {
     assert_eq!((objects.len(), end[0].next_lsn), (2, 4));
 }
 
-/// What this engine does not read yet is refused, never read as something else.
+/// The space of the shared vectors: two streams, checkpoint 3, and the log behind it.
+fn whole_space(tag: &str) -> TestDir {
+    let dir = TestDir::new(tag);
+    init_with(dir.path(), &leases(), true).unwrap(); // superblock files with their blocks allocated
+    for d in ["ckpt", "wal"] {
+        fs::remove_dir_all(dir.path().join(d)).unwrap();
+    }
+    for name in ["superblock.a", "superblock.b"] {
+        let f = fs::OpenOptions::new().write(true).open(dir.path().join(name)).unwrap();
+        f.write_all_at(&vector("superblock", "slot 0"), 0).unwrap();
+        f.write_all_at(&vector("superblock", "slot 1 (offset"), SLOT_1).unwrap();
+    }
+    for (name, bytes) in vectors("checkpoint").into_iter().chain(vectors("wal")) {
+        let p = dir.path().join(name);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, bytes).unwrap();
+    }
+    fs::write(dir.path().join("history"), vector("small_files", "history")).unwrap();
+    dir
+}
+
+/// Read and written alike. What it holds, this build cannot serve yet: a session is refused by name.
 #[test]
-fn unsupported_is_refused() {
-    let dir = space("vec-ckpt", &vector("superblock", "slot 1 (offset"), &vector("wal_plain", ""));
-    assert!(matches!(recover(dir.path()), Err(OpenError::Unsupported(_))));
+fn a_checkpoint() {
+    let dir = whole_space("vec-ckpt");
+    let before = snapshot(dir.path());
+    match recover(dir.path()) {
+        Err(OpenError::Unsupported(m)) => assert!(m.contains("is of type 1 (System.Session)"), "{m}"),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+    let uuid = std::array::from_fn(|i| 0x10 + i as u8);
+    let ckpt = dir.path().join("ckpt/0000000000000003");
+    let m = Manifest::read(dir.path(), 3, &uuid).unwrap();
+    assert_eq!(m.encode(&uuid), fs::read(ckpt.join("manifest")).unwrap());
+    assert_eq!((m.shards(), &m.start_lsn[..]), (2, &[5, 5][..]));
+    for (s, part) in (0..).zip(&m.parts) {
+        let (mut again, mut images) = (Vec::new(), 0);
+        m.load(dir.path(), s, &uuid, |r| {
+            let mut b = vec![0; wal::record_size(r.payload.len())];
+            wal::encode(r, &mut b);
+            again.extend(b);
+            images += 1;
+        })
+        .unwrap();
+        assert_eq!(images, part.objects);
+        assert_eq!(again, fs::read(ckpt.join(format!("part-{s:03}.ckpt"))).unwrap()[BLOCK..]);
+    }
+    assert!(before == snapshot(dir.path()));
+}
+
+/// Every byte of a checkpoint counts, those of a header's block behind the header aside.
+#[test]
+fn any_damaged_byte_of_a_checkpoint_is_noticed() {
+    let dir = whole_space("vec-ckpt-bad");
+    let uuid = std::array::from_fn(|i| 0x10 + i as u8);
+    let read = || {
+        let m = Manifest::read(dir.path(), 3, &uuid)?;
+        (0..m.shards()).try_for_each(|s| m.load(dir.path(), s, &uuid, |_| {}))
+    };
+    read().unwrap();
+    for (name, whole) in vectors("checkpoint") {
+        let path = dir.path().join(&name);
+        let manifest = name.ends_with("manifest");
+        for at in (0..whole.len()).filter(|&at| manifest || !(48..BLOCK).contains(&at)) {
+            let mut bad = whole.clone();
+            bad[at] ^= 0x10;
+            fs::write(&path, bad).unwrap();
+            assert!(matches!(read(), Err(OpenError::Storage(_))), "{name} byte {at}");
+        }
+        for cut in [0, 11, 47, whole.len() - 1] {
+            fs::write(&path, &whole[..cut]).unwrap();
+            assert!(matches!(read(), Err(OpenError::Storage(_))), "{name} cut at {cut}");
+        }
+        fs::write(&path, [&whole[..], &[0; 8]].concat()).unwrap();
+        assert!(read().is_err(), "{name} with more behind it");
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(read(), Err(OpenError::Storage(_))), "no {name}");
+        fs::write(&path, whole).unwrap();
+    }
+    read().unwrap();
 }
 
 /// The first two records of the first flush are a group, the third is not.
@@ -176,6 +258,31 @@ fn any_damaged_byte_is_noticed() {
     }
 }
 
+/// The vector with the lease block [2^32, 2^32 + 1), and checkpoint `ckpt` or none.
+fn leased(authority: u64, ckpt: u64) -> Vec<u8> {
+    let mut sb = plain_superblock();
+    for (at, v) in [(40, (1u64 << 32) + 1), (48, ckpt), (64, 1 << 32), (72, (1 << 32) + 1), (80, authority)] {
+        sb[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    seal(&mut sb);
+    sb
+}
+
+/// As Rust builds of Stage 1 left theirs (rule N): nothing shows whether its log is whole.
+#[test]
+fn a_served_directory_without_a_checkpoint_is_refused_unchanged() {
+    let dir = TestDir::new("vec-stage1");
+    init_with(dir.path(), &leases(), true).unwrap();
+    fs::remove_dir_all(dir.path().join("ckpt")).unwrap();
+    fill(&dir, &leased(1, 0), &vector("wal_plain", ""));
+    let before = snapshot(dir.path());
+    match Shard::open(dir.path(), &leases()).err() {
+        Some(OpenError::Unsupported(m)) => assert!(m.contains("no checkpoint on record"), "{m}"),
+        e => panic!("{e:?}"),
+    }
+    assert!(before == snapshot(dir.path()));
+}
+
 /// Requests whose answers do not depend on the shard count or on what ran before, sent to
 /// `snc_rs_server` on the same space: byte for byte what `snc_server` answered.
 #[test]
@@ -183,17 +290,19 @@ fn client_answers() {
     let dir = TestDir::new("vec-client");
     init_with(dir.path(), &leases(), true).unwrap(); // superblock files with their blocks allocated
     let flags = lease_flags();
-    // The vector minted from a counter, which AD-1 refuses: give it the lease block [2^32, 2^32 + 1) of this authority.
-    let mut sb = plain_superblock();
-    let authority = u64::from_str_radix(&flags[3], 16).unwrap();
-    for (at, v) in [(40, 1u64 << 32), (64, 1 << 32), (72, (1 << 32) + 1), (80, authority)] {
-        sb[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    sb[12..16].fill(0);
-    let crc = crc32c(&sb);
-    sb[12..16].copy_from_slice(&crc.to_le_bytes());
+    // The vector has no checkpoint, and a lease from a counter, which AD-1 refuses: give it an empty checkpoint and a
+    // lease block of this authority.
+    let sb = leased(u64::from_str_radix(&flags[3], 16).unwrap(), 1);
+    let part = Part { digest: 0x2d06_8005_38d3_94c2, ..Part::default() };
+    let m = Manifest { seq: 1, epoch: 1, start_lsn: vec![1], parts: vec![part] };
+    let ckpt = dir.path().join("ckpt/0000000000000001");
+    fs::write(ckpt.join("manifest"), m.encode(&std::array::from_fn(|i| 0x10 + i as u8))).unwrap();
+    let mut head = vector("checkpoint", "ckpt/0000000000000003/part-000")[..BLOCK].to_vec();
+    (head[16], head[24]) = (1, 1);
+    seal(&mut head[..48]);
+    fs::write(ckpt.join("part-000.ckpt"), head).unwrap();
     fill(&dir, &sb, &vector("wal_plain", ""));
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = free_ports(1);
     let mut server = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
         .args(["--shards", "1", "--port", &port.to_string(), "--sb-placement", "unchecked", "--data-dir"])
         .arg(dir.path())

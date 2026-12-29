@@ -28,7 +28,7 @@ fn owned(r: &Record) -> (Record<'static>, Vec<u8>) {
 fn records(dir: &Path) -> Vec<(Record<'static>, Vec<u8>)> {
     let uuid = recover(dir).unwrap().2.uuid;
     let mut v = Vec::new();
-    wal::scan(dir, 0, &uuid, |r| v.push(owned(r))).unwrap();
+    wal::scan(dir, 0, &uuid, 1, |r| v.push(owned(r))).unwrap();
     v
 }
 

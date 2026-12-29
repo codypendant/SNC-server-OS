@@ -15,9 +15,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use common::cxx::{Authority, cxx_bin};
 use common::{Rng, account_records, log, seed};
 use snc_core::account::*;
-use snc_core::lease::Leases;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
 use snc_core::{Durability, ExecOptions, IdMap, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
@@ -42,54 +42,6 @@ struct Client {
     /// The shard asked.
     entry: usize,
     next_req: u64,
-}
-
-/// A one-witness lease authority beside the C++ server (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3),
-/// its identity asked once and pinned for every start.
-struct Authority {
-    child: Child,
-    port: u16,
-    id: String,
-}
-
-impl Authority {
-    fn start(bin: &Path, state: &Path) -> Authority {
-        let port = free_ports(1);
-        let child = Command::new(bin.with_file_name("snc_witness"))
-            .args(["--port", &port.to_string(), "--new-state", "1", "--state"])
-            .arg(state)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let start = Instant::now();
-        let id = loop {
-            let out = Command::new(bin.with_file_name("snc_ctl"))
-                .args(["--control", &format!("127.0.0.1:{port}"), "lease-authority"])
-                .output()
-                .unwrap();
-            if out.status.success() {
-                break String::from_utf8(out.stdout).unwrap().trim().to_string();
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(20),
-                "no lease authority identity from snc_witness on {port}"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        Authority { child, port, id }
-    }
-
-    fn leases(&self) -> Leases {
-        Leases::from_witnesses(u64::from_str_radix(&self.id, 16).unwrap(), vec![([127, 0, 0, 1], self.port).into()])
-    }
-}
-
-impl Drop for Authority {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 impl Client {
@@ -359,10 +311,6 @@ fn norm(mut r: Reply, waited: bool) -> Answer {
     (r.status, r.app_code, r.version, waited.then_some(r.durable), r.result, r.id.is_null())
 }
 
-fn cxx_bin() -> PathBuf {
-    std::env::var_os("SNC_CXX_SERVER").expect("set SNC_CXX_SERVER to a built snc_server").into()
-}
-
 fn get_all(cxx: &mut Client, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
     handles
         .iter()
@@ -469,7 +417,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
     let mut objects = IdMap::default();
     let mut bad = None;
-    wal::scan(copy.path(), 0, &uuid, |r: &Record| {
+    wal::scan(copy.path(), 0, &uuid, 1, |r: &Record| {
         if let Err(e) = replay(&mut objects, r) {
             bad.get_or_insert(e);
         }
@@ -518,8 +466,12 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
         }
         s.commit();
         *large.entry(id).or_insert(0) += 24_000;
-        std::fs::create_dir_all(d.path().join("wal/s001")).unwrap(); // stops neither engine from starting
+        if ids.len() == 50 {
+            // C++ refuses such a leftover; the next start of this engine removes it.
+            std::fs::create_dir_all(d.path().join("wal/s001")).unwrap();
+        }
     }
+    assert!(!d.path().join("wal/s001").exists());
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
     match Shard::open(d.path(), &other.leases()) {
@@ -1121,4 +1073,49 @@ fn a_dropped_group_is_answered_for_once_by_either_engine() {
         assert_eq!(new[32..new.len() - 4], 5u64.to_le_bytes());
         assert!(rusts.is_none_or(|h| h == new));
     }
+}
+
+/// The engines take turns on one directory, killed each time after a checkpoint and more writes.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn either_engine_goes_on_from_the_others_checkpoint() {
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    let (w, d) = (TestDir::new("turns-w"), TestDir::new("turns"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let mut rng = Rng(seed());
+    let (mut ids, mut want) = (Vec::new(), Vec::new());
+    // The slot map's epoch counts how often the number of shards changed.
+    drop(Client::start(&cxx, d.path(), &auth, 1));
+    let map = |c: &mut Client| c.call(TOPOLOGY, 0, 0, ObjectId::NULL, 0, &[]).result;
+    let maps = map(&mut Client::start(&cxx, d.path(), &auth, 2));
+    assert_eq!(maps[..4], [2, 0, 0, 0]);
+    for bin in [&rust, &cxx, &rust, &rust, &cxx, &cxx, &rust] {
+        let mut c = Client::start_with(bin, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
+        assert_eq!(all(&mut c, &ids), want, "{}", bin.display());
+        assert!(map(&mut c) == maps, "{}", bin.display());
+        let mut work = |c: &mut Client, ids: &mut Vec<ObjectId>| {
+            for _ in 0..200 {
+                c.entry = rng.below(2) as usize;
+                let id = ids.get(rng.below(ids.len().max(1) as u64) as usize).copied();
+                match (rng.below(4), id) {
+                    (0, Some(id)) => c.call(DELETE, 0, 0, id, 0, &[]),
+                    (1, Some(id)) => c.call(EXEC, 0, OP_DEPOSIT, id, 0, &amount_args(1, 1)),
+                    _ => {
+                        let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n"));
+                        ids.push(r.id);
+                        r
+                    }
+                };
+            }
+        };
+        let taken = c.fact("RESOURCES", "ckpts");
+        while c.fact("RESOURCES", "ckpts") < taken + 2 {
+            work(&mut c, &mut ids);
+        }
+        work(&mut c, &mut ids);
+        want = all(&mut c, &ids);
+    }
+    assert!(want.iter().any(|a| a.0 == Status::NotFound) && want.iter().any(|a| a.0 == Status::Ok));
 }

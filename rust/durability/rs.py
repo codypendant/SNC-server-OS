@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, no
-checkpoints, so net_bench runs with --transfer 0. SNC_SERVER_ARGS: the lease flags (tools/ci_lease_authority.sh).
+"""bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, and
+no transfers yet, so net_bench runs with --transfer 0. SNC_SERVER_ARGS: the lease flags (tools/ci_lease_authority.sh)
+and any others.
 
 Usage: rs.py load SERVER NET_BENCH ACKS NET_BENCH_ARG...
        rs.py check SERVER ACKS START_BALANCE
