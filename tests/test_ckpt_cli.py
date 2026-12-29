@@ -16,6 +16,9 @@ Engine::Config walk fields. Deterministic; no load, no data directory.
      overflow, above 60 s (time) or u32 (batch), max < min, ceiling < max,
      and a single flag that breaks the order against the defaults.
   C5 the 60 s bound itself (60000000 us) and the u32 maximum batch start.
+  C6 with a data directory: no checkpoint without --checkpoint-s; with it the
+     whole startup and checkpoint lines, pacing off, and SNC_CKPT_SYNC_TOKENS
+     over --ckpt-sync-tokens.
 
 Usage: test_ckpt_cli.py BUILD_DIR
 """
@@ -29,6 +32,7 @@ import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ports import free_ports  # noqa: E402
+import test_fail_closed as fc  # noqa: E402
 import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
@@ -75,6 +79,23 @@ def started(*flags):
     assert got is not None, f"{flags}: no ckpt_pacing line\n{''.join(lines)}{rest}"
     assert p.returncode == 0, f"{flags}: rc {p.returncode}\n{''.join(lines)}{rest}"
     return got
+
+
+def served(*flags, tokens=None):
+    """A second and a half of a server with a data directory: its output, checkpoints since the start, tokens."""
+    port, admin = free_ports(1)[0], free_ports(1)[0]
+    env = os.environ | ({"SNC_CKPT_SYNC_TOKENS": tokens} if tokens else {})
+    with tempfile.TemporaryDirectory(prefix="snc-ckpt-cli-") as d:
+        p = subprocess.Popen([SERVER, "--shards", "1", "--port", str(port), "--admin-port", str(admin),
+                              "--data-dir", f"{d}/data", *LEASE, *flags],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1) or p.poll() is not None, "a start")
+        fact = lambda line, key: re.search(rf"(?:^| ){key}=(\S+)", fc.ask(admin, line))[1]
+        first = int(fact("GAUGES", "ckpt_seq"))
+        time.sleep(1.5)
+        done, k = int(fact("GAUGES", "ckpt_seq")) - first, fact("GAUGES", "sync_tokens_k")
+        p.send_signal(signal.SIGTERM)
+        return p.communicate(timeout=30)[0], done, k
 
 
 DEFAULTS = dict(pacing="on", batch="16", min_us="20", max_us="100", ceiling_us="250", step_us="10",
@@ -128,6 +149,18 @@ def main():
                   "--ckpt-walk-step-us", "60000000", "--ckpt-walk-batch", "4294967295")
     assert got["ceiling_us"] == "60000000" and got["step_us"] == "60000000" and got["batch"] == "4294967295", got
     print("C5 bounds accepted:", got)
+
+    # C6
+    out, done, k = served()
+    assert done == 0 and k == "0" and "checkpoint: " not in out, (done, k, out)
+    out, done, k = served("--checkpoint-s", "0.2", "--ckpt-pacing", "off", "--ckpt-sync-tokens", "1", tokens="3")
+    assert done > 0 and k == "3", (done, k)
+    line = ("ckpt_pacing: pacing=off batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 "
+            "target_ms=30000 max_age_ms=300000")
+    assert line in out.splitlines(), out
+    said = [x for x in out.splitlines() if x.startswith("checkpoint: ")]
+    assert said and all(re.fullmatch(r"checkpoint: 0 objects in \d+\.\d\ds, \d+ WAL segments deleted", x) for x in said), out
+    print("C6 the lines of a server that takes checkpoints: ok")
     print("ok")
 
 

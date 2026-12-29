@@ -1204,7 +1204,8 @@ void test_crash_recovery() {
       OneResult r = transfer(eng, s, acc[s][i % 10], acc[t][(i / 7) % 10], 1 + i % 5);
       if (r.r.status == Status::OK) {
         ++ok;
-      } else if (s != kD && eng.stats(kD).followups_gated == 0 && std::chrono::steady_clock::now() < fill_by) {
+      } else if (r.r.status == Status::E_OVERLOADED && s != kD && eng.stats(kD).followups_gated == 0 &&
+                 std::chrono::steady_clock::now() < fill_by) {
         // The sender's own WAL buffer is full: a slow flush there must not use up the transfers meant to fill d.
         ::usleep(1000);
         --i;
