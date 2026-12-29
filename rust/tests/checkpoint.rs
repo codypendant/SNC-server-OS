@@ -60,7 +60,7 @@ fn take(ckpt: &mut Checkpointer, shards: &mut [Shard], rng: &mut Rng) {
 }
 
 /// Two shards with four segments each: the checkpoint begins in the second, and records follow it in the second and the
-/// third. The fourth is empty.
+/// third. The fourth is empty. The first is one that the checkpoint had no time to delete.
 fn space(d: &Path) -> State {
     let mut rng = Rng(seed());
     let (_, mut shards) = start(d, 2).unwrap();
@@ -68,9 +68,14 @@ fn space(d: &Path) -> State {
     drop(shards);
     let (mut ckpt, mut shards) = start(d, 2).unwrap();
     work(&mut shards, 100, &mut rng);
+    let covered = [0, 1].map(|s| segment(d, s, 1)).map(|p| (fs::read(&p).unwrap(), p));
     take(&mut ckpt, &mut shards, &mut rng);
     work(&mut shards, 100, &mut rng);
     drop((ckpt, shards));
+    for (b, p) in covered {
+        assert!(!p.exists());
+        fs::write(p, b).unwrap();
+    }
     let (_, mut shards) = start(d, 2).unwrap();
     work(&mut shards, 100, &mut rng);
     drop(shards);
@@ -149,6 +154,96 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
     copy(base.path(), d);
     fs::remove_dir_all(d.join("wal")).unwrap();
     refused(d, 2, "missing: ");
+}
+
+/// Every start begins a segment, so each round adds one.
+#[test]
+fn a_checkpoint_deletes_the_segments_before_a_real_one_it_covers() {
+    let (d, mut rng) = (TestDir::new("reclaim"), Rng(seed()));
+    for _ in 0..4 {
+        work(&mut start(d.path(), 1).unwrap().1, 50, &mut rng);
+    }
+    let segs = || segments(d.path(), 0).unwrap();
+    let old = segs();
+    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+    work(&mut shards, 50, &mut rng);
+    let newest = *segs().last().unwrap();
+    // A stray under a segment's name ends nothing (AFR-R-48).
+    let stray = segment(d.path(), 0, old[1] + 1);
+    fs::write(&stray, [0; BLOCK]).unwrap();
+    assert_eq!(ckpt.take_from(&mut shards).1, 4);
+    assert_eq!(segs(), [old[1], newest]);
+    let want = all(&shards);
+    drop((ckpt, shards));
+    assert!(all(&start(d.path(), 1).unwrap().1) == want);
+}
+
+/// The log goes on in new segments while the checkpoint is written: the one it begins in stays.
+#[test]
+fn a_checkpoint_keeps_the_log_from_its_start_on() {
+    let d = TestDir::new("rollover");
+    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+    let create = |s: &mut Shard, n| {
+        let made: Vec<_> = (0..n).map(|_| s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"))).collect();
+        made.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
+    };
+    let segs = || segments(d.path(), 0).unwrap();
+    let s = &mut shards[0];
+    while segs().len() < 2 {
+        create(s, 1000);
+    }
+    let old = segs();
+    create(s, 1000);
+    let (_, deleted) = ckpt.take(|at, done| {
+        s.begin_checkpoint(at, done);
+        while segs().len() < 4 {
+            create(s, 1000);
+        }
+        while s.checkpointing() {
+            s.step_checkpoint();
+        }
+    });
+    assert!(deleted == 1 && segs()[0] == old[1]);
+    let want = all(&shards);
+    drop((ckpt, shards));
+    assert!(all(&start(d.path(), 1).unwrap().1) == want);
+}
+
+/// C++ names its spare in the header before it renames the file.
+#[test]
+fn a_spare_that_was_taken_gets_its_name_at_the_next_start() {
+    let (base, d) = (TestDir::new("spare-base"), TestDir::new("spare"));
+    let want = space(base.path());
+    let d = d.path();
+    let newest = *segments(base.path(), 1).unwrap().last().unwrap();
+    let (named, spare) = (segment(d, 1, newest), stream_dir(d, 1).join("spare.tmp"));
+    let with = |change: &dyn Fn(&mut Vec<u8>)| {
+        copy(base.path(), d);
+        let mut b = fs::read(&named).unwrap();
+        change(&mut b);
+        fs::write(&spare, b).unwrap();
+    };
+    with(&|_| {});
+    refused(d, 2, "WAL spare names an existing segment");
+    fs::remove_file(&named).unwrap();
+    assert!(recover(d).is_err_and(|e| format!("{e:?}").contains("its name first")));
+    assert!(all(&start(d, 2).unwrap().1) == want);
+
+    with(&|_| {});
+    fs::remove_file(&named).unwrap();
+    fs::copy(&spare, stream_dir(d, 0).join("spare.tmp")).unwrap();
+    refused(d, 2, "WAL spare has a header for another stream, space or format");
+    with(&|b| {
+        b[12..16].fill(0);
+        b[24..32].fill(0); // no segment begins at LSN 0
+        let crc = crc32c(&b[..48]);
+        b[12..16].copy_from_slice(&crc.to_le_bytes());
+    });
+    refused(d, 2, "WAL spare has a header for another");
+    with(&|b| b[1] ^= 1);
+    assert!(all(&start(d, 2).unwrap().1) == want, "only the header torn");
+    with(&|b| (b[1], *b.last_mut().unwrap()) = (0, 1));
+    refused(d, 2, "WAL spare holds data but no valid header");
 }
 
 #[test]
@@ -252,7 +347,7 @@ fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
         s.step_checkpoint();
         assert!(!s.checkpointing());
     });
-    assert_eq!(objects, 1);
+    assert_eq!(objects, (1, 0));
     waiting.into_iter().for_each(|p| assert_eq!(s.ready(p).unwrap().status, Status::Ok));
     drop((ckpt, shards));
     let after = all(&start(d.path(), 1).unwrap().1);

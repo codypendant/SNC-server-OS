@@ -16,6 +16,7 @@ use std::time::Duration;
 unsafe extern "C" {
     fn statfs(path: *const std::ffi::c_char, buf: *mut u64) -> i32;
     fn fallocate(fd: i32, mode: i32, offset: i64, len: i64) -> i32;
+    fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
     fn ioctl(fd: i32, request: u64, ...) -> i32;
     fn sigemptyset(set: *mut SigSet) -> i32;
     fn sigaddset(set: *mut SigSet, sig: i32) -> i32;
@@ -160,6 +161,18 @@ pub fn fs_type(path: &Path) -> io::Result<u64> {
         return Err(io::Error::last_os_error());
     }
     Ok(buf[0])
+}
+
+/// The first data at or after `from`, where the filesystem can tell; None if only a hole is left.
+pub fn next_data(f: &File, from: u64) -> Option<u64> {
+    const SEEK_DATA: i32 = 3;
+    const ENXIO: i32 = 6;
+    let at = unsafe { lseek(f.as_raw_fd(), from as i64, SEEK_DATA) };
+    match u64::try_from(at) {
+        Ok(at) => Some(at),
+        Err(_) if io::Error::last_os_error().raw_os_error() == Some(ENXIO) => None,
+        Err(_) => Some(from),
+    }
 }
 
 /// Allocates `len` bytes from offset 0 (mode 0: the file grows to at least `len`).

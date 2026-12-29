@@ -295,7 +295,7 @@ fn never_served(dir: &Path, sb: &Superblock) -> Result<bool, OpenError> {
         return Ok(false);
     }
     for s in wal::streams(dir)? {
-        if wal::scan(dir, s, &sb.uuid, 1, |_| {})?.next_lsn > 1 {
+        if wal::named_spare(dir, s, &sb.uuid)?.is_some() || wal::scan(dir, s, &sb.uuid, 1, |_| {})?.next_lsn > 1 {
             return Ok(false);
         }
     }
@@ -448,6 +448,13 @@ pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblo
     let mut objects = IdMap::default();
     let mut ends = Vec::new();
     let found = wal::streams(dir)?;
+    for &s in &found {
+        if let Some(first) = wal::named_spare(dir, s, &sb.uuid)? {
+            return Err(OpenError::Storage(format!(
+                "a start has to give WAL segment {first} of s{s:03} its name first"
+            )));
+        }
+    }
     for s in m.as_ref().map_or(found, |m| (0..m.shards()).collect()) {
         let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref())?;
         objects.extend(o);
@@ -649,6 +656,7 @@ impl Shard {
                 m.shards()
             )));
         }
+        wal::adopt_spares(dir, &sb.uuid)?;
         let recovered = recover_shards(dir, &sb.uuid, &m, enter)?;
         let left = leftovers(dir, &sb.uuid, &recovered)?;
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;

@@ -5,7 +5,7 @@ A client pipelines deposits on 64 accounts. A fault is armed either under that l
 start ("open"):
   eio                 run   the device-mapper table is switched to the error target
   enospc              run   the filesystem is nearly full before the run
-  rollover            run   no inode is left, so the next WAL segment cannot be created
+  rollover            run   no inode is left, so the WAL segment after the next cannot be prepared
   sync                run   ext4 data=journal (writes land in the page cache), then the error target: the flush's
                             sync fails after its write succeeded (strace shows both)
   header-write-run    run   failpoint at the 3rd segment creation (rollover; a first start makes two): header write,
@@ -14,7 +14,7 @@ start ("open"):
   header-write-open   open  the same failpoints at the 1st segment creation of the next start
   header-sync-open
   dir-sync-open
-  set-len-run/-open         failpoint at sizing the new segment, at rollover and at open
+  set-len-run/-open         failpoint at sizing a new segment: the one prepared after a rollover (the 4th), and at open
   rename-run/-open          and at giving it its name
   recovered-sync      open  dm-flakey fails every write and flush, reads pass: syncing the recovered segments fails
   read                open  the error target covers the oldest segment's first record block, caches dropped:
@@ -44,7 +44,7 @@ ABRT = -signal.SIGABRT
 CASES = {
     "eio": ("run", ABRT, "WAL write failed"),
     "enospc": ("run", ABRT, "WAL write failed"),
-    "rollover": ("run", ABRT, "WAL segment rollover failed"),
+    "rollover": ("run", ABRT, "preparing the next WAL segment failed"),
     "sync": ("run", ABRT, "WAL sync failed"),
     "header-write-run": ("run", ABRT, "WAL segment rollover failed: segment header write"),
     "header-sync-run": ("run", ABRT, "WAL segment rollover failed: segment header sync"),
@@ -52,7 +52,7 @@ CASES = {
     "header-write-open": ("open", ABRT, "snc storage: segment header write"),
     "header-sync-open": ("open", ABRT, "snc storage: segment header sync"),
     "dir-sync-open": ("open", ABRT, "snc storage: segment directory sync"),
-    "set-len-run": ("run", ABRT, "WAL segment rollover failed: segment sizing"),
+    "set-len-run": ("run", ABRT, "preparing the next WAL segment failed: segment sizing"),
     "set-len-open": ("open", ABRT, "snc storage: segment sizing"),
     "rename-run": ("run", ABRT, "WAL segment rollover failed: segment rename"),
     "rename-open": ("open", ABRT, "snc storage: segment rename"),
@@ -274,7 +274,8 @@ def case(server, work, name, armed):
                   "-e", f"trace={STRACE.get(name, '')}"] + cmd
         env = None
         if name.endswith(("-run", "-open")) and armed:
-            env = dict(os.environ, SNC_FAULT=f"{name.rsplit('-', 1)[0]}:{3 if site == 'run' else 1}")
+            nth = 1 if site == "open" else 4 if name == "set-len-run" else 3
+            env = dict(os.environ, SNC_FAULT=f"{name.rsplit('-', 1)[0]}:{nth}")
         run_cmd = traced if site == "run" and name in STRACE and armed else cmd
         port = free_port()
         proc, up = launch(run_cmd, port, log, env if site == "run" else None)

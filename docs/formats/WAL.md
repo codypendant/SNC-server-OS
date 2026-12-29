@@ -3,8 +3,10 @@
 ## Files
 
 `wal/s<NNN>/<first_lsn>.wal`: stream (shard) number in 3 decimal digits, first LSN in 16 lowercase hex digits.
-`wal/s<NNN>/spare.tmp` is a prepared segment not in use yet, never read as log; its header may already be valid. Any
-other name in `wal/` or in a stream's directory refuses the start.
+`wal/s<NNN>/spare.tmp` is a prepared segment not in use yet, never read as log. C++ writes its header before it renames
+it, Rust after. So a start gives a spare with a valid header the name it asks for, and refuses if a segment has that
+name, if the header is for another stream, space or format, or if there is no header but data behind its block. Any other
+name in `wal/` or in a stream's directory refuses the start.
 
 A segment is made at full size (64 MiB by default) and filled with zeros. The vectors hold only the written part.
 
@@ -103,6 +105,8 @@ after the block in which the first one ends is not zero, a later flush had begun
   everything before its start is durable, so an earlier end is a loss. (Rust, and C++ once S2-3 is built. C++ waits only
   for the records its images hold, so a crash of C++ can leave an unacknowledged delete missing there. Rust then refuses,
   because it looks like a loss: RUST_STAGE2_DESIGN.md section 3.)
+- A segment is deleted only when a checkpoint that begins at or after the first LSN of the next segment counts, and only
+  if that next one has a valid header.
 - Records below the checkpoint's `start_lsn` are skipped. A segment is not read at all if a later one starts at or
   below `start_lsn`.
 - The newest segment may be empty or all zero (a crash while making it): ignore it. Any other bad header refuses, and

@@ -132,6 +132,7 @@ fn a_hole_still_in_the_log_is_answered_for_once() {
         }
     }
     sb.iter().for_each(|(p, b)| fs::write(p, b).unwrap());
+    fs::write(&seg, &torn).unwrap();
     assert_eq!(recover(d.path()).unwrap().1[0].hole, 5);
     drop(Shard::open(d.path(), &leases()).unwrap());
     assert_eq!(history(&d), first);

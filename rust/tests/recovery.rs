@@ -402,7 +402,6 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         "1.wal",
         "0000000000000001",
         "0000000000000001.wal.bak",
-        "spare.tmp",
     ] {
         let to = stream.join(name);
         fs::rename(&seg, &to).unwrap();
