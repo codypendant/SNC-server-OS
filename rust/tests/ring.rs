@@ -308,7 +308,7 @@ fn requests_arrive_in_the_order_of_issue() {
         let to = (x >> 8) as usize % 2;
         issued[to].push(n);
         match (x >> 4) % 4 {
-            0 => q.direct(to + 1, Direct(n)).unwrap(),
+            0 => q.direct(to + 1, n),
             _ => q.batch(to + 1, n),
         }
         if (x >> 12).is_multiple_of(50) {
@@ -383,13 +383,13 @@ fn a_refusal_waits_for_the_end_of_the_turn() {
     for i in 0..BATCH_MAX as u32 {
         q.batch(1, i);
     }
-    assert_eq!(q.direct(1, Direct(50)), Err(Direct(50)));
+    q.direct(1, BATCH_MAX as u32);
     drained(&mut p[0], 32);
     q.batch(1, 100);
-    q.direct(1, Direct(101)).unwrap();
-    assert_eq!(q.end_turn(), (0..BATCH_MAX as u32).collect::<Vec<_>>());
+    q.direct(1, 101);
+    assert_eq!(q.end_turn(), (0..=BATCH_MAX as u32).collect::<Vec<_>>());
     q.outbox.flush(|_| ());
-    assert_eq!(drained(&mut p[0], 32), [One(100), Direct(101)]);
+    assert_eq!(drained(&mut p[0], 32), [One(100), One(101)]);
 }
 
 /// The same random calls to the C++ ring code (tests/ring_script.cpp) and to this one, one thread, every answer

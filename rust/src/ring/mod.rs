@@ -246,12 +246,13 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     }
 
     /// Any other request, and each shard's query of an index lookup.
-    pub fn direct(&mut self, dst: usize, m: M) -> Result<(), M> {
+    pub fn direct(&mut self, dst: usize, r: R) {
         self.send_batch(dst);
-        self.outbox.send(dst, m)
+        self.batch(dst, r);
+        self.send_batch(dst);
     }
 
-    /// Sends every waiting batch, then returns the batched requests the rings refused this turn. They did not run.
+    /// Sends every waiting batch, then returns the requests the rings refused this turn. They did not run.
     #[must_use]
     pub fn end_turn(&mut self) -> Vec<R> {
         for i in 0..self.open.len() {
