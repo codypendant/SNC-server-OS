@@ -140,8 +140,13 @@ segment is still there it accepts a log whose records end before `start_lsn`: th
 the flush that crosses the start. The independent review of slice B started such a directory with 80 of 140 acknowledged
 objects. A checkpoint counts only once the log before its start is durable, so an earlier end proves a loss: refuse. In
 C++ the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
-extend that wait along with the rule. Until then Rust could refuse a healthy C++ directory after a crash in which such a
-delete was still unwritten when the whole checkpoint was already done (READ; never seen).
+extend that wait along with the rule. Until then Rust refuses a healthy C++ directory after a crash in which such a
+delete was still unwritten when the whole checkpoint was already done. RUN by the second reviewer, with deletes sent
+just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at
+10 ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24
+cases followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when
+the records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file
+is missing or was touched; otherwise restore or reseed.
 
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that

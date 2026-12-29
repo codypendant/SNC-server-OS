@@ -101,8 +101,8 @@ after the block in which the first one ends is not zero, a later flush had begun
   Rust, and C++ once S2-4 is built; until then C++ refuses such a stream).
 - The log must reach `start_lsn - 1`, records of a dropped group included: else refuse. A checkpoint counts only once
   everything before its start is durable, so an earlier end is a loss. (Rust, and C++ once S2-3 is built. C++ waits only
-  for the records its images hold, so a crash of C++ could in theory leave an unacknowledged delete missing there. Rust
-  then refuses, because it looks like a loss.)
+  for the records its images hold, so a crash of C++ can leave an unacknowledged delete missing there. Rust then refuses,
+  because it looks like a loss: RUST_STAGE2_DESIGN.md section 3.)
 - Records below the checkpoint's `start_lsn` are skipped. A segment is not read at all if a later one starts at or
   below `start_lsn`.
 - The newest segment may be empty or all zero (a crash while making it): ignore it. Any other bad header refuses, and

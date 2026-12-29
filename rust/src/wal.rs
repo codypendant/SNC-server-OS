@@ -454,7 +454,7 @@ pub fn scan(
     // A checkpoint counts only once the log before its start LSN is durable.
     if expected < from {
         return corrupt(format!(
-            "acknowledged WAL records missing from LSN {expected}: the checkpoint begins at LSN {from}: {}",
+            "WAL records missing from LSN {expected}: the checkpoint begins at LSN {from}: {}",
             stream_dir(dir, stream).display()
         ));
     }

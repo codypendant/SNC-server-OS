@@ -139,7 +139,7 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
         refused(d, 1, "was written with 2 shards");
         // The oldest is there, but its records end before the checkpoint begins.
         gone(&all_of_it[1..]);
-        refused(d, 2, "acknowledged WAL records missing from LSN");
+        refused(d, 2, "WAL records missing from LSN");
         // S2-5, a stated limit: one copy does not show that its newest segments are gone.
         gone(&[newest]);
         assert!(all(&start(d, 2).unwrap().1) == want);

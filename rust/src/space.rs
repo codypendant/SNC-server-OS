@@ -212,6 +212,7 @@ pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
 pub fn create_files(dir: &Path) -> io::Result<()> {
     let undo = |made: usize, e: io::Error| {
         FILES[..made].iter().for_each(|n| drop(fs::remove_file(dir.join(n))));
+        let _ = sync_dir(dir); // before the caller removes the stream, as in `remove_files`
         Err(e)
     };
     for (i, n) in FILES.iter().enumerate() {
