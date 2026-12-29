@@ -13,6 +13,7 @@ test_lease_blocks.py t6 : pass
 test_startup_errors.py : needs clusters, transfers, replication, witnesses
 test_default_shards.py : pass
 test_ckpt_cli.py : pass
+test_ckpt_errors.py : pass
 test_listen_exposure.py l1_defaults : needs replication, clusters
 test_listen_exposure.py l2_explicit : needs TLS, replication
 test_listen_exposure.py l3_audit : pass
