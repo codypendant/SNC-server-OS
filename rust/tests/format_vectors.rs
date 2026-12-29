@@ -217,7 +217,10 @@ fn history() {
     let (dir, bytes) = (TestDir::new("vec-history"), vector("small_files", "history"));
     fs::create_dir(dir.path()).unwrap();
     let file = dir.path().join("history");
-    let open = |ends: &[_]| open_history(dir.path(), read_history(dir.path()).unwrap(), false, ends).unwrap();
+    let of = |ends: &[_], remapped| {
+        open_history(dir.path(), read_history(dir.path()).unwrap(), false, remapped, ends).unwrap()
+    };
+    let open = |ends: &[_]| of(ends, false);
     fs::write(&file, &bytes).unwrap();
     open(&[(4, 5), (0, 1)]);
     assert_eq!(fs::read(&file).unwrap(), bytes);
@@ -239,6 +242,10 @@ fn history() {
     assert_eq!(new[32], 5);
     new[32] = 4;
     assert_eq!(new[..new.len() - 4], bytes[..bytes.len() - 4]);
+    fs::write(&file, &bytes).unwrap();
+    of(&[(4, 5), (0, 1)], true); // the number of shards changed
+    let new = fs::read(&file).unwrap();
+    assert!(new[8..24] != bytes[8..24] && new[24..new.len() - 4] == bytes[24..bytes.len() - 4]);
 }
 
 #[test]

@@ -89,8 +89,9 @@ fn main() {
         None => Shard::in_memory(&leases, flags.shards, flags.ckpt).map(|all| (None, all)),
     };
     let (checkpointer, shards) = opened.unwrap_or_else(|e| refuse(e, dir));
-    if let Some(took) = checkpointer.as_ref().and_then(|c| c.first) {
-        say(format_args!("recovery: checkpoint before serving in {:.2}s", took.as_secs_f64()));
+    if let Some((took, remapped)) = checkpointer.as_ref().and_then(|c| Some((c.first?, c.remapped))) {
+        let why = if remapped { " (shard count changed)" } else { "" };
+        say(format_args!("recovery: checkpoint before serving{why} in {:.2}s", took.as_secs_f64()));
     }
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",

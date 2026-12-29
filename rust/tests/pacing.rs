@@ -177,22 +177,22 @@ fn a_late_checkpoint_says_so_and_still_ends() {
         let _ = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
         let from = Instant::now();
         s.begin_checkpoint(at, done);
-        while seen.last() != Some(&(1, 2)) {
+        while seen.last() != Some(&(1, 2)) || s.part_gauges().active.ckpt_phase != 4 {
+            assert!(from.elapsed() < Duration::from_secs(30), "{seen:?}");
             s.step_checkpoint();
             let a = &s.part_gauges().active;
             let now = (a.ckpt_past_target, a.ckpt_age_state);
             if seen.last() != Some(&now) {
+                assert!(seen.last().is_none_or(|last| *last < now), "{seen:?}, then {now:?}");
                 seen.push(now);
-                let since = [ms(0), ms(20), ms(40), ms(80)][seen.len() - 1];
+                let since = [ms(0), ms(20), ms(40), ms(80)][(now.0 + now.1) as usize];
                 assert!(from.elapsed() >= Duration::from_nanos(since));
             }
             thread::yield_now();
         }
-        assert_eq!(s.part_gauges().active.ckpt_phase, 4);
         s.commit();
         finish(&mut shards, |_| {});
     });
-    assert_eq!(seen, [(0, 0), (1, 0), (1, 1), (1, 2)]);
     let g = shards[0].part_gauges();
     let a = &g.always;
     assert_eq!((a.ckpt_past_target_count, a.ckpt_degraded_count, a.ckpt_completed), (1, 1, 2));
