@@ -175,7 +175,7 @@ pub fn stream_dir(dir: &Path, stream: u16) -> PathBuf {
     dir.join("wal").join(format!("s{stream:03}"))
 }
 
-fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
+pub(crate) fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
     stream_dir(dir, stream).join(format!("{first_lsn:016x}.wal"))
 }
 

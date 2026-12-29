@@ -387,11 +387,14 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
             r => r?.first().copied(),
         };
         if first.is_none_or(|f| f > from) {
-            return Err(OpenError::Storage(format!(
-                "WAL stream s{s:03} has no segment that begins at or before LSN {from}, where checkpoint {} needs it: \
-                 acknowledged records may be lost",
-                m.seq
-            )));
+            return Err(OpenError::Storage(match first {
+                Some(f) => format!("WAL missing records before {}", wal::segment_path(dir, s, f).display()),
+                None => format!(
+                    "WAL stream s{s:03} has no segment, but checkpoint {} needs it from LSN {from} on: acknowledged \
+                     records may be lost",
+                    m.seq
+                ),
+            }));
         }
         m.load(dir, s, uuid, &mut take)?;
     }

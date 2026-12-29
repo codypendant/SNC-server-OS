@@ -10,7 +10,7 @@ use std::path::Path;
 use common::{Rng, account_records, copy, crc32c, leftover, log, seed, segment, state};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
-use snc_core::wal::{BLOCK, segments, stream_dir};
+use snc_core::wal::{BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
 use snc_core::{Checkpointer, ExecOptions, Manifest, ObjectId, OpenError, Shard, Status, owner, recover};
 
 type State = HashMap<ObjectId, (u64, Vec<u8>)>;
@@ -122,14 +122,15 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
         };
         gone(&[covered]);
         assert!(all(&start(d, 2).unwrap().1) == want);
-        let no_segment = format!("s{s:03} has no segment that begins at or before");
+        let no_segment = format!("WAL stream s{s:03} has no segment");
+        let missing = |f| format!("WAL missing records before {}", segment(d, s, f).display());
         let all_of_it = segments(base.path(), s).unwrap();
         gone(&[covered, needed]);
-        refused(d, 2, &no_segment);
+        refused(d, 2, &missing(all_of_it[2]));
         gone(&all_of_it);
         refused(d, 2, &no_segment);
         gone(&all_of_it[..3]);
-        refused(d, 2, &no_segment);
+        refused(d, 2, &missing(newest));
         gone(&[needed]);
         refused(d, 2, &format!("s{s:03}"));
         copy(base.path(), d);
@@ -184,8 +185,16 @@ fn a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them()
         leftover(later.path(), d, newer);
         refused(d, 2, &format!("WAL stream s{newer:03} is not one of the checkpoint's"));
     }
-    // The same version of an object with other contents.
-    for same in [true, false] {
+    // The same version of an object with other contents, and a delete of one that is there.
+    let id = ObjectId::new(1, 1);
+    let delete = |lsn| {
+        let (rec_type, type_id, payload) = (RecType::Delete, TYPE_ID, &[][..]);
+        let r = Record { lsn, rec_type, type_id, id, version: lsn, schema_ver: 1, group_next: false, payload };
+        let mut b = vec![0; record_size(0)];
+        encode(&r, &mut b);
+        b
+    };
+    for what in ["same", "other", "delete"] {
         let _ = fs::remove_dir_all(d);
         drop(start(d, 2).unwrap());
         let mut records = account_records(1..4, false, |_| false);
@@ -194,16 +203,19 @@ fn a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them()
             let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
             fs::write(seg, log(&head, &[records])).unwrap();
         };
-        write(owner(ObjectId::new(1, 1), 2), &records);
-        if !same {
+        write(owner(id, 2), &records);
+        if what == "other" {
             let last = &mut records[2];
             last[56] ^= 8; // the balance
             let crc = crc32c(&last[4..]);
             last[..4].copy_from_slice(&crc.to_le_bytes());
+        } else if what == "delete" {
+            records[1] = delete(2);
+            records.truncate(2);
         }
         leftover(d, d, 2);
         write(2, &records);
-        if same {
+        if what == "same" {
             drop(start(d, 2).unwrap());
             assert_eq!(streams(), 2);
         } else {
@@ -222,9 +234,12 @@ fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
     let d = TestDir::new("part-wait");
     let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
     let s = &mut shards[0];
+    let p = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
+    let gone = s.wait(p).id;
     let mut waiting = vec![s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"))];
     let objects = ckpt.take(|at, done| {
         s.begin_checkpoint(at, done);
+        waiting.push(s.delete(gone, ExecOptions::default()));
         waiting.push(s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n")));
         for _ in 0..100 {
             s.step_checkpoint();
@@ -236,6 +251,9 @@ fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
     });
     assert_eq!(objects, 1);
     waiting.into_iter().for_each(|p| assert_eq!(s.ready(p).unwrap().status, Status::Ok));
+    drop((ckpt, shards));
+    let after = all(&start(d.path(), 1).unwrap().1);
+    assert!(after.len() == 2 && !after.contains_key(&gone));
 }
 
 /// Each file by itself is sound.
