@@ -2122,6 +2122,36 @@ fn a_refund_still_fits_in_rust() {
     }
 }
 
+/// AUDIT counts a transfer as open until it is settled.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_audit_counts_open_transfers_as_the_cxx_engine_does() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("audit-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let mut e = Client::start_with(bin, Path::new(""), &auth, 2, &["--debug-admin"]);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(100, 1, b"", b"")).id
+        });
+        e.entry = 0;
+        assert_eq!(e.admin("AUDIT"), "AUDIT 2 200 0 1 0 0");
+        assert_eq!(e.admin("DEBUG STALL 1 300"), "OK");
+        for _ in 0..3 {
+            let r = e.call(EXEC, 0, OP_TRANSFER, ids[0], 0, &transfer_args(ids[1], 5, 1));
+            assert_eq!(r.status, Status::Ok);
+        }
+        // The other shard may have received them by the time it is asked.
+        let now = e.admin("AUDIT");
+        assert!(["AUDIT 2 185 3 1 0 0", "AUDIT 2 200 6 1 0 0"].contains(&&*now), "{now} {}", bin.display());
+        e.settle(&ids);
+        assert_eq!(e.admin("AUDIT"), "AUDIT 2 200 0 1 0 0");
+    }
+}
+
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
