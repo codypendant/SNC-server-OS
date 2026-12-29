@@ -838,6 +838,44 @@ fn a_late_checkpoint_is_counted_as_the_cxx_engine_counts_it() {
     }
 }
 
+/// Both show the same phases of a checkpoint, and the walk catching up when it is late. (`snapshot` begins and ends
+/// within one turn of either server.)
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn the_phases_of_a_checkpoint_are_shown_as_the_cxx_engine_shows_them() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("phases");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let flags = ["--checkpoint-s", "0.05", "--ckpt-target-ms", "1", "--ckpt-max-age-ms", "1"];
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 1, &flags);
+        for _ in 0..10 {
+            let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 500], &create_args(1, 1, b"a@b", b"n"));
+            assert!(made.iter().all(|m| m.1 == 0), "{made:?}");
+        }
+        let mut wanted: HashSet<_> = [
+            ("ckpt", "shards"),
+            ("ckpt", "commit"),
+            ("ckpt", "reclaim"),
+            ("s0.ckpt_phase_name", "walk"),
+            ("s0.ckpt_phase_name", "drain"),
+            ("s0.ckpt_phase_name", "sync"),
+            ("s0.ckpt_mode", "1"),
+        ]
+        .into();
+        let begun = Instant::now();
+        while !wanted.is_empty() {
+            let g: HashMap<_, _> = e.facts("GAUGES").into_iter().collect();
+            wanted.retain(|(k, v)| g[*k] != *v);
+            let numbered = ["idle", "snapshot", "walk", "drain", "durable_wait", "sync"];
+            assert_eq!(numbered[g["s0.ckpt_phase"].parse::<usize>().unwrap()], g["s0.ckpt_phase_name"], "{name}");
+            assert!(begun.elapsed() < Duration::from_secs(40), "{name} never showed {wanted:?}");
+        }
+    }
+}
+
 /// One burst over each budget: the same requests are refused, and the gauges count the same.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
