@@ -1,5 +1,7 @@
 #include "session.h"
 
+#include <xxhash.h>
+
 #include <cstring>
 #include <mutex>
 
@@ -11,16 +13,14 @@ Status refuse(OpCtx&, const ObjectHeader&, ByteView) { return Status::E_UNKNOWN_
 
 bool check(const u8*, u32 len) { return len == sizeof(SessionV1); }
 
-// Only sessions from before OPEN carry a client_id; opened ones are found by ID.
-u32 extract(const u8* payload, u32 len, u8* key) {
-  u64 client_id = 0;
-  if (len >= sizeof(u64)) std::memcpy(&client_id, payload, sizeof(u64));
-  if (client_id == 0) return 0;
-  std::memcpy(key, &client_id, sizeof(u64));
-  return sizeof(u64);
-}
+u32 extract(const u8*, u32, u8*) { return 0; }  // sessions are found by ID only
 
 }  // namespace
+
+u64 request_hash(const RequestKey& k) {
+  const u64 h = XXH3_64bits(&k, sizeof(k));
+  return h != 0 ? h : 1;  // 0 is an unmarked session to older builds, which answer it without a check
+}
 
 void register_session_type() {
   static std::once_flag once;

@@ -50,10 +50,10 @@ Any other kind answers `BAD_ARGS`.
 
 **Sequenced** (flag 4; EXEC, CREATE and DELETE): the body starts with ObjectID session and u64 sequence, from 1, then
 the arguments. The session must have been opened on the shard that gets the request, and that shard must own the target.
-The last sequence sent again answers the stored status, app code, ID and version, with response flag 4 and no body. An
-older one answers `REPLAYED_OLD`, a session the shard does not hold `SESSION_EXPIRED`, a target of another shard
-`NOT_OWNER`, sequence 0 or a null session `BAD_ARGS`. `OVERLOADED` with response flag 4 means: applied before, ask again
-with the same sequence.
+The last sequence sent again answers the stored status, ID and version, with response flag 4 and no body; with another
+request than the first time it answers `BAD_ARGS` without flag 4, and nothing runs. An older one answers `REPLAYED_OLD`,
+a session the shard does not hold `SESSION_EXPIRED`, a target of another shard `NOT_OWNER`, sequence 0 or a null session
+`BAD_ARGS`. `OVERLOADED` with response flag 4 means: applied before, ask again with the same sequence.
 
 **INDEX** answers for the slots this node serves, from all its shards, from durable state. `OPEN` and `INDEX` cannot be
 sequenced.

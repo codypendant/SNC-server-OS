@@ -1,0 +1,3 @@
+primary new, standby old: the same: status 20, deposit 500: status 20, balance 1010
+primary old, standby new: the same: status 0 REPLAYED, deposit 500: status 0 REPLAYED, balance 1010
+primary new, standby new: the same: status 0 REPLAYED, deposit 500: status 4, balance 1010

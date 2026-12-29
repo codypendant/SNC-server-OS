@@ -168,7 +168,7 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 | X-18 | Rust minted a used lease after falling back to the older superblock copy (C++ already minted above recovered leases) | **Rust defect**, fixed in PR 257 (regression test) | closed; residual is X-15 | none |
 | X-19 | A refusal's `durable` flag: Rust says true once the reply waited (R-U7-6); C++ says false on every refusal | **C++ defect** until PR 268 (consequence of X-3) | not compared by the differential test until both conform | with X-3 |
 | X-20 | Rust: an EXEC naming the create or delete op id, or an unknown op, at APPLIED is treated as not a mutation, so its error waits | **specification gap** (PR 264, UNRESOLVED: the U-7 rules do not decide it) | `ND` | next U-7 text revision |
-| X-21 | A follow-up decides on an undurable tombstone (U-7 A-1) | **unresolved** (not fixed, not decided); C++ only today (Rust has no follow-ups) | excluded | Stage C design input |
+| X-21 | A follow-up decides on an undurable tombstone (U-7 A-1) | corrected in C++ (S3-2, `RUST_STAGE3_DESIGN.md`); Rust has no follow-ups yet | excluded | Stage C design input |
 
 ## 4. Correctness gaps that affect comparison validity, in priority order (item 2)
 
