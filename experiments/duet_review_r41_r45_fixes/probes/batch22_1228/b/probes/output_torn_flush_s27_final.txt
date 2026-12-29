@@ -1,0 +1,28 @@
+write, second flush: 1251 blocks, 4.89 MiB
+whole                         C++: ok 1  R0d08+S2-7: ok 1
+none of it                    C++: ok 1  R0d08+S2-7: ok 1
+one block missing             C++: ok 60  R0d08+S2-7: ok 60
+cut off                       C++: ok 60  R0d08+S2-7: ok 60
+only the end                  C++: ok 60  R0d08+S2-7: ok 60
+random blocks                 C++: ok 60  R0d08+S2-7: ok 60
+lost: first flush damaged     C++: ok 6  C++: refused 24  R0d08+S2-7: refused 30
+lost: and no later frame      C++: ok 30  R0d08+S2-7: refused 30
+different from C++
+  C++, log: 0
+  C++, count of torn tails only: 0
+  R0d08+S2-7, log: 36
+  R0d08+S2-7, count of torn tails only: 0
+write-forged, second flush: 1251 blocks, 4.89 MiB
+whole                         C++: ok 1  R0d08+S2-7: ok 1
+none of it                    C++: ok 1  R0d08+S2-7: ok 1
+one block missing             C++: ok 60  R0d08+S2-7: ok 60
+cut off                       C++: ok 60  R0d08+S2-7: ok 60
+only the end                  C++: ok 60  R0d08+S2-7: ok 60
+random blocks                 C++: ok 60  R0d08+S2-7: ok 60
+lost: first flush damaged     C++: ok 6  C++: refused 24  R0d08+S2-7: refused 30
+lost: and no later frame      C++: ok 30  R0d08+S2-7: refused 30
+different from C++
+  C++, log: 0
+  C++, count of torn tails only: 0
+  R0d08+S2-7, log: 36
+  R0d08+S2-7, count of torn tails only: 0

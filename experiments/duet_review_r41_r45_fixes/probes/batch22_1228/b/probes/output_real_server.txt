@@ -1,0 +1,9 @@
+(first three segments) flushes found: 516; largest five (bytes): [1025168, 946320, 867472, 867472, 867472]
+flush of 1025168 bytes (251 blocks): whole, everything after it gone
+      1 C++=start R255b=start R0d08=start R0d08+S2-7=start
+flush of 1025168 bytes (251 blocks): hole of 1 middle block
+     15 C++=start R255b=start R0d08=start R0d08+S2-7=start
+flush of 1025168 bytes (251 blocks): all middle blocks
+      1 C++=start R255b=start R0d08=start R0d08+S2-7=start
+flush of 1025168 bytes (251 blocks): scattered middle blocks
+     10 C++=start R255b=start R0d08=start R0d08+S2-7=start

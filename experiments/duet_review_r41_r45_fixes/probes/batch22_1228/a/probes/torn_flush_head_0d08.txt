@@ -1,0 +1,28 @@
+write, second flush: 1251 blocks, 4.89 MiB
+whole                         cxx: ok 1  head: ok 1
+none of it                    cxx: ok 1  head: ok 1
+one block missing             cxx: ok 60  head: ok 60
+cut off                       cxx: ok 60  head: ok 60
+only the end                  cxx: ok 60  head: ok 60
+random blocks                 cxx: ok 60  head: ok 60
+lost: first flush damaged     cxx: ok 6  cxx: refused 24  head: refused 30
+lost: and no later frame      cxx: ok 30  head: refused 30
+different from cxx
+  cxx, log: 0
+  cxx, count of torn tails only: 0
+  head, log: 36
+  head, count of torn tails only: 0
+write-forged, second flush: 1251 blocks, 4.89 MiB
+whole                         cxx: ok 1  head: ok 1
+none of it                    cxx: ok 1  head: ok 1
+one block missing             cxx: ok 60  head: ok 60
+cut off                       cxx: ok 60  head: ok 60
+only the end                  cxx: ok 60  head: ok 60
+random blocks                 cxx: ok 60  head: ok 60
+lost: first flush damaged     cxx: ok 6  cxx: refused 24  head: refused 30
+lost: and no later frame      cxx: ok 30  head: refused 30
+different from cxx
+  cxx, log: 0
+  cxx, count of torn tails only: 0
+  head, log: 36
+  head, count of torn tails only: 0

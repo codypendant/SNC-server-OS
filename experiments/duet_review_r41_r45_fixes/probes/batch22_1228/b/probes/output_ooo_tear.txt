@@ -1,0 +1,130 @@
+P1 first in segment, 1251-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 1251-block flush: hole of 1 middle block, stale random bytes
+     60  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 1251-block flush: hole of 1 middle block, zeros
+     60  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 1251-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 first in segment, 1251-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 1251-block flush: random middle blocks zero (scattered)
+     30  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 1251-block flush: random run of middle blocks zero
+     30  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 2-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: hole of 1 middle block, stale random bytes
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: hole of 1 middle block, zeros
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 first in segment, 3-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: random middle blocks zero (scattered)
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 3-block flush: random run of middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: hole of 1 middle block, stale random bytes
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: hole of 1 middle block, zeros
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 first in segment, 8-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: random middle blocks zero (scattered)
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 first in segment, 8-block flush: random run of middle blocks zero
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: hole of 1 middle block, stale copy of an older block
+     60  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: hole of 1 middle block, stale random bytes
+     60  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: hole of 1 middle block, zeros
+     60  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 second in segment, 1251-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: random middle blocks zero (scattered)
+     30  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 1251-block flush: random run of middle blocks zero
+     30  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 2-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: hole of 1 middle block, stale copy of an older block
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: hole of 1 middle block, stale random bytes
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: hole of 1 middle block, zeros
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 second in segment, 3-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: random middle blocks zero (scattered)
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 3-block flush: random run of middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: all middle blocks zero
+      1  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: hole of 1 middle block, stale copy of an older block
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: hole of 1 middle block, stale random bytes
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: hole of 1 middle block, zeros
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: misdirected: copy of the flush's own opening block in a middle block
+      1  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P1 second in segment, 8-block flush: opening block's sectors k..7 missing, closing block there
+      7  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: random middle blocks zero (scattered)
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P1 second in segment, 8-block flush: random run of middle blocks zero
+      6  C++=start  R0d08=start  R0d08+S2-7=start  R255b=start  records=same
+P2 1-block Q: control, P's last record damaged
+      1  C++=refused  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 1-block Q: one bit of P's closing frame flipped
+     83  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=start  records=same
+P2 1-block Q: one byte of P's padding not zero
+     31  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=start  records=same
+P2 2-block Q: control, P's last record damaged
+      1  C++=refused  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 2-block Q: one bit of P's closing frame flipped
+     83  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 2-block Q: one byte of P's padding not zero
+     31  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 3-block Q: control, P's last record damaged
+      1  C++=refused  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 3-block Q: one bit of P's closing frame flipped
+     83  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+P2 3-block Q: one byte of P's padding not zero
+     31  C++=start  R0d08=refused  R0d08+S2-7=refused  R255b=refused  records=same
+
+examples of non-uniform rows:
+P1 second in segment, 3-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 35 35 0d3c133c2638f5aa 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 36 (data at offset 20552 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 36 (a later flush at offset 22600): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 36 (a later flush at offset 22600): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P1 second in segment, 8-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 83 83 9ae37985601a70da 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 84 (data at offset 32840 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 84 (a later flush at offset 43080): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 84 (a later flush at offset 43080): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P1 second in segment, 1251-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 10019 10019 fa243abb05e7e24e 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 10020 (data at offset 2576456 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 10020 (a later flush at offset 5132360): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 10020 (a later flush at offset 5132360): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P1 first in segment, 3-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 15 15 cd963579f3849d1e 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 16 (data at offset 12360 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 16 (a later flush at offset 14408): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 16 (a later flush at offset 14408): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P1 first in segment, 8-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 63 63 b9b4a3290febd1ce 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 64 (data at offset 24648 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 64 (a later flush at offset 34888): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 64 (a later flush at offset 34888): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P1 first in segment, 1251-block flush: misdirected: copy of the flush's own opening block in a middle block {'C++': 'ok 9999 9999 1019b15ee8fbb6ce 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 10000 (data at offset 2568264 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 10000 (a later flush at offset 5124168): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 10000 (a later flush at offset 5124168): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 1-block Q: one bit of P's closing frame flipped {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'ok 50 50 64842b10571224f9 1', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 21832): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 21832): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 1-block Q: one byte of P's padding not zero {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'ok 50 50 64842b10571224f9 1', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 21832): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 21832): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 1-block Q: control, P's last record damaged {'C++': 'refused snc storage: acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal (errno 0)', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 2-block Q: one bit of P's closing frame flipped {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 51 (data at offset 24648 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 25672): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 25672): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 2-block Q: one byte of P's padding not zero {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 51 (data at offset 24648 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 25672): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 25672): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 2-block Q: control, P's last record damaged {'C++': 'refused snc storage: acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal (errno 0)', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 3-block Q: one bit of P's closing frame flipped {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 51 (data at offset 24648 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 30792): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 30792): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 3-block Q: one byte of P's padding not zero {'C++': 'ok 50 50 64842b10571224f9 1', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 51 (data at offset 24648 after its flush): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 30792): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 51 (a later flush at offset 30792): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+P2 3-block Q: control, P's last record damaged {'C++': 'refused snc storage: acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal (errno 0)', 'R255b': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")', 'R0d08+S2-7': 'refused Storage("acknowledged WAL records missing from LSN 50 (frame for LSN 51 at offset 20480): /tmp/duet834b/scratch/p/img/wal/s000/0000000000000001.wal")'}
+EXIT 0

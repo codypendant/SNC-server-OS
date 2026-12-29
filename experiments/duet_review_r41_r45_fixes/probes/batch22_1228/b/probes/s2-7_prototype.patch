@@ -1,0 +1,21 @@
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index ce568f72..1daf5a7e 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -368,6 +368,16 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
+                 if off.is_multiple_of(BLOCK) {
+                     break;
+                 }
++                // S2-7 prototype (Duet, local only): after the zeros that fill up a block, go on only if the next
++                // block begins with a frame of this segment.
++                if block_end >= buf.len() || !frame(&buf[block_end..]).is_some_and(|f| f.nonce == nonce) {
++                    // Counted as C++ counts what it then reads there: a zero block is no torn tail.
++                    let next = &buf[block_end.min(buf.len())..(block_end + BLOCK).min(buf.len())];
++                    if next.iter().any(|&b| b != 0) {
++                        torn_tails += 1;
++                    }
++                    break;
++                }
+                 off = block_end; // padding after a flush
+             }
+         }

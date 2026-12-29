@@ -1,0 +1,11 @@
+test both_refuse_a_cxx_space_with_a_damaged_superblock_file ... ok
+test both_refuse_a_rust_space_with_a_damaged_superblock_file ... ok
+test cxx_reads_the_groups_rust_writes ... ok
+test placement_judged_alike ... ok
+test cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush ... ok
+test rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush ... ok
+test cxx_reads_what_rust_logs_after_a_group_cut_off ... ok
+test torn_logs_are_read_alike ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.62s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 29.46s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 2.57s

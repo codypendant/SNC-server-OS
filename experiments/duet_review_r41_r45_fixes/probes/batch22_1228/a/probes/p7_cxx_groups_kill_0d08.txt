@@ -1,0 +1,11 @@
+as killed: both ok: 2
+as killed: grouped records delivered (rust): 847851
+as killed: hole (dropped group): 0
+as killed: same last/records/torn/hole: 2
+last flush bytes: 69632
+tear images: 306
+tear: compared with C++: 32
+tear: rust hole: 159
+tear: same as C++: 32
+unexpected: 0
+rc=0

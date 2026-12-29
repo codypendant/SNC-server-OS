@@ -1,0 +1,44 @@
+G1 group 4-6 over two segments (writer never makes it)
+   want: 4,5 dropped; 6 is the group's last
+   rust: ok 7 5 b76b45ea9cab9771 0 hole=5 open=false grouped=0
+   C++ : ok lsns=1,2,3,6,7 end 7 0 5
+G1b group cut at a torn end, restart segment
+   want: 1-3 and 6; hole 5
+   rust: ok 6 4 3c66715aa0750623 0 hole=5 open=false grouped=0
+   C++ : ok lsns=1,2,3,6 end 6 0 5
+G3 whole group, garbage after its flush in the same block
+   want: accept 1-3
+   rust: ok 3 3 420a8acfc91f1990 1 hole=0 open=false grouped=1
+   C++ : ok lsns=1,2,3 end 3 1 0
+G4 group 2-4 cut by damage inside a torn flush, closing frame kept
+   want: accept 1; hole 4
+   rust: ok 2 1 705baaf8113f69b1 1 hole=2 open=false grouped=0
+   C++ : ok lsns=1 end 2 1 2
+G5 G4 plus a byte behind the closing block
+   want: refuse (rule C)
+   rust: refused Storage("acknowledged WAL records missing from LSN 3 (a later flush at offset 12388): /tmp/duet834/work/p9-mcthc5c3/d/wal/s000/0000000000000001.wal")
+   C++ : ok lsns=1 end 2 1 2
+G6 group 2-4 over two whole flushes
+   want: as one group
+   rust: ok 4 4 5ad0f96d8405b181 0 hole=0 open=false grouped=2
+   C++ : ok lsns=1,2,3,4 end 4 0 0
+G7 group over two flushes, second torn
+   want: accept 1; hole 3 (physical end)
+   rust: ok 3 1 705baaf8113f69b1 1 hole=3 open=false grouped=0
+   C++ : ok lsns=1 end 3 1 3
+G8 record 3 (group open) damaged in the acknowledged flush, next flush whole
+   want: refuse (rule C/D02-1)
+   rust: refused Storage("acknowledged WAL records missing from LSN 3 (frame for LSN 4 at offset 8192): /tmp/duet834/work/p9-mcthc5c3/d/wal/s000/0000000000000001.wal")
+   C++ : refused 4 at offset 8192): /tmp/duet834/work/p9-mcthc5c3/d/wal/s000/0000000000000001.wal (errno 0)
+G9 one-block T: P's closing frame damaged
+   want: refuse (T acknowledged)
+   rust: refused Storage("acknowledged WAL records missing from LSN 4 (a later flush at offset 8456): /tmp/duet834/work/p9-mcthc5c3/d/wal/s000/0000000000000001.wal")
+   C++ : ok lsns=1,2,3 end 3 1 0
+G10 two-block T: P's closing frame damaged
+   want: refuse (T acknowledged)
+   rust: refused Storage("acknowledged WAL records missing from LSN 4 (a later flush at offset 13640): /tmp/duet834/work/p9-mcthc5c3/d/wal/s000/0000000000000001.wal")
+   C++ : ok lsns=1,2,3 end 3 1 0
+G11 one-block T, its opening frame damaged too: P's closing frame damaged
+   want: stated limit (two faults)
+   rust: ok 3 3 420a8acfc91f1990 1 hole=0 open=false grouped=0
+   C++ : ok lsns=1,2,3 end 3 1 0

@@ -1,0 +1,28 @@
+F: LSN 202224..218825, bytes 51920896..56172544 (4.05 MiB); P opens at 50339840, closes at 51919432
+H whole                                                    cxx:ok-full 1  head:ok-full 1  pyC:ok-full 1
+H none of F                                                cxx:ok-full 1  head:ok-full 1
+H cut at a sector                                          cxx:ok-full 260  head:ok-full 260  pyC:ok-full 32
+H one sector missing                                       cxx:ok-full 60  head:ok-full 60  pyC:ok-full 8
+H one block missing                                        cxx:ok-full 130  head:ok-full 130  pyC:ok-full 16
+H random sectors                                           cxx:ok-full 60  head:ok-full 60  pyC:ok-full 7
+H 2 MiB units none/prefix/all                              cxx:ok-full 60  head:ok-full 60  pyC:ok-full 8
+D acked flush damaged + tear                               cxx:ok-SHORT 5  cxx:refused 25  head:ok-SHORT 4  head:refused 26  pyC:refused 4
+D acked damaged, F frames gone                             cxx:ok-SHORT 30  head:refused 30  pyC:refused 3
+L(a) P closing block + F frames gone, F records intact     cxx:ok-SHORT 1  head:ok-SHORT 1  pyC:ok-SHORT 1
+D(b) one byte behind F's closing block, F whole            cxx:ok-full 5  head:ok-full 5
+D(b) one byte behind F's closing block, F torn             cxx:ok-full 5  head:refused 5  pyC:refused 1
+D(c) old log bytes behind F, F torn False                  cxx:ok-full 1  head:ok-full 1
+D(c) old log bytes behind F, F torn True                   cxx:ok-full 1  head:refused 1
+compare: {'same records/hash': 583, 'different records/hash': 0, 'same torn count': 583, 'open group delivered': 0}
+unexpected: 10
+   ('D acked flush damaged + tear', 'head', 'ok 201343 201343 f0893f54aa640ab1 1 hole=0 open=false grouped=0')
+   ('D acked flush damaged + tear', 'head', 'ok 196407 196407 d05a6eb43e8cc241 1 hole=0 open=false grouped=0')
+   ('D acked flush damaged + tear', 'head', 'ok 201961 201961 cd669672c1a107f1 1 hole=0 open=false grouped=0')
+   ('D acked flush damaged + tear', 'head', 'ok 199601 199601 03431bf98731f911 1 hole=0 open=false grouped=0')
+   ("D(b) one byte behind F's closing block, F whole", 'head', 'ok 218825 218825 fb766aba3ee45bad 1 hole=0 open=false grouped=0')
+   ("D(b) one byte behind F's closing block, F whole", 'head', 'ok 218825 218825 fb766aba3ee45bad 1 hole=0 open=false grouped=0')
+   ("D(b) one byte behind F's closing block, F whole", 'head', 'ok 218825 218825 fb766aba3ee45bad 1 hole=0 open=false grouped=0')
+   ("D(b) one byte behind F's closing block, F whole", 'head', 'ok 218825 218825 fb766aba3ee45bad 0 hole=0 open=false grouped=0')
+   ("D(b) one byte behind F's closing block, F whole", 'head', 'ok 218825 218825 fb766aba3ee45bad 0 hole=0 open=false grouped=0')
+   ('D(c) old log bytes behind F, F torn False', 'head', 'ok 218825 218825 fb766aba3ee45bad 1 hole=0 open=false grouped=0')
+rc=0
