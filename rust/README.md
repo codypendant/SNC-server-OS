@@ -92,14 +92,14 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
-| D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
+| D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
 | D-5 | No transfers, index, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | D-10 | A directory was refused with another number of shards | closed | Rust moves the objects at start, as C++ does (`tests/checkpoint.rs`, `tests/ckpt_kill.rs`) |
-| D-12 | C++ starts without a listed stream, and with a directory that has no checkpoint; Rust refuses both (rules E, N). C++ refuses an unlisted stream; Rust checks and removes it (rule L) | C++ defect, open | S2-3 and S2-4: the same rules E and L come to C++ in a pull request of its own |
+| D-12 | A directory without any checkpoint: C++ checkpoints and serves what its log holds; Rust refuses it unless its first start provably never finished (rule N) | accepted behavioral difference | rules E and L are the same in both (`tests/test_missing_log.py`) |
 | D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
@@ -145,7 +145,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 Where it still differs from `snc_server` started the same way:
 
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
-  fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
+  fresh block first. Rust also refuses what C++ starts with: a new
   directory that holds anything but `lost+found`, `ha-hold`, and a `spare.tmp` that holds
   data, which may be a renamed segment. With `--io-fence-adopt`, C++ writes `io_fence` before it looks at the rest, so after a
   start that it refuses the flag is not needed again; Rust writes it once nothing stands in the way. A taken client port ends it

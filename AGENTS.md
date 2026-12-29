@@ -4532,3 +4532,13 @@ adversarial reviewer). Reviews flow through
 -   **Found:** AFR-R-63, AFR-R-64, and three C++ defects in the plan's ledger (section 5). None corrected in C++.
 -   **Not verified:** power cut on real hardware, the R640, any counted speed comparison.
 -   **Next action:** Codex and Duet review the result; then cody's answers and the go for Stage 2.
+
+### 2026-12-29 UTC --- Claude (Claude Code): Rust Stage 2 built, durable state on one node
+
+-   **What:** `docs/RUST_STAGE2_RESULT.md` (PROPOSED, with questions S2-8 to S2-13). PRs 834, 837, 840, 843, 845, and tests in
+    851, 852, 857. `snc_rs_server` takes checkpoints, deletes covered log, and starts with another number of shards. No
+    contract, disk format or wire change.
+-   **Changes assumptions:** a directory can go from C++ to Rust and back. Rust refuses a log that lost its end, a first
+    segment or a stream; C++ does so with PR 849, which needs both reviews and cody's merge tap.
+-   **Not verified:** power cut on real hardware, the R640, any counted speed comparison.
+-   **Next action:** Codex and Duet review 849 and the result, Duet 857; then cody's answers and the go for Stage 3.
