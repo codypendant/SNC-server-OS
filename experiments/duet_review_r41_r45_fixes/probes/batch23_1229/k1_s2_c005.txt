@@ -1,0 +1,10 @@
+acknowledged accounts (must exist): 90000
+alternation rust->cxx->rust same: 30
+ckpt dirs left: 1: 27
+ckpt dirs left: 2: 3
+cxx: bad accounts: 0
+cxx: started: 30
+engines agree: 30
+rust: bad accounts: 0
+rust: started: 30
+unexpected: 0

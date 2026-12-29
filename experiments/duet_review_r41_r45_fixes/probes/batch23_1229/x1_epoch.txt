@@ -1,0 +1,12 @@
+snc_server --shards 2: started, bad accounts 0 of earlier runs; ckpt [['000000000000000c'], 'manifest epoch', 1, 'parts bytes', [256000, 256000]]
+snc_server --shards 4: started, bad accounts 0 of earlier runs; ckpt [['000000000000000d'], 'manifest epoch', 2, 'parts bytes', [124416, 128256, 131584, 127744]]
+snc_rs_server --shards 4: started, bad accounts 0 of earlier runs; ckpt [['0000000000000018'], 'manifest epoch', 2, 'parts bytes', [252416, 256256, 259584, 255744]]
+snc_server --shards 4: started, bad accounts 0 of earlier runs; ckpt [['0000000000000024'], 'manifest epoch', 2, 'parts bytes', [380416, 384256, 387584, 383744]]
+snc_rs_server --shards 4: started, bad accounts 0 of earlier runs; ckpt [['0000000000000025'], 'manifest epoch', 2, 'parts bytes', [380416, 384256, 387584, 383744]]
+snc_rs_server --shards 2: REFUSED snc_server: not started: /tmp/duet837/work/x1-4/d was written with 4 shards: start with that number (changing it is a later slice)
+snc_server --shards 2: started, bad accounts 0 of earlier runs; ckpt [['000000000000000c'], 'manifest epoch', 1, 'parts bytes', [256000, 256000]]
+snc_server --shards 1: started, bad accounts 0 of earlier runs; ckpt [['000000000000000e'], 'manifest epoch', 2, 'parts bytes', [512000]]
+snc_rs_server --shards 1: started, bad accounts 0 of earlier runs; ckpt [['000000000000001a'], 'manifest epoch', 2, 'parts bytes', [1024000]]
+snc_server --shards 1: started, bad accounts 0 of earlier runs; ckpt [['0000000000000026'], 'manifest epoch', 2, 'parts bytes', [1536000]]
+snc_rs_server --shards 1: started, bad accounts 0 of earlier runs; ckpt [['0000000000000027'], 'manifest epoch', 2, 'parts bytes', [1536000]]
+snc_rs_server --shards 2: REFUSED snc_server: not started: /tmp/duet837/work/x1-1/d was written with 1 shards: start with that number (changing it is a later slice)

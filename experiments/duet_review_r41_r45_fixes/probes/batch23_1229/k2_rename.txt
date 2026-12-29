@@ -1,0 +1,10 @@
+acknowledged accounts (must exist): 63000
+alternation rust->cxx->rust same: 21
+ckpt dirs left: 2: 21
+cxx: bad accounts: 0
+cxx: started: 21
+died at injected call: 21
+engines agree: 21
+rust: bad accounts: 0
+rust: started: 21
+unexpected: 0

@@ -1,0 +1,10 @@
+M1 no digest check: CAUGHT by a_part_that_is_not_the_one_the_manifest_names_is_refused
+M2 no rule E: CAUGHT by a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them, a_lost_or_swapped_stream_is_refused
+M3 rule L removes regardless: CAUGHT by a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them
+M4a no ckpt/ dir sync before superblock: NOT CAUGHT
+M4b no part dir sync before manifest: NOT CAUGHT
+M5 no start_lsn-1 check: CAUGHT by a_log_damaged_before_the_checkpoint_begins_is_refused, a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them
+M6 older checkpoint deleted before superblock: CAUGHT by a_kill_or_an_error_at_any_step_of_a_checkpoint_loses_nothing
+M7 part sync skipped: NOT CAUGHT
+M8 no owner check on images: CAUGHT by a_type_this_build_does_not_know_and_an_object_of_another_shard_are_refused
+M9 no object count check: CAUGHT by a_part_that_is_not_the_one_the_manifest_names_is_refused

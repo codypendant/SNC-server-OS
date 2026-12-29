@@ -1,0 +1,127 @@
+start_lsn ['0x6c9fc', '0x6ce59'] s000 segments ['4ea00']
+control
+    Rust: started, bad=0
+    C++: started, bad=0
+part0 header byte
+    Rust: REFUSED [snc storage: bad checkpoint part header: /tmp/duet837/work/d1-base_cx/Rust/ckpt/0000000000000018/part-000.ckpt (errno 0)]
+    C++: REFUSED [snc storage: bad checkpoint part header: /tmp/duet837/work/d1-base_cx/C++/ckpt/0000000000000018/part-000.ckpt (errno 0)]
+part0 body byte
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+part0 last byte
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+part1 truncated 100
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+part1 truncated to header
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+part1 deleted
+    Rust: REFUSED [snc storage: missing checkpoint part: /tmp/duet837/work/d1-base_cx/Rust/ckpt/0000000000000018/part-001.ckpt (errno 0)]
+    C++: REFUSED [snc storage: missing checkpoint part: /tmp/duet837/work/d1-base_cx/C++/ckpt/0000000000000018/part-001.ckpt (errno 2)]
+part0 = part1 file
+    Rust: REFUSED [snc storage: bad checkpoint part header: /tmp/duet837/work/d1-base_cx/Rust/ckpt/0000000000000018/part-000.ckpt (errno 0)]
+    C++: REFUSED [snc storage: bad checkpoint part header: /tmp/duet837/work/d1-base_cx/C++/ckpt/0000000000000018/part-000.ckpt (errno 0)]
+manifest deleted
+    Rust: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 0)]
+    C++: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 2)]
+manifest byte (no crc fix)
+    Rust: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 0)]
+    C++: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 2)]
+manifest objects+1 (crc fixed)
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+manifest digest (crc fixed)
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+manifest bytes-1 (crc fixed)
+    Rust: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+    C++: REFUSED [snc storage: checkpoint part differs from its manifest (errno 0)]
+manifest type name (crc fixed)
+    Rust: REFUSED [snc_server: not started: type catalog mismatch for type 256 (account): refusing to start]
+    C++: REFUSED [snc_server: not started: type catalog mismatch for type 256 (account): refusing to start]
+manifest start_lsn0 -1000 (crc fixed)
+    Rust: started, bad=0
+    C++: started, bad=0
+manifest start_lsn0 +1000 (crc fixed)
+    Rust: started, bad=12
+    C++: started, bad=12
+owner: record of part1 moved into part0 (all sums fixed)
+    Rust: REFUSED [snc storage: record in the wrong shard's stream (errno 0)]
+    C++: REFUSED [snc storage: record in the wrong shard's stream (errno 0)]
+stale manifest of base1 checkpoint
+    Rust: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 0)]
+    C++: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 2)]
+checkpoint dir deleted
+    Rust: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 0)]
+    C++: REFUSED [snc storage: superblock names a checkpoint with no valid manifest (errno 2)]
+superblock.a slot 0 damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+superblock.a slot 1 damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+superblock.a both slots damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+superblock.b slot 0 damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+superblock.b slot 1 damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+superblock.b both slots damaged
+    Rust: started, bad=0
+    C++: started, bad=0
+both superblock files damaged
+    Rust: REFUSED [snc_server: not started: no valid SNC superblock in /tmp/duet837/work/d1-base_cx/Rust (data present: refusing to initialize, spec C13)]
+    C++: REFUSED [snc_server: not started: no valid SNC superblock in /tmp/duet837/work/d1-base_cx/C++ (data present: refusing to initialize, spec C13)]
+superblock.b deleted
+    Rust: REFUSED [snc_server: not started: superblock file /tmp/duet837/work/d1-base_cx/Rust/superblock.b is missing or has the wrong size]
+    C++: REFUSED [snc_server: not started: superblock file /tmp/duet837/work/d1-base_cx/C++/superblock.b is missing or has the wrong size]
+s000: segment holding start_lsn deleted (older remains)
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+s000: all segments <= start_lsn deleted (rule E)
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+s000: segment holding start_lsn and all later deleted
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+s000: log zeroed from start_lsn-50, later segments deleted
+    Rust: REFUSED [snc storage: WAL records missing from LSN 444874: the checkpoint begins at LSN 444924: /tmp/duet837/work/d1-base_cx/Rust/wal/s000 (errno 0)]
+    C++: started, bad=986
+s000: log zeroed from start_lsn, later segments deleted (S2-5 limit)
+    Rust: started, bad=-1, ["read failed: TimeoutError('timed out')", 'did not stop within 30 s of SIGTERM']
+    C++: started, bad=986
+s000: only newest segment deleted (S2-5 limit)
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+s000: oldest segment deleted (below start)
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+s000: wal/s000 dir deleted
+    Rust: REFUSED [snc storage: WAL stream s000 has no segment, but checkpoint 24 needs it from LSN 444924 on: acknowledged records may be lost (errno 0)]
+    C++: started, bad=986
+leftover s002 = own s001 (agrees)
+    Rust: started, bad=0
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 2)]
+leftover s002 = s001 of base2 (older, agrees)
+    Rust: started, bad=0
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 2)]
+leftover s002 = s001 of base3 into base2 (newer: disagrees)
+    Rust: REFUSED [snc storage: WAL stream s002 is not one of the checkpoint's, and its last record of 0100000100020001-00000000000006f9 (version 146) does not agree wit]
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 11)]
+leftover s002 = own s001, middle segment gone (gap)
+    Rust: damage failed IndexError('list index out of range')
+    C++: damage failed IndexError('list index out of range')
+leftover s002 = own s001, oldest segment gone
+    Rust: started, bad=0
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 2)]
+leftover s002 empty dir
+    Rust: started, bad=0
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 2)]
+leftover s002 = own s000 (records of the wrong owner, agree)
+    Rust: started, bad=0
+    C++: REFUSED [snc storage: WAL stream without a shard under an unchanged slot map (errno 11)]

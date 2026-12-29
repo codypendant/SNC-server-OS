@@ -1,0 +1,8 @@
+Rust run-3 accounts, every 10th, first read: {'ok': 199, 'no answer': 1}
+Rust   the unanswered ones after ~new writes: {'ok': 1}
+Rust   stopped on SIGTERM
+Rust   log: ['snc_rs_server: port 25344 objects 6000 durable_lsn 374359 torn_tails 0 direct_io true']
+C++ run-3 accounts, every 10th, first read: {'ok': 200}
+C++   the unanswered ones after ~new writes: {}
+C++   stopped on SIGTERM
+C++   log: []
