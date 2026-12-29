@@ -1516,7 +1516,7 @@ impl Shard {
     /// may fill it further, so those never keep them out.
     fn room_for_follow_up(&self) -> bool {
         let active = self.wal.as_ref().map_or(0, |w| w.active_bytes() as u64);
-        !self.intake.on || active == 0 || active + Self::follow_up_need() <= self.follow_up_cap()
+        !self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap()
     }
 
     /// Runs one.
