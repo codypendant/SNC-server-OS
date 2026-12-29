@@ -38,7 +38,8 @@ shards.
   delete ignores its prefix (IDs are never reused, so a resent delete
   cannot remove anything new; it can answer `E_NOT_FOUND`).
 - **The owner remembers the last sequence.** Each shard keeps a session
-  per client: `{last_seq, last_status, last_version}`. It is
+  per client: `{last_seq, last_status, last_version}` and a hash of that
+  request. It is
   stored as a small system object of a `Session` type, found by its
   SessionID. Storing it this way means sessions get
   the same treatment as any object, with no new machinery: WAL, checkpoint,
@@ -95,6 +96,12 @@ shards.
   - When `seq == last_seq`, the owner answers with the recorded status and
     version, marked `replayed`. It waits for that record to be durable, as
     for any write.
+  - When `seq == last_seq` but the request is another one, it answers
+    `E_BAD_ARGS` without `replayed` and runs nothing (AFR-R-05). Another
+    kind, op or type, target, expected version or arguments make another
+    request; the durability flags do not. A session whose last change was
+    logged by a build before this rule has no hash until its next change,
+    and is answered as before.
   - When `seq < last_seq`, it answers `E_REPLAYED_OLD`: decided earlier
     (applied, or failed with no effect), with the outcome not kept.
   - When the shard does not hold the session (expired, or never opened

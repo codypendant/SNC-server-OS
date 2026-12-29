@@ -1,8 +1,8 @@
 # Rust Stage 3: design
 
-**Status: PROPOSED, revision 2.** It answers Codex's HOLD at `fc13c498` (section 7). For Codex and Duet, then cody
-(section 6). cody accepted the Stage 2 result on 2026-12-29 and asked for this design ("Accept all six, start Stage 3
-design"). It contains no engine code, and none is written before cody's go.
+**Status: ACCEPTED** by cody on 2026-12-29 with S3-1 to S3-3 (`handoff/RUST_Build_Owner_Decision.md`), after Codex and
+Duet approved revision 2 (section 7). cody accepted the Stage 2 result on 2026-12-29 and asked for this design ("Accept
+all six, start Stage 3 design"). It contains no engine code.
 
 **In short.** (1) A session answers "already done" to any request that reuses its last sequence number, even another
 one. I propose to store a hash of the request in a field that is always zero today. (2) A transfer can be refunded
@@ -69,8 +69,8 @@ a session's ID. So this is rare, but silent.
 | A new field, 56 bytes | Older builds refuse a session record of another length, so no way back and no mixed pair |
 | A new status code | Changes the wire format; `E_BAD_ARGS` already means "wrong request, not run" |
 
-**Limits.** 64 bits can collide: a wrong repeat passes by chance once in 2^64, and twice that for the value 1, which
-stands for 0 too. Then the answer is today's false one; someone who tries can find one, since the hash is not
+**Limits.** 64 bits can collide: a wrong repeat passes by chance about once in 2^63 (as built, the arguments are hashed
+first and their hash is hashed with the rest; and the value 1 stands for 0 too). Then the answer is today's false one; someone who tries can find one, since the hash is not
 secret. It protects against mistakes, not attackers (AFR-D-07 stays open). AFR-D-05 and AFR-D-06 may later choose
 another record; this one is not frozen by S3-1.
 
@@ -144,7 +144,7 @@ tap. Rust slices do not wait for it; until it is merged the shared test names to
 |---|---|
 | S3-1: a hash that happens to be 0 | **broken by Codex** for an older build that reads it: a false answer, not a refusal (RUN). Such a hash is stored as 1 |
 | S3-1: a session from before `OPEN`, whose ID someone learned | **broke my first version**, which accepted any value in the field. The mark answers it |
-| S3-1: old and new build in one pair | in doubt, never false (RUN with a changed record; a real pair is a test of the C++ pull request) |
+| S3-1: old and new build in one pair | in doubt, never false (RUN with a changed record, and with real pairs both ways round: `mixed_pair.py`). A new node promoted over an old primary answers its unmarked records as before |
 | S3-1: a correct client whose resend differs in its bytes | `net::Client` resends stored bytes (READ). A client that puts a new time into a resend is refused; that is a request with other content |
 | S3-2: the refund waits behind a log that never becomes durable | then nothing on that shard is answered either; the exchange stays open and counts against the budget X |
 | S3-2: the queue out of order | **broke the simple form** (READ: `emit_wait_` must stay sorted). Answered in section 3 |

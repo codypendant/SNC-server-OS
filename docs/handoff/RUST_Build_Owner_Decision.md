@@ -134,3 +134,12 @@ one C++ start cures it. It recommended yes. cody, 04:09:42 UTC, verbatim: "Yes."
   are merged, and "No Stage 3 code yet." S2-8 to S2-13 are therefore accepted as `docs/RUST_STAGE2_RESULT.md` recommends
   them. S2-12 is the check that a checkpoint part starts where its manifest says, in both engines; its C++ half needs
   both reviews and cody's merge tap.
+- 17:52:07 UTC: cody chose "Merge PR 863" on a card that asked "Merge PR 863, the startup check, once its checks are
+  green?". PR 863 is S2-12.
+
+## The Stage 3 design accepted (2026-12-29)
+
+19:47:49 UTC: cody chose "Accept all, start Stage 3" on a card that asked "Accept the Stage 3 design with both
+corrections, and start building it?". The card said: "I merge PR 865 and build the 5 Rust parts under Stage 2's merge
+rule. Both corrections go into Rust and C++. The C++ PR comes back to you to merge." S3-1, S3-2 and S3-3 of
+`docs/RUST_STAGE3_DESIGN.md` are therefore accepted as recommended.

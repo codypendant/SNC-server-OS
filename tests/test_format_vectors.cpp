@@ -414,6 +414,24 @@ void payloads(const Space& s) {
   put("payloads", "Account (type 256) with one outbox and one inbox entry", b);
   SessionV1 v{0, 7, s.a, 4, static_cast<u16>(Status::OK), 0, 1700000000};
   put("payloads", "Session (type 1)", raw(v));
+  // A session's last request: its key, then the hash the session record stores.
+  const u64 args[2] = {10, 7000};
+  const auto request = [&](const std::string& what, const RequestKey& k) {
+    put("payloads", "Request key and hash, " + what, raw(k) + raw(request_hash(k)));
+  };
+  request("deposit 10 to an account", {0, 1003, s.a, 0, XXH3_64bits(args, 16)});
+  request("the same at version 4", {0, 1003, s.a, 4, XXH3_64bits(args, 16)});
+  request("create an account, no arguments", {1, acc::kTypeId, {}, 0, XXH3_64bits(nullptr, 0)});
+  const u64 zero[5] = {0xf91f58602a44a450, 0x1cad21f72c81017d, 0x4c263a81e69035e0,
+                         0x2172ffcc7dd05a82, 0x1f67b3b7a4a44072};
+  CHECK_EQ(XXH3_64bits(zero, sizeof(zero)), 0u);
+  RequestKey k;
+  std::memcpy(&k, zero, sizeof(k));
+  CHECK_EQ(request_hash(k), 1u);
+  request("whose XXH3 is 0", k);
+  v = {request_hash({0, 1003, s.a, 0, XXH3_64bits(args, 16)}), 7, s.a, 4, static_cast<u16>(Status::OK), kRequestHashed,
+       1700000000};
+  put("payloads", "Session with its last request's hash", raw(v));
   SlotStateV1 st{kMoving, static_cast<u8>(SlotPhase::SEALED), 0, 1, 0, 6, 3, 2, 0x0123456789abcdef};
   put("payloads", "SlotState (type 2), sealed", raw(st));
 }
