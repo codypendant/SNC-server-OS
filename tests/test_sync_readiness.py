@@ -203,16 +203,18 @@ def since_ready(node, v, timeout=30):
     return None
 
 
-def stop_ready_primary(pr, res, k=0, term=0, at_ready=None):
+def stop_ready_primary(pr, res, k=0, term=0, at_ready=None, client=None):
     """Stops node k, the primary at `term`, once READY; returns the chosen
     state once the other node is promoted. at_ready(), if given, runs once
-    between the READY read and the stop."""
+    between the READY read and the stop; client, if given, must still run at
+    every stop."""
     for _ in range(SETUP_TRIES):
         ready = pr.wait_ready(30, term=term)
         assert ready, f"never READY at term {term}: {pr.state()}"
         if at_ready:
             at_ready()
             at_ready = None
+        assert not client or client.running(), f"the client finished before node {k} was stopped at term {term}"
         # Stopped, not killed: a NOT READY node k asked for before this can
         # still be chosen after the READY read, and only a live node k can
         # then say why (a standby stall past --replica-timeout-ms: a grant).
