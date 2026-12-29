@@ -1047,6 +1047,7 @@ class Engine {
   void recover();
   // The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a).
   void reseal_from(const Placement& p);
+  void check_leftovers_(const std::vector<u16>& left);
   void finish_barrier(bool synced);
   // Seeding standbys (src/core/seed.cpp).
   struct Seeding;

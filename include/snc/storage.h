@@ -167,6 +167,7 @@ using RecordFn = std::function<void(const WalRecord& h, const u8* payload)>;
 struct StreamScan {
   u64 first_lsn = 0;  // first LSN delivered (0 = none)
   u64 last_lsn = 0;   // last valid LSN in the stream (0 = none)
+  u64 next_lsn = 0;   // the LSN the stream continues with (0 = no segment read)
   u32 last_crc = 0;   // that record's crc32c
   u64 records = 0;
   u64 bytes = 0;
@@ -179,11 +180,19 @@ struct StreamScan {
 // (kRecGroupNext) are delivered only once the group's last record is read;
 // a group cut off by a torn tail is dropped whole. Aborts if a later segment does not
 // continue the LSN sequence (corruption, spec C4), or if a flush frame past
-// the end shows acknowledged records missing (AFR-D-02). synced = false
+// the end, or bytes behind the flush it ended in, show acknowledged records
+// missing (AFR-D-02; rule C, docs/RUST_STAGE2_DESIGN.md). synced = false
 // (wal_sync=none, development only) skips that rule: unsynced flushes reach
 // the device in any order.
 StreamScan scan_stream(const std::string& data_dir, u16 stream, u64 from_lsn, const Uuid& uuid,
                        const RecordFn& fn, bool synced = true);
+
+// Removal of files no recovery needs. Each one is durable before the next, so
+// what a power cut leaves has no gap (rule L, docs/RUST_STAGE2_DESIGN.md); a
+// failure is fatal. remove_covered: the segments whose records are all below
+// start_lsn, of a stream that goes and that recovery has read up to end_lsn.
+void remove_covered(const std::string& data_dir, u16 stream, u64 start_lsn, u64 end_lsn, const Uuid& uuid);
+void remove_stream(const std::string& data_dir, u16 stream);
 
 // Delivers the raw bytes (header + payload) of every record with
 // from_lsn <= lsn < to_lsn, in order, for replication catch-up while the
@@ -279,7 +288,7 @@ class SegmentPreparer {
   struct Slot {
     std::atomic<int> fd{-1};
     std::atomic<bool> direct{false};
-    std::atomic<bool> wanted{true};
+    std::atomic<bool> wanted{false};
   };
   std::string dir_;
   u64 segment_bytes_;
@@ -388,6 +397,7 @@ class WalStream {
   void start_flush();
   void open_segment(u64 first_lsn);
   bool take_spare(u64 first_lsn);
+  void write_header(int fd, u64 first_lsn, const std::string& path);  // a new segment's: from here on it is current
   void ensure_capacity(u64 extra);
 
   WalConfig cfg_;

@@ -102,6 +102,8 @@ void request_left_by_a_late_rollover() {
   g_hold_armed = true;
   {
     SegmentPreparer p(dir, 2, 1u << 20, false);
+    p.request(0);
+    p.request(1);
     bool direct = false;
     for (int i = 0; i < 10000 && !g_held.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     CHECK(g_held.load());
@@ -136,6 +138,8 @@ void take_between_the_preparers_reads() {
   g_idle_checks = 0;
   {
     SegmentPreparer p(dir, 2, 1u << 20, false);
+    p.request(0);
+    p.request(1);
     wait_for(g_prepared[0], 1);
     wait_for(g_prepared[1], 1);
     for (int i = 0; i < 10000 && g_idle_checks.load() == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));

@@ -171,8 +171,8 @@ fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
     }
 }
 
-/// Every torn image of rust/tests/end_of_log.rs that Rust reads, C++ reads the same, torn tails counted alike. What
-/// only rule C refuses, C++ still starts with (S2-3 of docs/RUST_STAGE2_DESIGN.md).
+/// Every torn image of rust/tests/end_of_log.rs that Rust reads, C++ reads the same, torn tails counted alike, and
+/// what one refuses the other does.
 #[test]
 #[ignore]
 fn torn_logs_are_read_alike() {
@@ -192,8 +192,7 @@ fn torn_logs_are_read_alike() {
                 read += 1;
             }
             Err(e) => {
-                let e = format!("{e:?}");
-                assert_eq!(ok, e.contains("a later flush at"), "{name}: {e}");
+                assert!(!ok && cxx.contains(LOST), "{name}: {e:?}, C++: {cxx}");
                 refused += 1;
             }
         }

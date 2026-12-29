@@ -309,6 +309,15 @@ void Engine::seed_fetch() {
   if (hist.id == Uuid{}) storage_fatal("seed: the primary sent no history (AFR-R-33)");
   write_history(dir, hist);
   write_lease_authority(dir, h.lease_authority);
+  // The empty log the checkpoint asks for (rule E, docs/RUST_STAGE2_DESIGN.md).
+  const std::optional<Manifest> m = read_manifest(dir, h.seq);
+  if (!m) throw std::runtime_error("seed: transfer failed");
+  WalConfig wc;
+  wc.data_dir = dir;
+  std::memcpy(wc.uuid.data(), h.space_uuid, 16);
+  wc.segment_bytes = cfg_.wal_segment_bytes;
+  wc.direct = cfg_.wal_direct;
+  for (u16 s = 0; s < m->start_lsn.size(); ++s) WalStream(wc, s, m->start_lsn[s]);
   // Only now does the directory become a space: a crash before this leaves
   // no superblock, and the next start fetches again.
   Uuid uuid;
