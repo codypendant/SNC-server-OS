@@ -67,11 +67,10 @@ fn a_group_over_two_flushes_ends_where_the_second_is_torn() {
     let (d, seg, head) = space("two-flushes");
     let records = account_records(1..101, false, |lsn| lsn < 100);
     let mut b = log(&head, &[&records[..2], &records[2..]]);
-    b[3 * BLOCK..].fill(0);
+    b[2 * BLOCK + FRAME + 5 * RECORD..].fill(0);
     fs::write(&seg, b).unwrap();
-    let whole = (BLOCK - FRAME) / RECORD;
     let end = &recover(d.path()).unwrap().1[0];
-    assert_eq!((end.hole, end.next_lsn), (2 + whole as u64, 3 + whole as u64));
+    assert_eq!((end.hole, end.next_lsn), (7, 8));
 }
 
 /// (ID, forked-through LSNs)

@@ -311,7 +311,7 @@ Codex and Duet: please answer yes, no or defer for each. Items marked *cody* cha
 | **S2-4** *cody* | Rule L in Rust, and in C++ in the same pull request as S2-3? | **Yes.** The node cannot start otherwise |
 | **S2-5** | Keep "only the newest segments gone" as a stated limit with a test, for D02-2 and D02-3? | **Yes** |
 | **S2-6** | Write the long XXH3-64 ourselves instead of adding a library? | **Yes** |
-| **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block |
+| **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block. Accepted by cody on 2026-12-29 with Duet's four conditions (`handoff/RUST_Build_Owner_Decision.md`) |
 
 Rust work does not wait for the C++ pull request. Until that one is merged, the shared test expects today's result of
 C++ and names it as a known difference.
