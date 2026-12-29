@@ -1231,28 +1231,28 @@ void x28_barrier() {
       EntryView v;
       const auto t = Clock::now();
       bool ready = false;
-      while (!ready && since(t) < 1) {
+      do {
         v = entry(B, 0, 0);
         if (v.out.queued < 64 * 64) {
           rp = v.c.replies_pushed;
           es = v.c.ends_sent;
         }
         ready = v.c.replies_pushed > rp && v.c.ends_sent > es && v.out.conn == stalled_conn;
+        CHECK_MSG(since(t0) < 60,
+                  "timed out: counted replies and ENDs encoded into p's Out::buf behind full kernel buffers "
+                  "(out: up %d bound %d conn %llu, stalled %llu, queued %llu; replies %llu since %llu, ends %llu "
+                  "since %llu; entry state %d count %llu; ins %u debt %llu blocked_since %llu)",
+                  v.out.up, v.out.bound, (unsigned long long)v.out.conn, (unsigned long long)stalled_conn,
+                  (unsigned long long)v.out.queued, (unsigned long long)v.c.replies_pushed,
+                  (unsigned long long)rp, (unsigned long long)v.c.ends_sent, (unsigned long long)es,
+                  static_cast<int>(v.e.state), (unsigned long long)v.e.count, v.ins,
+                  (unsigned long long)v.debt, (unsigned long long)v.blocked_since);
         if (!ready) sleep_ms(2);
-      }
+      } while (!ready && since(t) < 1);
       if (ready) break;
-      CHECK_MSG(since(t0) < 60,
-                "timed out: counted replies and ENDs encoded into p's Out::buf behind full kernel buffers "
-                "(out: up %d bound %d conn %llu, stalled %llu, queued %llu; replies %llu since %llu, ends %llu "
-                "since %llu; entry state %d count %llu; ins %u debt %llu blocked_since %llu)",
-                v.out.up, v.out.bound, (unsigned long long)v.out.conn, (unsigned long long)stalled_conn,
-                (unsigned long long)v.out.queued, (unsigned long long)v.c.replies_pushed,
-                (unsigned long long)rp, (unsigned long long)v.c.ends_sent, (unsigned long long)es,
-                static_cast<int>(v.e.state), (unsigned long long)v.e.count, v.ins,
-                (unsigned long long)v.debt, (unsigned long long)v.blocked_since);
       net.px(1, 0).set(LinkProxy::PASS, LinkProxy::PASS);
       wait_until([&] { return bound_to(A, 1, 0) && bound_to(B, 0, 0) && entry(B, 0, 0).out.queued < 64 * 64; },
-                 "p -> o drained", 30);
+                 "X28: p -> o drained after a stall that queued no new reply and END", std::min(30.0, 60 - since(t0)));
     }
     queued = entry(B, 0, 0).out.queued;
     ab.stop();
