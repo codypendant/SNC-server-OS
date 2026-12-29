@@ -1,6 +1,7 @@
 # Rust Stage 2 result: durable state
 
-Status: **PROPOSED, for Codex, Duet and cody.** Both engines at `a3d796d4`. Two pull requests are still open and belong
+Status: **PROPOSED, for Codex, Duet and cody.** Revision 2 answers Codex's approval of `67368bca` (PR 858, comment
+8188675816): S2-12 is turned around, and two sentences are more exact. Both engines at `a3d796d4`. Two pull requests are still open and belong
 to the stage: 849 (C++ corrections, and the Rust half of S2-7) and 857 (tests). The stage closes after both.
 Plan: `RUST_BUILD_PLAN.md` section 4. Design: `RUST_STAGE2_DESIGN.md`. Labels: RUN, READ, INF.
 
@@ -12,7 +13,8 @@ cut-off atomic group whole; no Rust operation writes groups before Stage 3. **A 
 back, with checkpoints, at 1, 2 and 4 shards.**
 
 It refuses more damaged directories than C++ of `main`: a lost end, first segment, stream or `wal/` (rules C, E, L, N).
-PR 849 brings those rules to C++.
+PR 849 brings rules C, E and L to C++. Rule N (a directory without a checkpoint is accepted only if its first start provably
+never finished) stays Rust's own; C++ instead takes a checkpoint before it serves when it finds none.
 
 Not built, refused by name with exit 3: transfers, sessions and the index (Stage 3), pairs and TLS (4), clusters (5).
 
@@ -31,7 +33,7 @@ tests: 851, 852, 857.
 | Broken builds are caught | 137 of Rust: 5 not caught, and one more only by a power-cut run (section 2.1) |
 | Each engine recovers the other's checkpointed directory; both ways and back at 1, 2 and 4 shards; no ID repeats | `cross_engine.rs`, `differential.rs`; and 39 rounds in turn with 56 changes of the shard count: 136,500 account checks, none wrong (PR 845) |
 | `dm-log-writes` repeated | with a checkpoint every second, 20 of 20 marks kept every acknowledged write; the same server without the syncs of its parts, 0 of 20 (run 52437346205) |
-| No open ledger row | X-8 is closed in Rust: after a change of the shard count, the checkpoint comes before any other write. X-7 has no effect today and stays open (design section 5). #415, #565, #572, #647 and #266 are built and tested |
+| No open ledger row | X-8 is closed in Rust: after a change of the shard count, the checkpoint comes before the server serves a client's write (the start itself writes history, lease data and empty segments before it). X-7 has no effect today and stays open (design section 5). #415, #565, #572, #647 and #266 are built and tested |
 | Codex and Duet at each exact head | yes for 834, 837, 840, 843, 845; Duet for the test pull requests 851 and 852. Heads that only took in main carry the approval (queue rule 7). Open: 849 (both), 857 (Duet) |
 
 ### 2.1 Broken builds that no test caught
@@ -42,7 +44,7 @@ tests: 851, 852, 857.
 | 837, 840 | 0 of 34, 0 of 11 | |
 | 843 | 1 of 17: the drain phase is left early | only the reported times change; the same thread syncs after it wrote. (Parts never synced: caught by the power-cut run above) |
 | 845 | 1 of 17: `wal/` not synced after new streams | only a power cut shows it |
-| 852 | 1 of 11: an error from the sync of `ckpt/` ignored | the next step syncs the same directory on the same disk and ends the server |
+| 852 | 1 of 11: an error from the sync of `ckpt/` ignored | in the test the next step syncs the same directory and ends the server. A real disk can report an error once and then succeed, so this is a gap of the test and no proof |
 | 857 | 0 of 12 | |
 | 849 (C++) | 0 of 28 tried; the directory sync after each removed segment was not tried | only a power cut shows it |
 
@@ -111,12 +113,12 @@ Each question asks for yes, no or defer.
 
 | # | Question | Recommendation | Codex | Duet |
 |---|---|---|---|---|
-| **S2-8** | Exempt the 11 `no` rows of 3.2 marked S2-8? | **Yes.** No client or operator of `snc_server` can see a difference, except other words at a refusal and one crash less | | |
-| **S2-9** | Accept Rust's own words in the 15 rows of failing calls and damaged parts? | **Yes.** What counts is tested on both: the server ends or refuses, says what failed, and the next start has everything acknowledged. Of a spare, three failing calls are run on both (create, sync, rename), the others were read | | |
-| **S2-10** | Exempt the 9 rows of 3.1 with numbers and states, and `file./manifest.tmp`? | **Yes**, as S1-8. The behavior is built, and `rust/tests/numbers.rs` compares numbers between the two sources | | |
-| **S2-11** | Accept what 2.1 lists as not caught by a test? | **Yes.** Two are redundant, one changes times only, the others need a power cut at one exact moment | | |
-| **S2-12** | A manifest whose `start_lsn` was raised, with a correct checksum, hides acknowledged writes: with 1 changed to 4, both servers start and answer NOT_FOUND for 3 of 5 accounts (RUN; Duet's note on PR 840). Add a check? | **No.** The checksum guards against accidents, and no accident makes a correct one. Someone who can write the directory can also change the objects. It goes on the list of limits, for both engines | | |
-| **S2-13** | Go for Stage 3 (sessions and OPEN, index, transfers, follow-up intake, the rest of the one-node admin port, backup and restore; 5 slices), once 849 and 857 are merged? | **Yes**, design first. Two contract questions come with that design and are not part of this yes: whether a retry is bound to its request (AFR-R-05), and whether a follow-up may decide on a delete that is not yet durable (X-21) | | |
+| **S2-8** | Exempt the 11 `no` rows of 3.2 marked S2-8? | **Yes.** No client or operator of `snc_server` can see a difference, except other words at a refusal and one crash less | yes, for the 11 named; keep the short write listed as a difference | |
+| **S2-9** | Accept Rust's own words in the 15 rows of failing calls and damaged parts? | **Yes.** What counts is tested on both: the server ends or refuses, says what failed, and the next start has everything acknowledged. Of a spare, three failing calls are run on both (create, sync, rename), the others were read | yes, if refusals, messages one can act on and recovery stay | |
+| **S2-10** | Exempt the 9 rows of 3.1 with numbers and states, and `file./manifest.tmp`? | **Yes**, as S1-8. The behavior is built, and `rust/tests/numbers.rs` compares numbers between the two sources | yes; keep the number checks and each engine's own tests | |
+| **S2-11** | Accept what 2.1 lists as not caught by a test? | **Yes** for this stage. Two are redundant, one changes times only. The rest stay on record as open test gaps (section 6) | yes for this stage, with those gaps tracked | |
+| **S2-12** | A manifest whose `start_lsn` was raised, with a correct checksum, hides acknowledged writes: with 1 changed to 4, both servers start and answer NOT_FOUND for 3 of 5 accounts (RUN; Duet's note on PR 840). Add a check? | **Yes, a narrow one, as its own pull request after this result.** (Revision 1 said no; Codex found the better answer.) Both engines already write the same start into the header of each part (READ: `Shard::begin_checkpoint`, `part.rs header`), and neither compares it at a start. Comparing it per stream finds this case, and metadata that a defective writer or repair left inconsistent. It does not protect against someone who changes both. No byte of the format changes. Tests on both engines: 1 changed to 4 with a new checksum, and healthy directories of either engine, seeded ones and changed shard counts included. The C++ half needs both reviews and cody's merge tap | yes, as a separate follow-up | |
+| **S2-13** | Go for Stage 3 (sessions and OPEN, index, transfers, follow-up intake, the rest of the one-node admin port, backup and restore; 5 slices), once 849 and 857 are merged? | **Yes**, design first. Two contract questions come with that design and are not part of this yes: whether a retry is bound to its request (AFR-R-05), and whether a follow-up may decide on a delete that is not yet durable (X-21) | yes to the design, after 849, 857 and cody's answers; no statement on speed or production | |
 
 **The R640 session of this stage** (the counted comparison of one shard and of the commit) has not taken place. It blocks no
 code. I recommend one visit for it and Stage 3's session together.
@@ -128,6 +130,9 @@ code. I recommend one visit for it and Stage 3's session together.
   without checkpoints; at p99 and above the ranges overlap.
 - **If only the newest log files are lost** and an older one still covers the checkpoint, neither engine can tell (D02-2,
   D02-3). One copy holds nothing that says so.
+- **Open test gaps,** which only a power cut or a disk error at one exact moment would show: the order of the `history` syncs,
+  the sync of `wal/` after new streams, the directory sync after each removal, and an error of a directory sync that the disk
+  reports only once.
 - One node only. A Rust standby does not exist; when it does (Stage 4), it must take its own checkpoint after a seed, as
   C++ does with PR 849.
 - **Upgrade of C++ pairs with PR 849:** a standby that the old build seeded and that had not caught up is refused by the
