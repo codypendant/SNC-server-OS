@@ -97,9 +97,13 @@ fn a_dropped_group_takes_a_new_history_once() {
     }
     let mut bad = whole.clone();
     bad[9] ^= 1;
-    fs::write(&file, bad).unwrap();
+    fs::write(&file, &bad).unwrap();
     open();
-    assert!(history(&d).0[1] != whole[9] ^ 1);
+    let (fourth, forked) = history(&d);
+    assert!(fourth != bad[8..24] && fourth != third);
+    assert_eq!(forked, [5]);
+    open();
+    assert_eq!(history(&d), (fourth, vec![5]));
 
     // A stream that starts over at LSN 1 can drop those LSNs again.
     for f in fs::read_dir(wal::stream_dir(d.path(), 0)).unwrap() {
