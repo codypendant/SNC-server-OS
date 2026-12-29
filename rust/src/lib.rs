@@ -45,3 +45,5 @@ pub use space::{Placement, check_placement};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
+#[doc(hidden)]
+pub use xxh3::hash;

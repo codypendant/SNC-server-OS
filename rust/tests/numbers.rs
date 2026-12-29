@@ -2,7 +2,7 @@
 
 use std::fs;
 
-const SAME: [(&str, &str, &str, &str); 19] = [
+const SAME: [(&str, &str, &str, &str); 25] = [
     ("src/net/conn_set.cpp", "kOutSoft = 1u << 20;", "src/conn.rs", "OUT_SOFT: usize = 1 << 20;"),
     ("src/net/conn_set.cpp", "kOutHard = 8u << 20;", "src/conn.rs", "OUT_HARD: usize = 8 << 20;"),
     ("include/snc/snc.h", "wal_segment_bytes = 64ull << 20;", "src/shard.rs", "DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;"),
@@ -56,8 +56,17 @@ const SAME: [(&str, &str, &str, &str); 19] = [
         "src/bin/snc_rs_server/worker.rs",
         "IDLE_SPIN: Duration = Duration::from_micros(50);",
     ),
+    ("src/core/shard.h", "kCheckpointChunk = 1u << 20;", "src/part.rs", "CHUNK: usize = 1 << 20;"),
+    ("src/core/shard.cpp", "kCheckpointSlice = 256;", "src/part.rs", "UNPACED: usize = 256;"),
+    ("include/snc/snc.h", "ckpt_wal_high_pct = 200, ckpt_wal_low_pct = 125;", "src/pacer.rs", WAL_PCT),
+    ("include/snc/snc.h", "ckpt_backlog_high_pct = 50, ckpt_backlog_low_pct = 25;", "src/pacer.rs", BACKLOG_PCT),
+    ("include/snc/snc.h", "ckpt_warn_pct = 80;", "src/pacer.rs", "            warn: 80,"),
+    ("include/snc/snc.h", "ckpt_write_window = 4;", "src/part.rs", "window: 4, sync_tokens: 0 }"),
     ("include/snc/types/account.h", "kTypeId = 256;", "src/account.rs", "TYPE_ID: u32 = 256;"),
 ];
+
+const WAL_PCT: &str = "            wal_high: 200,\n            wal_low: 125,";
+const BACKLOG_PCT: &str = "            backlog_high: 50,\n            backlog_low: 25,";
 
 #[test]
 fn both_engines_use_the_same_numbers() {
