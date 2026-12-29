@@ -360,7 +360,8 @@ fn a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them()
         leftover(later.path(), d, newer);
         refused(d, 2, &format!("WAL stream s{newer:03} is not one of the checkpoint's"));
     }
-    // The same version of an object with other contents, and a delete of one that is there.
+    // The same version of an object, also with other contents (AFR-R-65: a transfer that C++ forgot), agrees; a delete of
+    // one that is there does not.
     let id = ObjectId::new(1, 1);
     let delete = |lsn| {
         let (rec_type, type_id, payload) = (RecType::Delete, TYPE_ID, &[][..]);
@@ -390,7 +391,7 @@ fn a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them()
         }
         leftover(d, d, 2);
         write(2, &records);
-        if what == "same" {
+        if what != "delete" {
             drop(start(d, 2).unwrap());
             assert_eq!(streams(), 2);
         } else {

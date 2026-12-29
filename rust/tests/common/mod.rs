@@ -84,6 +84,13 @@ pub fn account_records(lsns: Range<u64>, forged: bool, grouped: impl Fn(u64) -> 
     lsns.map(of).collect()
 }
 
+/// `r` with the checksum its bytes ask for.
+fn seal(mut r: Vec<u8>) -> Vec<u8> {
+    let crc = crc32c(&r[4..]);
+    r[..4].copy_from_slice(&crc.to_le_bytes());
+    r
+}
+
 fn frame(first: u64, last: u64, nonce: &[u8]) -> Vec<u8> {
     let mut f = vec![0; FRAME];
     f[4..8].copy_from_slice(&(FRAME as u32).to_le_bytes());
@@ -92,9 +99,7 @@ fn frame(first: u64, last: u64, nonce: &[u8]) -> Vec<u8> {
     f[52] = 16;
     f[56..64].copy_from_slice(&last.to_le_bytes());
     f[64..].copy_from_slice(nonce);
-    let crc = crc32c(&f[4..]);
-    f[..4].copy_from_slice(&crc.to_le_bytes());
-    f
+    seal(f)
 }
 
 /// A segment: `head`, its first block, then one flush for each entry, and a MiB not yet written.
@@ -228,6 +233,32 @@ pub fn images(head: &[u8], rng: &mut Rng) -> Vec<(String, Vec<u8>, Expect)> {
     out.push(("and a byte behind".into(), b, Refuse));
     second.remove(2);
     out.push(("a record out of sequence".into(), log(head, &[&first, &second]), Exactly(FIRST + 2)));
+    // A flush whose first block kept only its first 1,024 bytes, which end with a record. Its second block begins inside
+    // a client's bytes, or with a frame and a record of another segment: neither goes on with the log (AFR-R-66).
+    let end = FIRST + 18;
+    let delete = |lsn, version, rec_type: u8| {
+        let mut r = second[second.len() - 1].clone();
+        r[8..16].copy_from_slice(&u64::to_le_bytes(lsn));
+        r[16] = rec_type;
+        r[24..40].copy_from_slice(&ObjectId::new(1, if lsn == end { 1 } else { 3 }).to_bytes());
+        r[40..48].copy_from_slice(&u64::to_le_bytes(version));
+        seal(r)
+    };
+    let next = account_records(end..end + 1, false, |_| false).remove(0);
+    let foreign = [frame(end, end, &[9; 8]), next].concat();
+    for (name, bytes) in [
+        ("a client's record", delete(end, u64::MAX, 3)),
+        ("a client's record of no known type", delete(end, u64::MAX, 9)),
+        ("a frame of another segment", foreign),
+    ] {
+        let mut records: Vec<_> = (FIRST + 1..end).map(|lsn| delete(lsn, 1, 3)).collect();
+        assert_eq!(FRAME + records.concat().len(), 1024);
+        records.extend(account_records(end..end + 30, false, |_| false));
+        let mut b = log(head, &[&first, &records]);
+        b[start + 1024..][..BLOCK - 1024].fill(0);
+        b[start + BLOCK..][..bytes.len()].copy_from_slice(&bytes);
+        out.push((format!("{name} behind zeros"), b, Exactly(FIRST)));
+    }
     out
 }
 
