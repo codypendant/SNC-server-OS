@@ -6,7 +6,7 @@ use std::process::Command;
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK};
-use snc_core::{Admission, Config, ExecOptions, ObjectId, Pending, Reply, Seq, Shard, Status, init};
+use snc_core::{Admission, Config, ExecOptions, ObjectId, Pending, Reply, Seq, Shard, Status, init, now_s};
 
 fn deposit(s: &mut Shard, session: ObjectId, n: u64, id: ObjectId, cents: i64) -> Pending {
     let opts = ExecOptions { session: Some(Seq { session, n }), ..Default::default() };
@@ -110,4 +110,30 @@ fn a_request_cut_off_anywhere_is_done_once_when_sent_again() {
         replays[1] += u32::from(b.replayed);
     }
     assert!(replays[1] > 0 && replays[0] > replays[1], "{replays:?}");
+}
+
+/// Only what is older than the time to live goes, once, and with it nothing but sessions.
+#[test]
+fn expiry_takes_what_is_too_old_and_takes_it_once() {
+    let d = TestDir::new("session-old");
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
+    let from = now_s();
+    let (session, id) = two(&mut s);
+    let p = deposit(&mut s, session, 1, id, 5);
+    assert_eq!(s.wait(p).status, Status::Ok);
+    let logged = |s: &Shard| s.wal().unwrap().next_lsn();
+    let before = logged(&s);
+    s.expire_sessions(from + 9, 10);
+    s.expire_sessions(from.wrapping_sub(5), 0);
+    s.expire_sessions(u32::MAX, u32::MAX);
+    assert_eq!(logged(&s), before);
+    s.expire_sessions(now_s() + 11, 10);
+    s.expire_sessions(now_s() + 11, 10);
+    assert_eq!(logged(&s), before + 1);
+    for n in [1, 2] {
+        let p = deposit(&mut s, session, n, id, 5);
+        assert_eq!(s.wait(p).status, Status::SessionExpired);
+    }
+    assert_eq!(balance(&mut s, id), 5);
 }
