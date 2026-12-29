@@ -71,7 +71,7 @@ server (Duet's probes `p1` and `p2`, my run: largest flush 1.3 MiB) rule C and K
 tears start, and 30 of 30 controls with the later flush's frames gone refuse. In Duet's run the largest flush was 15.7
 MiB; I did not get one above 2 MiB from the server.
 
-**Second part, added with slice A (2026-12-28).** The independent review of PR 834 found a loss that the rule above does
+**Second part, added with slice A (2026-12-28).** An independent review of PR 834 (a separate Claude session, not Duet) found a loss that the rule above does
 not see: damage in the last bytes of an acknowledged flush (its closing frame or the padding behind it), followed by one
 flush of a single block. The log then ends exactly where that flush begins, and its *opening* frame is taken for the
 closing one. **So refuse also if two frames that cover the end are left behind it.** A torn flush never leaves both there:
@@ -135,6 +135,14 @@ again, and only from a source confirmed to be the group's authority. Both cases 
 **Mixed use.** If C++ itself dies in the gap above and the directory is then started with Rust, Rust refuses it.
 Starting it once with C++ cures that, and S2-3 removes the case.
 
+**Added with slice B: the log must also reach the checkpoint's start.** The rule above looks at names, and while an older
+segment is still there it accepts a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in
+the flush that crosses the start. The independent review of slice B started such a directory with 80 of 140 acknowledged
+objects. A checkpoint counts only once the log before its start is durable, so an earlier end proves a loss: refuse. In
+C++ the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
+extend that wait along with the rule. Until then Rust could refuse a healthy C++ directory after a crash in which such a
+delete was still unwritten when the whole checkpoint was already done (READ; never seen).
+
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
 is caught or missed by frames is unchanged. Stage 2 never writes into a used segment again, so Codex's caveat on
@@ -165,7 +173,8 @@ So Rust must never take its first checkpoint over a log it cannot judge. Two rul
 
 **Added with slice B: generation 2 as the newest copy.** It names checkpoint 1 and has no lease, and a crash can leave it
 in one file only. The proof is then that slot 1 of `superblock.b` still holds a valid generation 1: generation 3, the
-first with a lease, is written there last, and clients wait for it. Without that proof Rust refuses.
+first with a lease, is written there last, and clients wait for it. Without that proof Rust refuses. Limit: generation 3
+is not missed if its synced write to `b` was lost **and** its copy in `a` is damaged.
 
 Then the normal repair (crash design rule 4) copies generation 1 to the file that lacks it, and the first start goes on
 under the same generation. The repair writes only slot 1, so a crash inside it leaves the proof as it was. Without the
@@ -234,7 +243,8 @@ After the listed streams are loaded and before anything else is written:
    contradiction and refuses.
 3. **Only when every leftover has passed, remove them**, oldest segment first, with a directory sync after each removal,
    then the directory, then a sync of `wal/`. A failed removal or sync ends the start.
-4. Only then does this start open its own streams, change the shard count, or serve.
+4. Only then does this start open its own streams, change the shard count, or serve. (As built, the superblock with the new
+   lease is written between steps 2 and 3, so that the checkpoint the removal relies on is surely named on disk.)
 
 A crash inside step 3 leaves a suffix of one leftover and whole other ones, which the next start checks again. The syncs
 make this hold after a power cut too. C++ syncs only once per stream today, so a power cut there can leave a gap (READ).

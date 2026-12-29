@@ -78,7 +78,8 @@ previous one: its first record's LSN is taken as it is. At each position:
 4. If the rest of the block is zero, continue at the next block.
 5. Anything else ends the log, torn.
 
-A group whose last record was not reached is dropped whole. Its LSNs are then holes: the records existed and were never
+A group lies in one flush, and so in one segment: a writer never splits it, and a reader does not check that. A group
+whose last record was not reached is dropped whole. Its LSNs are then holes: the records existed and were never
 acknowledged, and a new history ID is taken ([SMALL_FILES.md](SMALL_FILES.md)).
 
 **Lost flush.** With the log ended at expected LSN `e`, search the whole segment from offset 4096 in steps of 8 for a
@@ -98,6 +99,10 @@ after the block in which the first one ends is not zero, a later flush had begun
   (rule E, [RUST_STAGE2_DESIGN.md](../RUST_STAGE2_DESIGN.md) section 3; Rust, and C++ once S2-3 is built). A stream it
   does not list is removed at start, after a check that the checkpoint and its log know all of it (rule L, section 4;
   Rust, and C++ once S2-4 is built; until then C++ refuses such a stream).
+- The log must reach `start_lsn - 1`, records of a dropped group included: else refuse. A checkpoint counts only once
+  everything before its start is durable, so an earlier end is a loss. (Rust, and C++ once S2-3 is built. C++ waits only
+  for the records its images hold, so a crash of C++ could in theory leave an unacknowledged delete missing there. Rust
+  then refuses, because it looks like a loss.)
 - Records below the checkpoint's `start_lsn` are skipped. A segment is not read at all if a later one starts at or
   below `start_lsn`.
 - The newest segment may be empty or all zero (a crash while making it): ignore it. Any other bad header refuses, and

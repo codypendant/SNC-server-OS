@@ -60,6 +60,20 @@ fn a_group_cut_off_anywhere_is_dropped_whole() {
     }
 }
 
+/// No writer makes a group over two flushes, but it shows where rule C begins: at the physical end, not where the dropped
+/// group began.
+#[test]
+fn a_group_over_two_flushes_ends_where_the_second_is_torn() {
+    let (d, seg, head) = space("two-flushes");
+    let records = account_records(1..101, false, |lsn| lsn < 100);
+    let mut b = log(&head, &[&records[..2], &records[2..]]);
+    b[3 * BLOCK..].fill(0);
+    fs::write(&seg, b).unwrap();
+    let whole = (BLOCK - FRAME) / RECORD;
+    let end = &recover(d.path()).unwrap().1[0];
+    assert_eq!((end.hole, end.next_lsn), (2 + whole as u64, 3 + whole as u64));
+}
+
 /// (ID, forked-through LSNs)
 fn history(d: &TestDir) -> (Vec<u8>, Vec<u64>) {
     let b = fs::read(d.path().join("history")).unwrap();
@@ -96,6 +110,8 @@ fn a_dropped_group_takes_a_new_history_once() {
         open();
         let (new, forked) = history(&d);
         assert!(new[..] != whole[8..24] && new[..] != flipped[8..24] && forked.is_empty());
+        open();
+        assert_eq!(history(&d), (new, vec![]));
     }
 }
 

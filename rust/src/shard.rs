@@ -130,6 +130,8 @@ pub struct Shard {
     block: Block,
     /// The superblock's; 0 in memory.
     term: u64,
+    /// Of the slot map.
+    map_epoch: u32,
     /// None in memory: what is applied counts as durable at once.
     wal: Option<Writer>,
     admission: Admission,
@@ -238,7 +240,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
     let mut sb = Superblock::new(space::random_uuid()?);
     let block = leases.take(shards.into(), &sb)?;
     if leftover {
-        space::remove_files(dir);
+        space::remove_files(dir)?;
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
     }
@@ -256,7 +258,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
     {
         // Undo only what this attempt made; anything else stays, and a retry then refuses.
         if !matches!(e, OpenError::Io(_)) {
-            space::remove_files(dir);
+            let _ = space::remove_files(dir);
             node::remove(dir);
         }
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
@@ -660,6 +662,7 @@ impl Shard {
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
+                map_epoch: m.epoch,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
                 stats: Stats { payload_bytes, ..Stats::default() },
@@ -690,6 +693,7 @@ impl Shard {
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
+            map_epoch: 1,
             wal: None,
             admission: Admission::default(), // nothing ever waits
             stats: Stats::default(),
@@ -711,6 +715,10 @@ impl Shard {
 
     pub fn term(&self) -> u64 {
         self.term
+    }
+
+    pub fn map_epoch(&self) -> u32 {
+        self.map_epoch
     }
 
     /// The leases this shard mints from, [lo, hi).

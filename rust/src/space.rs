@@ -230,11 +230,13 @@ pub fn create_files(dir: &Path) -> io::Result<()> {
     sync_dir(dir).or_else(|e| undo(FILES.len(), e))
 }
 
-/// Removes both superblock files, for an init that made them and wrote no copy.
-pub fn remove_files(dir: &Path) {
+/// Removes both superblock files, for an init that made them and wrote no copy. Durable before its stream goes too:
+/// such a file without the stream is not init's.
+pub fn remove_files(dir: &Path) -> io::Result<()> {
     for n in FILES {
         let _ = fs::remove_file(dir.join(n));
     }
+    sync_dir(dir)
 }
 
 const EOPNOTSUPP: i32 = 95;

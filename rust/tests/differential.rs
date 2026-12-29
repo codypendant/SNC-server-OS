@@ -1086,9 +1086,15 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
     let auth = Authority::start(&cxx, &w.path().join("state"));
     let mut rng = Rng(seed());
     let (mut ids, mut want) = (Vec::new(), Vec::new());
+    // The slot map's epoch counts how often the number of shards changed.
+    drop(Client::start(&cxx, d.path(), &auth, 1));
+    let map = |c: &mut Client| c.call(TOPOLOGY, 0, 0, ObjectId::NULL, 0, &[]).result;
+    let maps = map(&mut Client::start(&cxx, d.path(), &auth, 2));
+    assert_eq!(maps[..4], [2, 0, 0, 0]);
     for bin in [&rust, &cxx, &rust, &rust, &cxx, &cxx, &rust] {
         let mut c = Client::start_with(bin, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
         assert_eq!(all(&mut c, &ids), want, "{}", bin.display());
+        assert!(map(&mut c) == maps, "{}", bin.display());
         let mut work = |c: &mut Client, ids: &mut Vec<ObjectId>| {
             for _ in 0..200 {
                 c.entry = rng.below(2) as usize;

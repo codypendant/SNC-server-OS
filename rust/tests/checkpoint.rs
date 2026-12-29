@@ -137,6 +137,9 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
         fs::remove_dir_all(stream_dir(d, s)).unwrap();
         refused(d, 2, &no_segment);
         refused(d, 1, "was written with 2 shards");
+        // The oldest is there, but its records end before the checkpoint begins.
+        gone(&all_of_it[1..]);
+        refused(d, 2, "acknowledged WAL records missing from LSN");
         // S2-5, a stated limit: one copy does not show that its newest segments are gone.
         gone(&[newest]);
         assert!(all(&start(d, 2).unwrap().1) == want);
@@ -311,4 +314,42 @@ fn a_type_this_build_does_not_know_and_an_object_of_another_shard_are_refused() 
     let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
     fs::write(seg, log(&head, &[&account_records(1..2, false, |_| false)])).unwrap();
     refused(d.path(), 2, "record in the wrong shard's stream");
+}
+
+/// One flush, begun before the checkpoint and ended after its start: what is left of it is no torn tail.
+#[test]
+fn a_log_damaged_before_the_checkpoint_begins_is_refused() {
+    let d = TestDir::new("before-start");
+    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+    let s = &mut shards[0];
+    let create = create_args(0, 1, b"a@b", b"n");
+    let mut waiting: Vec<_> = (0..50).map(|_| s.create(TYPE_ID, &create)).collect();
+    ckpt.take(|at, done| {
+        s.begin_checkpoint(at, done);
+        waiting.extend((0..50).map(|_| s.create(TYPE_ID, &create)));
+        s.commit();
+        while s.checkpointing() {
+            s.step_checkpoint();
+        }
+    });
+    waiting.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
+    drop((ckpt, shards));
+    let seg = segment(d.path(), 0, 1);
+    let whole = fs::read(&seg).unwrap();
+    let record = |lsn: u64| {
+        let at = (BLOCK..).step_by(8).find(|&at| whole[at + 8..at + 16] == lsn.to_le_bytes() && whole[at + 16] == 1);
+        at.unwrap()
+    };
+    for (lsn, starts) in [(20, false), (50, false), (51, true), (80, true)] {
+        let mut b = whole.clone();
+        b[record(lsn) + 60] ^= 1;
+        fs::write(&seg, b).unwrap();
+        if starts {
+            let c = TestDir::new("before-start-ok");
+            copy(d.path(), c.path());
+            assert!(all(&start(c.path(), 1).unwrap().1).len() >= 50); // S2-5
+        } else {
+            refused(d.path(), 1, &format!("missing from LSN {lsn}: the checkpoint begins at LSN 51"));
+        }
+    }
 }
