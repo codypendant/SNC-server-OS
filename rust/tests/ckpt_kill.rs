@@ -294,12 +294,10 @@ fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
         }
         (said, point)
     };
-    let mut points = BTreeSet::new();
-    for n in 1.. {
-        let Some(point) = cut("", 1, &format!("any:{n}:kill")).1 else { break };
-        points.insert(point);
-    }
-    assert!(points.contains("reclaim") && points.contains("stream-remove"), "{points:?}");
+    let points: Vec<_> = (1..).map_while(|n| cut("", 1, &format!("any:{n}:kill")).1).collect();
+    assert!(["reclaim", "stream-remove"].iter().all(|p| points.iter().any(|q| q == p)), "{points:?}");
+    // A power cut may keep any removal that is not synced, and rule L refuses a gap.
+    assert!(points.windows(2).all(|p| p[0] != "reclaim" || p[1] == "sync-dir"), "{points:?}");
     for plain in ["rename:3:kill", "dir-sync:3:kill", "header-write:3:kill", "header-write:3", "header-sync:3:kill"] {
         for to in [1, 2] {
             assert_eq!(cut(plain, to, "stream-remove:1:kill").1.as_deref(), Some("stream-remove"), "{plain}, {to}");

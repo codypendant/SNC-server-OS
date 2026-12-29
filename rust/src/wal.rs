@@ -1015,6 +1015,19 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_goes_once_the_next_one_begins_at_or_before_the_start() {
+        let d = crate::testdir::TestDir::new("reclaim-edge");
+        fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        for (start, left) in [(10, &[1, 11, 21][..]), (11, &[11, 21]), (20, &[11, 21]), (21, &[21]), (90, &[21])] {
+            for first in [1, 11, 21] {
+                fs::write(segment_path(d.path(), 0, first), file_header(MAGIC, 0, first, &[7; 16], 1)).unwrap();
+            }
+            let gone = reclaim(d.path(), 0, &[7; 16], start, false).unwrap();
+            assert_eq!((segments(d.path(), 0).unwrap(), gone), (left.to_vec(), 3 - left.len() as u64), "{start}");
+        }
+    }
+
+    #[test]
     fn record_round_trips_and_every_single_bit_flip_is_rejected() {
         let payload: Vec<u8> = (0..37u8).collect();
         let mut buf = vec![0u8; record_size(payload.len())];
