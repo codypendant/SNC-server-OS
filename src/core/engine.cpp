@@ -1714,21 +1714,20 @@ void Engine::recover() {
 void Engine::check_leftovers_(const std::vector<u16>& left) {
   struct Last {
     WalRecord r;
-    std::vector<u8> payload;
     u16 stream;
   };
   std::map<ObjectID, Last> last;
   for (u16 s : left) {
     const std::vector<u64> segs = list_segments(cfg_.data_dir, s);  // what came before the first is removed
-    scan_stream(cfg_.data_dir, s, segs.empty() ? 1 : segs.front(), uuid_, [&](const WalRecord& r, const u8* payload) {
+    scan_stream(cfg_.data_dir, s, segs.empty() ? 1 : segs.front(), uuid_, [&](const WalRecord& r, const u8*) {
       Last& l = last[r.id];
-      if (l.r.version < r.version) l = {r, {payload, payload + r.payload_len}, s};
+      if (l.r.version < r.version) l = {r, s};
     }, cfg_.wal_sync);
   }
   if (last.empty()) return;
   run_on_all_([&](u16 shard) {
     for (const auto& [id, l] : last) {
-      if (slots_.owner_of(id) != shard || current_shard()->agrees(l.r, l.payload.data())) continue;
+      if (slots_.owner_of(id) != shard || current_shard()->agrees(l.r)) continue;
       storage_fatal("WAL stream " + stream_dir(cfg_.data_dir, l.stream) + " is not one of the checkpoint's, and its " +
                     "last record of " + id.to_string() + " (version " + std::to_string(l.r.version) +
                     ") does not agree with it: nothing was removed");

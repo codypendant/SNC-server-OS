@@ -162,7 +162,8 @@ replace rule C: it refuses a torn log if the segment holds old bytes behind it.
 **As built in C++ (S2-3).** The same rules, with these differences. (1) The newest image counts only for a stream whose
 first segment begins before `start_lsn`. A seeded log begins exactly there and may still be catching up with images its
 primary took later, and such a standby can be promoted. So a seeded node is not checked against its images until its
-next start with an older segment, and Rust needs the same exception with Stage 4. (2) A checkpoint now waits until the
+next start with an older segment, and Rust needs the same exception with Stage 4. The exception also covers a node
+that took its checkpoint right after a start, before it wrote anything; Rust checks that one. (2) A checkpoint now waits until the
 log is durable up to `start_lsn` - 1, not only up to its newest image, so a delete nobody was told of yet no longer
 makes a healthy directory look short. (3) A seed makes every stream's empty first segment before its superblock. (4) A
 start that finds no checkpoint takes one before it serves. Rule N stays Rust's own. (5) A node that does not sync its log
@@ -267,7 +268,9 @@ After the listed streams are loaded and before anything else is written:
    never begins inside a group, because a group never spans segments. An empty directory, or only an all-zero newest
    segment, holds nothing.
 2. **Compare the last record of each object**, the one with the highest version over all leftovers, with the loaded
-   state. A create or update: the object is present with a higher version, or with the same version and the same bytes.
+   state. A create or update: the object is present with the same version or a higher one. (First built with "and the
+   same bytes". That refuses a healthy directory: C++ forgets a settled transfer without a record or a new version, so
+   a checkpoint may hold other bytes than the last record. Found by the independent review of the C++ part.)
    A delete: the object is absent. IDs are never reused, so an object that is present after its delete is a
    contradiction and refuses.
 3. **Only when every leftover has passed, remove them**, oldest segment first, with a directory sync after each removal,
@@ -303,7 +306,7 @@ accepts an all-zero newest file under any name, where Rust's asks for the LSN at
 segment here only if a later real one begins at or before the start, or the whole log ends there. Without it, a stray
 file named exactly like the start LSN and a kill lost acknowledged objects (a case Duet named, RUN). `tests/test_missing_log.py`
 runs one set of cases on both servers: each lost file of section 3, a start and two changes of the shard count killed
-after every step, a leftover stream that does not belong, and stray files.
+after every step, leftover streams that hold old transfers or do not belong, and stray files.
 
 ## 5. Slices and their tests
 

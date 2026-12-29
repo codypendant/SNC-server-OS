@@ -272,22 +272,54 @@ class Case:
             seen = self.cuts(base, shards, [4, shards], live, gone)
             print(f"  4 to {shards}: {len(seen)} cuts, {sum(c.startswith('/wal') for c in seen)} in wal/")
 
+    def settled(self):
+        # The streams that go keep several segments that no checkpoint covers. In the first, C++ has transfers that it
+        # forgot without a record once they were settled: the checkpoint has other bytes of the same version.
+        base = f"{self.work}/settled"
+        s = self.server(base, 4, "--checkpoint-s", "1")
+        ids = s.create(32)
+        for a, b in [] if RUST else zip(ids[:8], ids[9:17]):
+            assert (fc.deposit(s.base, a, 100), fc.transfer(s.base, a, b, 5)) == (fc.OK, fc.OK)
+        n = checkpoint(base)
+        fc.wait(lambda: checkpoint(base) > n + 1, "checkpoint")
+        ids += s.create(4)  # behind the checkpoint's start, so that the first segment stays
+        s.end()
+        gone = ids[20:32]
+        for i in range(0, 12, 4):
+            s = self.server(base, 4)
+            for oid in gone[i:i + 4]:
+                s.delete(oid)
+            s.end()
+        assert len(segments(base, 3)) > 2
+        print(f"  {len(self.cuts(base, 2, [2, 4], ids[:20] + ids[32:], gone, at='/wal'))} cuts in wal/")
+
     def stranger(self):
-        d = f"{self.work}/stranger"
+        d, newer = f"{self.work}/stranger", f"{self.work}/newer"
         s = self.server(d, 3)
         ids = s.create(9)
         s.end()
         shutil.copytree(f"{d}/wal/s002", f"{self.work}/s002")
+        copy(d, newer)
+        s = self.server(newer, 3)
+        for oid in ids:
+            assert fc.deposit(s.base, oid, 5) == fc.OK
+        s.end()
+
+        def refused(stream):
+            shutil.copytree(stream, f"{d}/wal/s002")
+            kept = segments(d, 2)
+            s = self.server(d, 2)
+            assert not s.up and "is not one of the checkpoint's, and its last record of " in s.out, s.out
+            assert kept and segments(d, 2) == kept
+            shutil.rmtree(f"{d}/wal/s002")
+
+        self.holds(d, 2, ids)
+        refused(f"{newer}/wal/s002")  # later versions of objects that are here
         s = self.server(d, 2)
         for oid in ids:
             s.delete(oid)
         s.end()
-        shutil.copytree(f"{self.work}/s002", f"{d}/wal/s002")
-        kept = segments(d, 2)
-        s = self.server(d, 2)
-        assert not s.up and "is not one of the checkpoint's, and its last record of " in s.out, s.out
-        assert kept and segments(d, 2) == kept
-        shutil.rmtree(f"{d}/wal/s002")
+        refused(f"{self.work}/s002")  # objects that are not
         self.holds(d, 2, [], ids)
 
     def stray(self):
@@ -383,7 +415,7 @@ def main():
     subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, f"{here}/cut.c", "-ldl"], check=True)
     auth = witness_state.Authority(BUILD, work)
     try:
-        for name in ONLY or ["lost", "start", "counts", "stranger", "stray", "none", "delete"]:
+        for name in ONLY or ["lost", "start", "counts", "settled", "stranger", "stray", "none", "delete"]:
             t = time.time()
             getattr(Case(work, auth.args, lib), name)()
             print(f"{name}: pass, {time.time() - t:.0f} s", flush=True)

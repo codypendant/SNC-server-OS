@@ -2047,13 +2047,11 @@ void Shard::install(const WalRecord& r, const u8* payload) {
   map_.upsert(o);
 }
 
-bool Shard::agrees(const WalRecord& r, const u8* payload) const {
+bool Shard::agrees(const WalRecord& r) const {
   const ObjectHeader* o = map_.find(r.id);
   const bool deleted = static_cast<RecType>(r.rec_type) == RecType::DELETE;
   if (o == nullptr || deleted) return o == nullptr && deleted;
-  if (o->version != r.version) return o->version > r.version;
-  return o->type_id == r.type_id && o->schema_ver == r.schema_ver && o->length == r.payload_len &&
-         std::memcmp(o->payload(), payload, r.payload_len) == 0;
+  return o->version >= r.version;  // an unlogged op changes the bytes, not the version
 }
 
 void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
