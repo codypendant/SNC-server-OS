@@ -271,6 +271,25 @@ fn a_refund_waits_until_the_delete_is_durable() {
     }
 }
 
+/// After a start an account sends again what it has open: together with a transfer it took since, so not before that
+/// one is durable.
+#[test]
+fn what_is_sent_again_waits_for_newer_transfers() {
+    let d = TestDir::new("transfer-again");
+    let mut n = Node::start(&d, 2);
+    let (a, b) = (n.create(1000, 0), n.create(0, 1));
+    assert_eq!(n.transfer(a, b, 100), Status::Ok);
+    n.shards[0].commit();
+    n.crash(2);
+    assert_eq!(n.transfer(a, b, 10), Status::Ok);
+    assert!(n.shards[0].run_follow_ups());
+    n.send(0);
+    assert_eq!(n.arrive(0, 1, 9), 0, "a transfer left before it was durable");
+    n.crash(2);
+    n.settle();
+    assert_eq!((n.balance(a), n.balance(b)), (Some(900), Some(100)));
+}
+
 /// The limits: 64 debits under way from one account, and 1,024 entries in one. At the second a credit is sent again
 /// until there is room.
 #[test]

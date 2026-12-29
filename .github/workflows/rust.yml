@@ -137,7 +137,7 @@ jobs:
           sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
             --check "python3 $S check $R $A 1000000000" -- \
             python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
-            --transfer 0 --reads 20 --start-balance 1000000000 --session
+            --transfer 50 --reads 20 --xfer-local 0 --start-balance 1000000000 --session
       - name: Storage faults stop the server or its open, acknowledged deposits survive (spec C7, R-0)
         if: ${{ !cancelled() }}
         run: |

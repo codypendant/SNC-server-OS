@@ -27,7 +27,7 @@ pub struct FollowUps {
     me: u16,
     /// What each shard may have now.
     ready: Vec<Vec<Item>>,
-    /// The rest, with the LSN each waits for, in log order.
+    /// The rest, with the LSN each waits for, in the order sent. A refund may wait for less than the ones before it.
     waiting: VecDeque<(u64, Item)>,
 }
 
@@ -43,8 +43,6 @@ impl FollowUps {
         if to == self.me || lsn <= durable {
             self.ready[usize::from(to)].push(i);
         } else {
-            // A refund reflects an older record than what is queued.
-            let lsn = self.waiting.back().map_or(lsn, |last| lsn.max(last.0));
             self.waiting.push_back((lsn, i));
         }
     }

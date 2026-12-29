@@ -2094,6 +2094,33 @@ fn an_entry_whose_source_is_deleted_ends_in_rust() {
     }
 }
 
+/// A deposit fills the balance while a transfer to nobody is under way. C++ takes it, and the refund then turns the
+/// balance negative; Rust refuses the deposit.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_refund_still_fits_in_rust() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("room-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let nobody = (0..).map(|n| ObjectId::new(3, n)).find(|&id| owner(id, 2) == 1).unwrap();
+    for (bin, deposit, end) in [(&*cxx, 0, i64::MIN + 99), (Path::new(RUST), 6, i64::MAX)] {
+        let mut e = Client::start(bin, Path::new(""), &auth, 2);
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i64::MAX, 1, b"", b"")).id;
+        let both = [exec(OP_TRANSFER, id, &transfer_args(nobody, 100, 1)), exec(OP_DEPOSIT, id, &amount_args(100, 1))];
+        e.conns[0].write_all(&both.concat()).unwrap();
+        for status in [0, deposit] {
+            let mut a = vec![0; 48];
+            e.conns[0].read_exact(&mut a).unwrap();
+            assert_eq!(a[6], status);
+            e.conns[0].read_exact(&mut vec![0; u32_at(&a, 0) as usize - 48]).unwrap();
+        }
+        e.settle(&[id]);
+        assert_eq!(balance(&e.call(EXEC, 0, OP_GET, id, 0, &[]).result).0, end, "{}", bin.display());
+    }
+}
+
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
