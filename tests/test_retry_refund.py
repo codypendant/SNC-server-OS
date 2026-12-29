@@ -173,8 +173,12 @@ def legacy(auth, work):
 def refund(auth, work, delete_flags=APPLIED):
     d = f"{work}/refund{delete_flags}"
     n = start(d, auth, 2, "--group-commit-us", "3000000")
-    c0, c1, flood = Client(n.base), Client(n.base + 1), Client(n.base)
-    a, b, f = c0.create(1000), c1.create(0), flood.create(0)
+
+    def client(port, cents):  # in TLS mode the first request makes the handshake, and the server waits a second for it
+        c = Client(port)
+        return c, c.create(cents)
+
+    (c0, a), (c1, b), (flood, f) = client(n.base, 1000), client(n.base + 1, 0), client(n.base, 0)
     assert c1.ask(DELETE, target=b, flags=delete_flags)[0] == 0
     assert c0.ask(EXEC, TRANSFER, a, b + amount(100), flags=APPLIED)[0] == 0
     # Shard 0 fills its log and so writes it at once; shard 1 waits its three seconds.
