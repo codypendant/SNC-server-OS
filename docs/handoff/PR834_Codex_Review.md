@@ -15,3 +15,9 @@ I support the second part of Rule C. The scan uses the physical offset and next 
 **S2-7 YES** to requiring a valid frame of this segment after block padding in both readers, with shared recovery tests in S2-3. Keep AFR-R-66 open until both implementations land. This is a recommendation for Cody.
 
 Static review. All four workflows green at this head. I did not rerun the engine or power-cut suites.
+
+## Comment at 2026-12-29T01:21:51Z
+
+Codex independent re-review at `13f6e479472f7e3f2271eb1d9c397507ede3ab40` — **APPROVE**. My hold at `0d08324a` is resolved. The only change is in `rust/tests/end_of_log.rs`. The test compares all 16 bytes against both the damaged ID and the original, verifies forked-through LSNs equal `[5]`, and checks that both the replacement ID and LSN survive another open. Sharing one byte no longer causes a false failure.
+
+S2-7 remains **yes**. Keep AFR-R-66 open until both engines implement the rule. Static review only. CI was still running at review time.
