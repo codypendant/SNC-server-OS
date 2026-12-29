@@ -120,7 +120,7 @@ const.cluster.kMaxGroups	kMaxGroups = 255	include/snc/cluster.h:19	CLUSTER	none	
 const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_conn_set.cpp conn.rs	partial	1		
 const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	partial	1		
 const.control.kLeaseBlock	kLeaseBlock = u64{1} << 16	tools/control.h:150	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
-const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:40	CORE_CONTRACTS 13A	none	partial	2		
+const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:40	CORE_CONTRACTS 13A	none	yes	2		
 const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	no	3		
 const.ha.kDefaultListenHost	kDefaultListenHost = "127.0.0.1"	tools/ha.h:113	REPLICATION	none	yes	4		
 const.ha.kHandshakeMs	kHandshakeMs = 1000	tools/ha.h:471	none	none	no	4		
@@ -817,12 +817,12 @@ exit.server.11.restart-the-standby-did-not-answer-c0df	server exits 11 after: re
 exit.server.12.restart-the-witnesses-name-this-node-b171	server exits 12 after: restart: the witnesses name this node primary at term %llu, but its data directory has no superblock (a lost or unmounted disk?); not starting. The standby may hold the only copy: do not clear or reseed it. See docs/REPLICATION.md, 'Emptied primary'	tools/snc_server.cpp:1219	AFR_R59_Owner_Decision	test_empty_primary.py	no	4		
 exit.server.2.admission-takes-s1-or-legacy-55a6	server exits 2 after: --admission takes s1 or legacy	tools/snc_server.cpp:649	S1_ADMISSION	none	no	exempt		
 exit.server.2.adopt-role-takes-primary-or-standby-da2e	server exits 2 after: --adopt-role takes primary or standby	tools/snc_server.cpp:752	LEGACY_ROLE	none	no	4		
-exit.server.2.checkpoint-walk-need-min-max-ceiling-f005	server exits 2 after: checkpoint walk: need min <= max <= ceiling (min %llu us, max %llu us, ceiling %llu us; --ckpt-walk-min-us, --ckpt-walk-max-us, --ckpt-walk-ceiling-us)	tools/snc_server.cpp:1643	CORE_CONTRACTS 13A	none	partial	2		
+exit.server.2.checkpoint-walk-need-min-max-ceiling-f005	server exits 2 after: checkpoint walk: need min <= max <= ceiling (min %llu us, max %llu us, ceiling %llu us; --ckpt-walk-min-us, --ckpt-walk-max-us, --ckpt-walk-ceiling-us)	tools/snc_server.cpp:1643	CORE_CONTRACTS 13A	none	yes	2		
 exit.server.2.ckpt-io-takes-legacy-or-dsync-9f49	server exits 2 after: --ckpt-io takes legacy or dsync	tools/snc_server.cpp:718	CORE_CONTRACTS 13A	none	no	exempt		
-exit.server.2.ckpt-pacing-takes-on-or-off-09dc	server exits 2 after: --ckpt-pacing takes on or off	tools/snc_server.cpp:672	CORE_CONTRACTS 13A	none	partial	2		
-exit.server.2.ckpt-sync-tokens-takes-0-unlimited-813a	server exits 2 after: --ckpt-sync-tokens takes 0 (unlimited) to 256	tools/snc_server.cpp:741	CORE_CONTRACTS 13A	none	partial	2		
-exit.server.2.ckpt-target-ms-must-not-exceed-92ed	server exits 2 after: --ckpt-target-ms (%llu) must not exceed --ckpt-max-age-ms (%llu)	tools/snc_server.cpp:1633	CORE_CONTRACTS 13A	none	partial	2		
-exit.server.2.ckpt-window-takes-1-to-64-ef85	server exits 2 after: --ckpt-window takes 1 to 64	tools/snc_server.cpp:729	CORE_CONTRACTS 13A	none	partial	2		
+exit.server.2.ckpt-pacing-takes-on-or-off-09dc	server exits 2 after: --ckpt-pacing takes on or off	tools/snc_server.cpp:672	CORE_CONTRACTS 13A	none	yes	2		
+exit.server.2.ckpt-sync-tokens-takes-0-unlimited-813a	server exits 2 after: --ckpt-sync-tokens takes 0 (unlimited) to 256	tools/snc_server.cpp:741	CORE_CONTRACTS 13A	none	yes	2		
+exit.server.2.ckpt-target-ms-must-not-exceed-92ed	server exits 2 after: --ckpt-target-ms (%llu) must not exceed --ckpt-max-age-ms (%llu)	tools/snc_server.cpp:1633	CORE_CONTRACTS 13A	none	yes	2		
+exit.server.2.ckpt-window-takes-1-to-64-ef85	server exits 2 after: --ckpt-window takes 1 to 64	tools/snc_server.cpp:729	CORE_CONTRACTS 13A	none	yes	2		
 exit.server.2.control-needs-node-id-and-data-9244	server exits 2 after: --control needs --node-id and --data-dir, and replaces --cluster	tools/snc_server.cpp:953	CONTROL_PLANE	none	no	5		
 exit.server.2.control-takes-name-host-port-7ce1	server exits 2 after: --control takes [NAME@]HOST:PORT[,...]	tools/snc_server.cpp:601	CONTROL_PLANE	none	no	5		
 exit.server.2.control-takes-the-group-s-space-1078	server exits 2 after: --control takes the group's space from the placement map, never --space-uuid (N1)	tools/snc_server.cpp:957	CONTROL_PLANE	none	no	5		
@@ -866,7 +866,7 @@ exit.server.2.snc-server-member-but-group-has-f822	server exits 2 after: snc_ser
 exit.server.2.snc-server-names-this-node-group-8fa3	server exits 2 after: snc_server: %s names this node (group %u member %u) at %s%s, but its listeners bind %s: nothing would answer there. Pass --host %s (or --host 0.0.0.0 for every interface), with --tls-dir off loopback (docs/LISTENER_EXPOSURE.md) …--cluster…the placement map… = …	tools/snc_server.cpp:1127	PORT_AUTHENTICATION_DESIGN	none	no	5		
 exit.server.2.snc-server-needs-a-lease-authority-0ccf	server exits 2 after: snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)	tools/snc_server.cpp:910	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 exit.server.2.snc-server-on-another-machine-but-d0eb	server exits 2 after: snc_server: %s on another machine, but every listener binds %s: it could not reach this node. Pass --host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)	tools/snc_server.cpp:1157	PORT_AUTHENTICATION_DESIGN	none	no	4		
-exit.server.2.snc-server-refused-5a89	server exits 2 after: snc_server: refused: %s	tools/snc_server.cpp:1657	none	test_startup_errors.py	no	2		
+exit.server.2.snc-server-refused-5a89	server exits 2 after: snc_server: refused: %s	tools/snc_server.cpp:1657	none	test_startup_errors.py	yes	2		
 exit.server.2.snc-server-rejoin-2cae	server exits 2 after: snc_server: --rejoin: %s	tools/snc_server.cpp:890	none	none	no	4		
 exit.server.2.snc-server-replica-of-without-witness-2e9f	server exits 2 after: snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss	tools/snc_server.cpp:931	AFR_TWO_COPY_DEFAULT	none	no	4		
 exit.server.2.snc-server-standby-host-is-not-7c97	server exits 2 after: snc_server: --standby-host %s is not an IPv4 address	tools/snc_server.cpp:1093	REPLICATION	none	no	4		
@@ -874,8 +874,8 @@ exit.server.2.snc-server-tls-dir-and-cluster-83aa	server exits 2 after: snc_serv
 exit.server.2.snc-server-tls-dir-b9b1	server exits 2 after: snc_server: --tls-dir %s: %s	tools/snc_server.cpp:869	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.server.2.snc-server-witness-needs-replica-of-4077	server exits 2 after: snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without it the node would acknowledge writes that no other node holds (TC-4)	tools/snc_server.cpp:915	CONTROL_PLANE	none	no	4		
 exit.server.2.space-uuid-takes-32-hex-digits-c36b	server exits 2 after: --space-uuid takes 32 hex digits, not all zero	tools/snc_server.cpp:839	none	none	yes	1		
-exit.server.2.takes-1-to-microseconds-3d5b	server exits 2 after: %s takes 1 to %llu microseconds	tools/snc_server.cpp:704	none	test_xnode.cpp	no	2		
-exit.server.2.takes-a-number-of-milliseconds-e343	server exits 2 after: %s takes a number of milliseconds	tools/snc_server.cpp:684	none	none	no	2		
+exit.server.2.takes-1-to-microseconds-3d5b	server exits 2 after: %s takes 1 to %llu microseconds	tools/snc_server.cpp:704	none	test_xnode.cpp	yes	2		
+exit.server.2.takes-a-number-of-milliseconds-e343	server exits 2 after: %s takes a number of milliseconds	tools/snc_server.cpp:684	none	none	yes	2		
 exit.server.2.takes-a-positive-number-8d08	server exits 2 after: %s takes a positive number (2 places)	tools/snc_server.cpp:638	none	none	no	5		
 exit.server.2.takes-name-host-port-a9ee	server exits 2 after: %s takes [NAME@]HOST:PORT[,...]	tools/snc_server.cpp:780	none	none	no	4		
 exit.server.2.unknown-flag-526d	server exits 2 after: unknown flag %s	tools/snc_server.cpp:854	none	none	yes	1		
@@ -931,7 +931,7 @@ fatal.engine.cannot-write-24a9	cannot write	src/core/engine.cpp:209	none	none	no
 fatal.engine.checkpoint-part-differs-from-its-manifest-64be	checkpoint part differs from its manifest (2 places)	src/core/engine.cpp:1431	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
 fatal.engine.record-in-the-wrong-shard-s-e404	record in the wrong shard's stream	src/core/engine.cpp:1421	none	none	partial	1		
 fatal.engine.seed-superblock-not-readable-after-seeding-f612	seed: superblock not readable after seeding	src/core/engine.cpp:1152	WAL_FORMAT_V1	none	no	4		
-fatal.engine.superblock-names-a-checkpoint-with-no-aad5	superblock names a checkpoint with no valid manifest	src/core/engine.cpp:1293	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
+fatal.engine.superblock-names-a-checkpoint-with-no-aad5	superblock names a checkpoint with no valid manifest	src/core/engine.cpp:1293	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	yes	2		
 fatal.engine.wal-stream-without-a-shard-under-312e	WAL stream without a shard under an unchanged slot map	src/core/engine.cpp:1450	WAL_FORMAT_V1	none	no	2		
 fatal.paxos.close-da38	close	tools/paxos.h:542	PAXOS_BALLOTS	none	yes	4		
 fatal.paxos.create-it-appeared-after-this-witness-b61c	create … (it appeared after this witness looked: refusing to replace it)…link to	tools/paxos.h:548	PAXOS_BALLOTS	none	yes	4		
@@ -1007,7 +1007,7 @@ fatal.storage.cannot-rename-03b1	cannot rename (2 places)	src/core/storage.cpp:3
 fatal.storage.cannot-stat-3d5a	cannot stat	src/core/storage.cpp:232	WAL_FORMAT_V1	none	no	0		
 fatal.storage.cannot-stat-wal-directory-entry-263e	cannot stat WAL directory entry	src/core/storage.cpp:208	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-write-24a9	cannot write (3 places)	src/core/storage.cpp:282	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1107	CORE_CONTRACTS 13A	none	partial	2		
+fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1107	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.create-wal-segment-failed-29d1	create WAL segment failed:	src/core/storage.cpp:1161	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1424	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.damaged-d981	damaged	src/core/storage.cpp:264	WAL_FORMAT_V1	none	yes	0		
@@ -1016,9 +1016,9 @@ fatal.storage.fsync-dir-failed-0ee1	fsync dir failed:	src/core/storage.cpp:164	W
 fatal.storage.fsync-wal-segment-failed-7d4b	fsync WAL segment failed:	src/core/storage.cpp:1176	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.fsync-wal-spare-failed-f8a4	fsync WAL spare failed:	src/core/storage.cpp:1430	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.getrandom-failed-73ea	getrandom failed (2 places)	src/core/storage.cpp:122	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.missing-checkpoint-part-3e71	missing checkpoint part:	src/core/storage.cpp:1095	CORE_CONTRACTS 13A	none	partial	2		
+fatal.storage.missing-checkpoint-part-3e71	missing checkpoint part:	src/core/storage.cpp:1095	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.mkdir-failed-c717	mkdir failed:	src/core/storage.cpp:181	WAL_FORMAT_V1	none	no	0		
-fatal.storage.non-image-in-part-6b29	non-image in part:	src/core/storage.cpp:1110	WAL_FORMAT_V1	none	no	2		
+fatal.storage.non-image-in-part-6b29	non-image in part:	src/core/storage.cpp:1110	WAL_FORMAT_V1	none	yes	2		
 fatal.storage.not-a-directory-da4a	not a directory: (2 places)	src/core/storage.cpp:241	WAL_FORMAT_V1	test_io_fence.cpp	yes	0		
 fatal.storage.not-a-directory-in-wal-directory-2fc7	not a directory in WAL directory:	src/core/storage.cpp:209	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 fatal.storage.not-a-regular-file-b5ce	not a regular file:	src/core/storage.cpp:248	WAL_FORMAT_V1	test_io_fence.cpp	yes	0		
@@ -1030,7 +1030,7 @@ fatal.storage.out-of-memory-for-i-o-a641	out of memory for I/O buffer	src/core/s
 fatal.storage.read-failed-c778	read failed:	src/core/storage.cpp:77	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.rename-manifest-failed-ccf9	rename manifest failed	src/core/storage.cpp:859	CORE_CONTRACTS 13A	none	partial	2		
 fatal.storage.rename-wal-spare-failed-22b2	rename WAL spare failed:	src/core/storage.cpp:1328	WAL_FORMAT_V1	none	partial	2		
-fatal.storage.short-checkpoint-part-8207	short checkpoint part:	src/core/storage.cpp:1097	CORE_CONTRACTS 13A	none	partial	2		
+fatal.storage.short-checkpoint-part-8207	short checkpoint part:	src/core/storage.cpp:1097	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.size-wal-segment-failed-5aa2	size WAL segment failed:	src/core/storage.cpp:1167	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.size-wal-spare-failed-355e	size WAL spare failed:	src/core/storage.cpp:1428	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.statfs-failed-bd0c	statfs failed:	src/core/storage.cpp:679	WAL_FORMAT_V1	none	partial	0		
@@ -1476,7 +1476,7 @@ guarantee.AFR-G-13	An acknowledged write at class C survives every covered fault
 guarantee.AFR-G-14	No silent loss, in two parts. (a) Detection: except for a torn tail as (b) permits, recovery MUST NOT truncate, delete, overwrite or reuse durable log content it finds damaged or cannot interpret; it refuses to start (or to serve the affected shard) with a named, operator-visible error. This includes the term history used for reconciliation: a member whose term history is damaged refuses; it is neither rebuilt nor reseeded automatically, and either is an explicit operator action (R6.4). Since the owner decision of 2026-11-18 (docs/handoff/PR157_Owner_Decision.md), the term history is derived from per-record WAL terms above a durable floor; "damaged" means it cannot be reconstructed from validated retained records and that floor, and WAL damage never silently counts as a shorter history, except damage to the newest segment that only AFR-D-02 can detect (condition 4), and metadata rollback (AFR-R-23); both stay open. (b) Boundary: recovery restores every write acknowledged at LOCAL_DURABLE or above on that node, or refuses. (b) needs a durable acknowledgement boundary (AFR-D-02), because damage that removes whole flushes (missing or zeroed newest flushes), a superblock rolled back to its older copy, or a reused LSN can leave nothing to detect. An unacknowledged torn tail MAY be discarded only when the node can prove it lies beyond that boundary. Satisfying (a) is not compliance with G-14.	docs/SNC_GUARANTEES.md:140	AFR-G-14	none	partial	0	AFR-R-23	
 guarantee.AFR-G-15	A log position is (term, LSN). The same (term, LSN) MUST NEVER identify different content over the life of a stream: across crashes, recovery, truncation, reseeding and promotion, and whether or not the earlier content still exists anywhere. An LSN MAY be reused under a different term, not necessarily a higher one (a rejoining member can truncate its own entry and receive an older-term entry at that LSN). (1) A primary that restarts creates no further entries in its old term (R6.0). (2) Any other member replaces the entry it holds at an LSN only with the entry held there by the log of the primary that answered its bound reconciliation request (R6.3′; for a reseed, the primary it copies from), and only through reconciliation truncation, a reseed (docs/AFR_001_SAFETY_ANALYSIS.md R6.3, R6.4), the discard of a torn tail, or the loss of a volatile tail in a crash. (3) Content removed this way that is not present in that primary's log MUST NOT have been acknowledged at LOCAL_DURABLE or above (APPLIED promises nothing across a crash, G-11), except under an explicitly accepted weaker configuration (G-31), after an operator promotion outside the in-sync set (G-35), or under the labelled unsafe override (case 5c). Open: when the only copy restarts (a node without replicas, or a degraded group with S = {p}), R6.0 forbids its old term. For a degraded group: witness re-promotion to a new term (docs/AFR_001_R2_AND_SINGLE_COPY.md 4.2), CONDITIONALLY FROZEN on 2026-11-17 except its silent-loss guarantees (docs/handoff/PR155_Owner_Decision.md). For a standalone node: LSN reservation (4.3), the preferred candidate, not frozen; see also G-48. The model covers neither torn tails nor a standby's volatile tail; HistoryUnique checks R6.0 only (spec/tla/RESULTS.md section 8). [Revised after Codex's PR #146 review. History-sensitive invariant HistoryUnique: spec/tla/RESULTS.md section 8.]	docs/SNC_GUARANTEES.md:141	AFR-G-15	none	partial	2		
 guarantee.AFR-G-16	A storage I/O error (EIO, short write, ENOSPC) on the WAL, a checkpoint, the manifest or the superblock stops the node (fail-stop) before any further acknowledgement; it is never retried silently or ignored.	docs/SNC_GUARANTEES.md:142	AFR-G-16	none	partial	0		
-guarantee.AFR-G-17	The checkpoint correctness contract CC-1 to CC-5 holds.	docs/SNC_GUARANTEES.md:143	AFR-G-17	none	partial	2		
+guarantee.AFR-G-17	The checkpoint correctness contract CC-1 to CC-5 holds.	docs/SNC_GUARANTEES.md:143	AFR-G-17	none	yes	2		
 guarantee.AFR-G-18	Recovery serves nothing before its barrier: log replayed, every shard's index and slot state rebuilt, and the node's identity (space, group, term, epoch) verified against the control plane when it has one. Externally visible effects before the barrier are limited to an explicit, documented list. A promotion applies the same barrier across all shards.	docs/SNC_GUARANTEES.md:144	AFR-G-18	none	partial	2		
 guarantee.AFR-G-19	Per-origin FIFO execution. Requests from one origin to one owner shard execute in the order the origin issued them. An origin is one in-process caller (a shard thread's application code) or one client connection. Answers MAY arrive in a different order.	docs/SNC_GUARANTEES.md:155	AFR-G-19	none	partial	1	AFR-R-04	
 guarantee.AFR-G-20	No ordering is promised between different origins, between different owner shards, or between a request and an obligation it created, except what the operation's own causality implies.	docs/SNC_GUARANTEES.md:156	AFR-G-20	none	partial	1		
@@ -1682,7 +1682,7 @@ refuse.engine.the-superblock-s-term-is-not-1cd8	the superblock's term is not a v
 refuse.engine.this-data-directory-has-no-lease-6d92	this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer	src/core/engine.cpp:301	LEGACY_ROLE	none	yes	1		
 refuse.engine.this-data-directory-may-hold-a-d38e	this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary	src/core/engine.cpp:1254	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.engine.this-data-directory-minted-ids-from-4cb7	this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks	src/core/engine.cpp:281	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
-refuse.engine.type-catalog-mismatch-for-type-refusing-7a91	type catalog mismatch for type … (…): refusing to start	src/core/engine.cpp:1298	none	none	no	2		
+refuse.engine.type-catalog-mismatch-for-type-refusing-7a91	type catalog mismatch for type … (…): refusing to start	src/core/engine.cpp:1298	none	none	yes	2		
 refuse.ha.snc-kept-connection-closed-e502	snc: kept connection %s closed: %s	tools/ha.h:421	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.links_generation.links-generation-cannot-create-40fc	links generation: cannot create	src/core/links_generation.cpp:111	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.links_generation.links-generation-cannot-open-c625	links generation: cannot open …: (2 places)	src/core/links_generation.cpp:72	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -1724,7 +1724,7 @@ refuse.shard.snc-index-part-for-unknown-request-5c27	snc: index part for unknown
 refuse.shard.snc-index-response-for-unknown-request-ee4e	snc: index response for unknown request on shard %u	src/core/shard.cpp:1647	AFR_R36_INDEX_DESIGN	none	no	3		
 refuse.shard.snc-objectid-minted-twice-dcef	snc: ObjectID minted twice: %s	src/core/shard.cpp:761	none	none	partial	1		
 refuse.shard.snc-out-of-memory-for-a-dab2	snc: out of memory for a slot state on shard %u	src/core/shard.cpp:3904	MIGRATION_FAIL_CLOSED	none	no	5		
-refuse.shard.snc-recovery-invalid-object-image-for-c3ce	snc recovery: invalid object image for %s (type %u)	src/core/shard.cpp:2023	none	none	no	2		
+refuse.shard.snc-recovery-invalid-object-image-for-c3ce	snc recovery: invalid object image for %s (type %u)	src/core/shard.cpp:2023	none	none	partial	2		
 refuse.shard.snc-recovery-out-of-memory-on-6555	snc recovery: out of memory on shard %u	src/core/shard.cpp:2032	none	none	no	1		
 refuse.shard.snc-response-for-unknown-request-on-c286	snc: response for unknown request on shard %u	src/core/shard.cpp:1979	none	none	no	1		
 refuse.shard.snc-shard-a-counted-reply-returned-db9f	snc: shard %u: a counted reply returned with no exchange ended	src/core/shard.cpp:2159	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -1767,13 +1767,13 @@ refuse.snc_server.adopt-role-primary-group-member-was-f568	--adopt-role primary:
 refuse.snc_server.adopt-role-primary-the-control-plane-d272	--adopt-role primary: the control plane did not answer (stored map only)	tools/snc_server.cpp:1525	LEGACY_ROLE	none	no	4		
 refuse.snc_server.adopt-role-primary-this-data-directory-aa69	--adopt-role primary: this data directory holds another space than its group's	tools/snc_server.cpp:1518	LEGACY_ROLE	none	no	4		
 refuse.snc_server.adopt-role-takes-primary-or-standby-da2e	--adopt-role takes primary or standby	tools/snc_server.cpp:751	LEGACY_ROLE	none	no	4		
-refuse.snc_server.checkpoint-walk-need-min-max-ceiling-f005	checkpoint walk: need min <= max <= ceiling (min %llu us, max %llu us, ceiling %llu us; --ckpt-walk-min-us, --ckpt-walk-max-us, --ckpt-walk-ceiling-us)	tools/snc_server.cpp:1638	CORE_CONTRACTS 13A	none	partial	2		
+refuse.snc_server.checkpoint-walk-need-min-max-ceiling-f005	checkpoint walk: need min <= max <= ceiling (min %llu us, max %llu us, ceiling %llu us; --ckpt-walk-min-us, --ckpt-walk-max-us, --ckpt-walk-ceiling-us)	tools/snc_server.cpp:1638	CORE_CONTRACTS 13A	none	yes	2		
 refuse.snc_server.ckpt-io-takes-legacy-or-dsync-9f49	--ckpt-io takes legacy or dsync	tools/snc_server.cpp:717	CORE_CONTRACTS 13A	none	no	exempt		
-refuse.snc_server.ckpt-pacing-takes-on-or-off-09dc	--ckpt-pacing takes on or off	tools/snc_server.cpp:671	CORE_CONTRACTS 13A	none	partial	2		
-refuse.snc_server.ckpt-sync-tokens-takes-0-unlimited-813a	--ckpt-sync-tokens takes 0 (unlimited) to 256	tools/snc_server.cpp:740	CORE_CONTRACTS 13A	none	partial	2		
-refuse.snc_server.ckpt-target-ms-must-not-exceed-92ed	--ckpt-target-ms (%llu) must not exceed --ckpt-max-age-ms (%llu)	tools/snc_server.cpp:1631	CORE_CONTRACTS 13A	none	partial	2		
-refuse.snc_server.ckpt-walk-batch-takes-1-to-fada	--ckpt-walk-batch takes 1 to %llu	tools/snc_server.cpp:702	CORE_CONTRACTS 13A	test_ckpt_cli.py	partial	2		
-refuse.snc_server.ckpt-window-takes-1-to-64-ef85	--ckpt-window takes 1 to 64	tools/snc_server.cpp:728	CORE_CONTRACTS 13A	none	partial	2		
+refuse.snc_server.ckpt-pacing-takes-on-or-off-09dc	--ckpt-pacing takes on or off	tools/snc_server.cpp:671	CORE_CONTRACTS 13A	none	yes	2		
+refuse.snc_server.ckpt-sync-tokens-takes-0-unlimited-813a	--ckpt-sync-tokens takes 0 (unlimited) to 256	tools/snc_server.cpp:740	CORE_CONTRACTS 13A	none	yes	2		
+refuse.snc_server.ckpt-target-ms-must-not-exceed-92ed	--ckpt-target-ms (%llu) must not exceed --ckpt-max-age-ms (%llu)	tools/snc_server.cpp:1631	CORE_CONTRACTS 13A	none	yes	2		
+refuse.snc_server.ckpt-walk-batch-takes-1-to-fada	--ckpt-walk-batch takes 1 to %llu	tools/snc_server.cpp:702	CORE_CONTRACTS 13A	test_ckpt_cli.py	yes	2		
+refuse.snc_server.ckpt-window-takes-1-to-64-ef85	--ckpt-window takes 1 to 64	tools/snc_server.cpp:728	CORE_CONTRACTS 13A	none	yes	2		
 refuse.snc_server.control-3fbf	control: %s	tools/snc_server.cpp:963	CONTROL_PLANE	test_cluster.cpp test_control.py +9	no	5		
 refuse.snc_server.control-needs-node-id-and-data-9244	--control needs --node-id and --data-dir, and replaces --cluster	tools/snc_server.cpp:952	CONTROL_PLANE	none	no	5		
 refuse.snc_server.control-takes-name-host-port-7ce1	--control takes [NAME@]HOST:PORT[,...]	tools/snc_server.cpp:600	CONTROL_PLANE	none	no	5		
@@ -1833,7 +1833,7 @@ refuse.snc_server.snc-server-names-this-node-group-8fa3	snc_server: %s names thi
 refuse.snc_server.snc-server-needs-a-lease-authority-0ccf	snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)	tools/snc_server.cpp:908	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.snc_server.snc-server-not-started-7b38	snc_server: not started: %s (3 places)	tools/snc_server.cpp:1234	none	none	partial	1		
 refuse.snc_server.snc-server-on-another-machine-but-d0eb	snc_server: %s on another machine, but every listener binds %s: it could not reach this node. Pass --host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)	tools/snc_server.cpp:1153	PORT_AUTHENTICATION_DESIGN	none	no	4		
-refuse.snc_server.snc-server-refused-5a89	snc_server: refused: %s	tools/snc_server.cpp:1656	none	test_startup_errors.py	no	2		
+refuse.snc_server.snc-server-refused-5a89	snc_server: refused: %s	tools/snc_server.cpp:1656	none	test_startup_errors.py	yes	2		
 refuse.snc_server.snc-server-rejoin-2cae	snc_server: --rejoin: %s	tools/snc_server.cpp:889	none	none	no	4		
 refuse.snc_server.snc-server-replica-of-without-witness-2e9f	snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss	tools/snc_server.cpp:928	AFR_TWO_COPY_DEFAULT	none	no	4		
 refuse.snc_server.snc-server-standby-host-is-not-7c97	snc_server: --standby-host %s is not an IPv4 address	tools/snc_server.cpp:1092	REPLICATION	none	no	4		
@@ -1841,8 +1841,8 @@ refuse.snc_server.snc-server-tls-dir-and-cluster-83aa	snc_server: --tls-dir and 
 refuse.snc_server.snc-server-tls-dir-b9b1	snc_server: --tls-dir %s: %s	tools/snc_server.cpp:868	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.snc_server.snc-server-witness-needs-replica-of-4077	snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without it the node would acknowledge writes that no other node holds (TC-4)	tools/snc_server.cpp:913	CONTROL_PLANE	none	no	4		
 refuse.snc_server.space-uuid-takes-32-hex-digits-c36b	--space-uuid takes 32 hex digits, not all zero	tools/snc_server.cpp:838	none	none	yes	1		
-refuse.snc_server.takes-1-to-microseconds-3d5b	%s takes 1 to %llu microseconds	tools/snc_server.cpp:703	none	test_xnode.cpp	no	2		
-refuse.snc_server.takes-a-number-of-milliseconds-e343	%s takes a number of milliseconds	tools/snc_server.cpp:683	none	none	no	2		
+refuse.snc_server.takes-1-to-microseconds-3d5b	%s takes 1 to %llu microseconds	tools/snc_server.cpp:703	none	test_xnode.cpp	yes	2		
+refuse.snc_server.takes-a-number-of-milliseconds-e343	%s takes a number of milliseconds	tools/snc_server.cpp:683	none	none	yes	2		
 refuse.snc_server.takes-a-positive-number-8d08	%s takes a positive number (2 places)	tools/snc_server.cpp:637	none	none	no	5		
 refuse.snc_server.takes-name-host-port-a9ee	%s takes [NAME@]HOST:PORT[,...]	tools/snc_server.cpp:779	none	none	no	4		
 refuse.snc_server.total-requests-forwarded-frames-recv-frames-f801	total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2617	none	none	no	none		
@@ -1881,7 +1881,7 @@ refuse.snc_witness.snc-witness-tls-dir-and-cluster-3a97	snc_witness: --tls-dir a
 refuse.snc_witness.takes-name-host-admin-af4a	%s takes [NAME@]HOST:ADMIN	tools/snc_witness.cpp:720	CONTROL_PLANE	none	yes	4		
 refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:765	CONTROL_PLANE	none	partial	4		
 refuse.storage.cannot-read-superblock-copy-b9ab	cannot read superblock copy …: (2 places)	src/core/storage.cpp:486	WAL_FORMAT_V1	test_lease_authority.cpp	partial	0		
-refuse.storage.checkpoint-part-differs-from-its-manifest-892c	checkpoint part differs from its manifest in	src/core/storage.cpp:1530	CORE_CONTRACTS 13A	none	no	2		
+refuse.storage.checkpoint-part-differs-from-its-manifest-892c	checkpoint part differs from its manifest in	src/core/storage.cpp:1530	CORE_CONTRACTS 13A	none	partial	2		
 refuse.storage.file-still-locked-after-ms-an-ff03	file still locked after … ms: …; an earlier process's I/O has not finished (AFR-R-49)	src/core/storage.cpp:295	WAL_FORMAT_V1	none	yes	1		
 refuse.storage.snc-storage-errno-bbc9	snc storage: %s (errno %d)	src/core/storage.cpp:137	WAL_FORMAT_V1	test_afr_r33.cpp	no	0		
 refuse.storage.snc-superblock-placement-is-on-tmpfs-5a33	snc: superblock placement: %s is on tmpfs; no device-placement evidence	src/core/storage.cpp:701	WAL_FORMAT_V1	none	partial	0		
@@ -2148,7 +2148,7 @@ status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/co
 status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
 status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
 status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	yes	1		
-text.account.account-85df	Account	src/types/account.cpp:352	none	none	no	2		
+text.account.account-85df	Account	src/types/account.cpp:352	none	none	yes	2		
 text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	3		
 text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	3		
 text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:385	none	none	no	3		
