@@ -98,8 +98,9 @@ pub struct PartGauges {
 }
 
 impl PartGauges {
-    /// `first`: this start took the space's first checkpoint, before there was a shard to count it.
-    pub(crate) fn new(c: &CkptConfig, first: bool) -> PartGauges {
+    /// `first`: this start took the space's first checkpoint, before there was a shard to count it. 1 to N for the shards.
+    pub(crate) fn new(c: &CkptConfig, first: Option<u64>) -> PartGauges {
+        let (ticket, first) = (first.unwrap_or(0), first.is_some());
         let always = Always {
             ckpt_pacing: c.pacing.into(),
             ckpt_target_ms: c.pacer.target / 1_000_000,
@@ -109,6 +110,8 @@ impl PartGauges {
             ckpt_sync_tokens: c.sync_tokens.into(),
             ckpt_completed: first.into(),
             ckpt_last_result: first.into(),
+            ckpt_token_acquired: first.into(),
+            ckpt_token_ticket: ticket,
             ..Always::default()
         };
         PartGauges { always, latest: Latest { ckpt_seq: first.into(), ..Latest::default() }, ..PartGauges::default() }
@@ -131,7 +134,7 @@ enum Phase {
 
 /// At most `limit` parts of a node do their last sync at once. A part takes a ticket when it could begin, and may once
 /// so many before it are done that fewer than `limit` can be left: nobody waits for a lock, and nobody is passed over.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct SyncTokens {
     /// 0: no limit.
     pub limit: u64,
@@ -172,6 +175,15 @@ impl SyncTokens {
 
     fn sync_begins(&self) {
         self.inflight_peak.fetch_max(self.inflight.fetch_add(1, Ordering::AcqRel) + 1, Ordering::Relaxed);
+    }
+
+    /// A part that was written before there was anyone to wait for.
+    pub(crate) fn count_one(&self) {
+        let t = self.ticket();
+        self.acquire(t);
+        self.sync_begins();
+        self.inflight.fetch_sub(1, Ordering::AcqRel);
+        self.release();
     }
 
     /// How many hold a token and how many wait for one.

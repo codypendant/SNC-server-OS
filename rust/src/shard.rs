@@ -734,7 +734,7 @@ impl Shard {
                 torn_tails: end.torn_tails,
                 ckpt: cfg.ckpt,
                 part: None,
-                parts: PartGauges::new(&cfg.ckpt, first),
+                parts: PartGauges::new(&cfg.ckpt, first.then_some(u64::from(s) + 1)),
                 progress: progress.clone(),
                 _lock: Some(lock.clone()),
             })
@@ -772,7 +772,7 @@ impl Shard {
             torn_tails: 0,
             ckpt,
             part: None,
-            parts: PartGauges::new(&ckpt, false),
+            parts: PartGauges::new(&ckpt, None),
             progress: progress.clone(),
             _lock: None,
         };

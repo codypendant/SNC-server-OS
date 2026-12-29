@@ -200,7 +200,7 @@ pub struct Place {
 }
 
 impl Place {
-    pub(crate) fn part(&self, stream: u16) -> PathBuf {
+    pub fn part(&self, stream: u16) -> PathBuf {
         part_path(&self.path, stream)
     }
 }
@@ -246,6 +246,7 @@ impl Progress {
         self.seq.store(1, Relaxed);
         self.last_total_us.store(took.as_micros() as u64, Relaxed);
         self.completed.store(1, Relaxed);
+        self.start_lsn.iter().for_each(|_| self.tokens.count_one());
     }
 
     /// `t`: when each phase began, and the end.

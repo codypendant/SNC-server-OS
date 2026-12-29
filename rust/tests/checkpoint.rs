@@ -303,6 +303,13 @@ fn a_spare_that_was_taken_gets_its_name_at_the_next_start() {
     fs::remove_file(&named).unwrap();
     fs::copy(&spare, stream_dir(d, 0).join("spare.tmp")).unwrap();
     refused(d, 2, "WAL spare has a header for another stream, space or format");
+    // One that is right gets no name before all are looked at.
+    let (named0, spare0) =
+        (segment(d, 0, *segments(base.path(), 0).unwrap().last().unwrap()), stream_dir(d, 0).join("spare.tmp"));
+    with(&|_| {});
+    fs::rename(&named0, &spare0).unwrap();
+    refused(d, 2, "WAL spare names an existing segment");
+    assert!(spare0.exists() && !named0.exists());
     with(&|b| {
         b[12..16].fill(0);
         b[24..32].fill(0); // no segment begins at LSN 0
