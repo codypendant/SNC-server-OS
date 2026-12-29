@@ -271,9 +271,9 @@ contract.engine.adopt.durable-before-answer	A standby that takes on its primary'
 contract.engine.adopt.takes-turns	Taking on a term, a checkpoint and a promotion run one at a time. A standby promoted first does not take on the term; one that took it on first refuses the promotion decided for its older term	src/core/engine.cpp:846	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		if (!standby_() || term <= sb_.term) return true;
 contract.engine.ckpt.commit-order	A checkpoint counts only once its parts, manifest and then the superblock are durable, in that order	src/core/engine.cpp:1949	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		sb_.active_ckpt = seq;
 contract.engine.ckpt.log-kept-for-standby	Log a standby or a running seed still needs is kept up to a disk budget; beyond it the standby must be reseeded	src/core/engine.cpp:1999	REPLICATION	test_replication.cpp	no	4		if (needed && held > budget) {
-contract.engine.ckpt.old-kept-until-commit	The previous checkpoint and the log it needs are deleted only after the new one counts	src/core/engine.cpp:1973	CORE_CONTRACTS 13A	test_persistence.cpp	partial	2		else remove_tree(ckpt_dir(dir, old));
+contract.engine.ckpt.old-kept-until-commit	The previous checkpoint and the log it needs are deleted only after the new one counts	src/core/engine.cpp:1973	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		else remove_tree(ckpt_dir(dir, old));
 contract.engine.ckpt.one-at-a-time	One checkpoint runs at a time and never beside a promotion	src/core/engine.cpp:1870	CORE_CONTRACTS 13A	test_ckpt_failover.py	partial	2		u64 seq = sb_.active_ckpt + 1;
-contract.engine.ckpt.segment-delete-needs-next	A log segment is deleted only if the next one is a real segment	src/core/engine.cpp:2005	WAL_FORMAT_V1	test_persistence.cpp	no	2		if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
+contract.engine.ckpt.segment-delete-needs-next	A log segment is deleted only if the next one is a real segment	src/core/engine.cpp:2005	WAL_FORMAT_V1	test_persistence.cpp	yes	2		if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
 contract.engine.ckpt.sessions-after-serving-ttl	Sessions expire only after this node has served for the whole time to live, so downtime does not expire them	src/core/engine.cpp:1883	AFR_SESSION_EXPIRY	test_net.cpp	no	3		boot_ns() >= serving_since_ns_ + cfg_.session_ttl_s * 1'000'000'000ull) {
 contract.engine.map.epoch-only-forward	A running node adopts a placement map only at a higher epoch than the one it holds. The first placement read of a start barrier also takes the map at an equal epoch	src/core/engine.cpp:2065	MIGRATION	test_migrate.cpp	no	5		if (epoch <= cur->epoch) return false;
 contract.engine.map.hint-refresh	A node asks for the map every placement_poll_ms, and within about 50 ms once a node link shows a newer epoch	src/core/engine.cpp:2093	MIGRATION	test_migrate.cpp	no	5		const bool hinted = epoch_seen() != 0 && since_last >= std::chrono::milliseconds(50);
@@ -990,7 +990,7 @@ fatal.shard.result-larger-than-max-result-4cb9	result larger than max_result	src
 fatal.shard.unlogged-op-emitted-or-used-local-a4e2	unlogged op emitted or used local()	src/core/shard.cpp:695	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.validate-modified-the-object-69d4	validate modified the object	src/core/shard.cpp:531	none	none	no	1		
 fatal.storage.acknowledged-wal-records-missing-from-lsn-a7ca	acknowledged WAL records missing from LSN … (frame for LSN … at offset …):	src/core/storage.cpp:978	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
-fatal.storage.adopt-wal-spare-failed-1100	adopt WAL spare failed:	src/core/storage.cpp:1494	WAL_FORMAT_V1	none	no	2		
+fatal.storage.adopt-wal-spare-failed-1100	adopt WAL spare failed:	src/core/storage.cpp:1494	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.bad-checkpoint-part-header-22b6	bad checkpoint part header:	src/core/storage.cpp:1100	CORE_CONTRACTS 13A	none	yes	2		
 fatal.storage.bad-wal-segment-header-6a2d	bad WAL segment header:	src/core/storage.cpp:1016	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 fatal.storage.cannot-check-wal-segment-6f79	cannot check WAL segment	src/core/storage.cpp:1463	WAL_FORMAT_V1	none	no	0		
@@ -1009,12 +1009,12 @@ fatal.storage.cannot-stat-wal-directory-entry-263e	cannot stat WAL directory ent
 fatal.storage.cannot-write-24a9	cannot write (3 places)	src/core/storage.cpp:282	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1107	CORE_CONTRACTS 13A	none	partial	2		
 fatal.storage.create-wal-segment-failed-29d1	create WAL segment failed:	src/core/storage.cpp:1161	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1424	WAL_FORMAT_V1	none	no	2		
+fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1424	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.damaged-d981	damaged	src/core/storage.cpp:264	WAL_FORMAT_V1	none	yes	0		
 fatal.storage.fdatasync-failed-e048	fdatasync failed:	src/core/storage.cpp:95	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.fsync-dir-failed-0ee1	fsync dir failed:	src/core/storage.cpp:164	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.fsync-wal-segment-failed-7d4b	fsync WAL segment failed:	src/core/storage.cpp:1176	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.fsync-wal-spare-failed-f8a4	fsync WAL spare failed:	src/core/storage.cpp:1430	WAL_FORMAT_V1	none	no	2		
+fatal.storage.fsync-wal-spare-failed-f8a4	fsync WAL spare failed:	src/core/storage.cpp:1430	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.getrandom-failed-73ea	getrandom failed (2 places)	src/core/storage.cpp:122	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.missing-checkpoint-part-3e71	missing checkpoint part:	src/core/storage.cpp:1095	CORE_CONTRACTS 13A	none	partial	2		
 fatal.storage.mkdir-failed-c717	mkdir failed:	src/core/storage.cpp:181	WAL_FORMAT_V1	none	no	0		
@@ -1029,10 +1029,10 @@ fatal.storage.open-superblock-failed-8c34	open superblock failed: (2 places)	src
 fatal.storage.out-of-memory-for-i-o-a641	out of memory for I/O buffer	src/core/storage.cpp:46	WAL_FORMAT_V1	none	no	0		
 fatal.storage.read-failed-c778	read failed:	src/core/storage.cpp:77	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.rename-manifest-failed-ccf9	rename manifest failed	src/core/storage.cpp:859	CORE_CONTRACTS 13A	none	partial	2		
-fatal.storage.rename-wal-spare-failed-22b2	rename WAL spare failed:	src/core/storage.cpp:1328	WAL_FORMAT_V1	none	no	2		
+fatal.storage.rename-wal-spare-failed-22b2	rename WAL spare failed:	src/core/storage.cpp:1328	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.short-checkpoint-part-8207	short checkpoint part:	src/core/storage.cpp:1097	CORE_CONTRACTS 13A	none	partial	2		
 fatal.storage.size-wal-segment-failed-5aa2	size WAL segment failed:	src/core/storage.cpp:1167	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.size-wal-spare-failed-355e	size WAL spare failed:	src/core/storage.cpp:1428	WAL_FORMAT_V1	none	no	2		
+fatal.storage.size-wal-spare-failed-355e	size WAL spare failed:	src/core/storage.cpp:1428	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.statfs-failed-bd0c	statfs failed:	src/core/storage.cpp:679	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.superblock-file-is-missing-or-has-4f4f	superblock file … is missing or has the wrong size	src/core/storage.cpp:749	WAL_FORMAT_V1	test_afr_r33.cpp test_lease_authority.cpp	yes	0		
 fatal.storage.unknown-entry-in-wal-directory-49a7	unknown entry in WAL directory:	src/core/storage.cpp:312	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
@@ -1042,8 +1042,8 @@ fatal.storage.wal-max-active-bytes-outside-cc51	WAL max_active_bytes … outside
 fatal.storage.wal-missing-records-before-8ced	WAL missing records before	src/core/storage.cpp:1026	WAL_FORMAT_V1	none	yes	0		
 fatal.storage.wal-segment-has-format-this-build-5943	WAL segment has format …, this build reads only …:	src/core/storage.cpp:1013	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 fatal.storage.wal-spare-has-a-header-for-28fa	WAL spare has a header for another stream, space or format:	src/core/storage.cpp:1469	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
-fatal.storage.wal-spare-holds-data-but-no-74a3	WAL spare holds data but no valid header:	src/core/storage.cpp:1483	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
-fatal.storage.wal-spare-names-an-existing-segment-d653	WAL spare names an existing segment:	src/core/storage.cpp:1462	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
+fatal.storage.wal-spare-holds-data-but-no-74a3	WAL spare holds data but no valid header:	src/core/storage.cpp:1483	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
+fatal.storage.wal-spare-names-an-existing-segment-d653	WAL spare names an existing segment:	src/core/storage.cpp:1462	WAL_FORMAT_V1	test_afr_r33.cpp	yes	2		
 fatal.storage.wal-stream-active-buffer-would-exceed-ba5e	WAL stream …: active buffer would exceed its supported maximum (… buffered + … + padding > … bytes)	src/core/storage.cpp:1202	WAL_FORMAT_V1	none	no	0		
 fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush inside an atomic group (LSN … continues)	src/core/storage.cpp:1261	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.wal-write-failed-spec-c7-fail-66bd	WAL write failed (spec C7: fail-stop)	src/core/storage.cpp:1504	WAL_FORMAT_V1	none	partial	0		
@@ -1173,7 +1173,7 @@ file./node	file or directory /node	tools/control.h:228	CONTROL_PLANE	test_afr_r3
 file./part-%03u.ckpt	file or directory /part-%03u.ckpt	src/core/storage.cpp:157	CORE_CONTRACTS 13A	test_lease_authority.cpp	yes	2		
 file./placement	file or directory /placement (2 places)	tools/control.h:228	CONTROL_PLANE	test_afr_r33.cpp test_baseline_move.py +27	no	5		
 file./role	file or directory /role (2 places)	src/core/engine.cpp:191	none	test_afr_r33.py test_async_failover.py +30	partial	4		
-file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1345	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	partial	2		
+file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1345	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	yes	2		
 file./superblock.a	file or directory /superblock.a	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +4	yes	0		
 file./superblock.b	file or directory /superblock.b	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +3	yes	0		
 file./wal	file or directory /wal (3 places)	src/core/engine.cpp:2013	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +9	yes	0		
@@ -2557,7 +2557,7 @@ text.storage.is-split-on-the-device-2b5d	is split on the device	src/core/storage
 text.storage.lies-in-an-extent-flagged-c19c	lies in an extent flagged	src/core/storage.cpp:646	AFR_D02_SB_PLACEMENT_DESIGN	none	partial	0		
 text.storage.shares-its-blocks-with-another-file-b5c5	shares its blocks with another file (a reflink copy; plain cp makes one on XFS since coreutils 9); remove that copy, or copy with cp --reflink=never	src/core/storage.cpp:640	AFR_D02_SB_PLACEMENT_DESIGN	none	partial	0		
 text.storage.slot-4628	slot	src/core/storage.cpp:630	WAL_FORMAT_V1	none	yes	0		
-text.storage.spare-tmp-2d84	spare.tmp	src/core/storage.cpp:321	WAL_FORMAT_V1	none	partial	0		
+text.storage.spare-tmp-2d84	spare.tmp	src/core/storage.cpp:321	WAL_FORMAT_V1	none	yes	0		
 text.storage.superblock-b-superblock-a-d553	superblock.b…superblock.a	src/core/storage.cpp:630	WAL_FORMAT_V1	none	yes	0		
 text.storage.the-file-system-has-no-extent-1b95	the file system has no extent map	src/core/storage.cpp:687	AFR_D02_SB_PLACEMENT_DESIGN	none	partial	0		
 text.storage.the-test-hook-gave-no-extent-7e07	the test hook gave no extent map	src/core/storage.cpp:674	AFR_D02_SB_PLACEMENT_DESIGN	none	no	0		
