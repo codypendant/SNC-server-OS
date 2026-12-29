@@ -1134,17 +1134,18 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
   return next >= to_lsn;
 }
 
-bool scan_part(const std::string& d, u64 seq, const Manifest::Part& p, const Uuid& uuid, const RecordFn& fn) {
+bool scan_part(const std::string& d, const Manifest& m, const Manifest::Part& p, const Uuid& uuid, const RecordFn& fn) {
   const u16 stream = p.stream;
-  std::string path = part_path(d, seq, stream);
+  std::string path = part_path(d, m.seq, stream);
   std::vector<u8> buf;
   if (!read_file(path, buf)) storage_fatal("missing checkpoint part: " + path);
   FileHeader h{};
   if (buf.size() < kBlock) storage_fatal("short checkpoint part: " + path);
   std::memcpy(&h, buf.data(), sizeof(h));
-  if (!header_ok(h, kCkptMagic, stream, uuid) || h.seq != seq) {
+  if (!header_ok(h, kCkptMagic, stream, uuid) || h.seq != m.seq) {
     storage_fatal("bad checkpoint part header: " + path);
   }
+  if (stream >= m.start_lsn.size() || h.first_lsn != m.start_lsn[stream]) return false;
   if (buf.size() - kBlock != p.bytes || XXH3_64bits(buf.data() + kBlock, p.bytes) != p.digest) return false;
   u64 n = 0;
   std::size_t off = kBlock;
@@ -1585,7 +1586,7 @@ u64 lease_high_water(const std::string& dir, const Superblock& sb) {
       throw std::runtime_error("superblock names a checkpoint with no valid manifest in " + dir);
     }
     for (const auto& p : m->parts) {
-      if (!scan_part(dir, m->seq, p, u, seen)) {
+      if (!scan_part(dir, *m, p, u, seen)) {
         throw std::runtime_error("checkpoint part differs from its manifest in " + dir);
       }
     }

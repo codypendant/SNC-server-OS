@@ -301,7 +301,7 @@ Space build_space(const fs::path& dir) {
     spill(part_path(dir, kCkpt, i), part);
     put("checkpoint", "ckpt/0000000000000003/part-00" + std::to_string(i) + ".ckpt", part);
     int n = 0;
-    CHECK(scan_part(dir, kCkpt, m.parts[i], kSpace, [&](const WalRecord&, const u8*) { ++n; }) && n == 2);
+    CHECK(scan_part(dir, m, m.parts[i], kSpace, [&](const WalRecord&, const u8*) { ++n; }) && n == 2);
   }
   write_manifest(dir, m);
   CHECK(read_manifest(dir, kCkpt)->parts[1].digest == m.parts[1].digest);

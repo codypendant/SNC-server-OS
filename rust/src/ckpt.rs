@@ -159,12 +159,12 @@ impl Manifest {
         let bad = |what: &str| Err(OpenError::Storage(format!("{what}: {}", path.display())));
         let Some(b) = read_file(&path)? else { return bad("missing checkpoint part") };
         let Some((head, body)) = b.split_at_checked(BLOCK) else { return bad("short checkpoint part") };
-        if wal::header_ok(PART_MAGIC, head, s, uuid).is_none_or(|(_, seq)| seq != self.seq) {
+        let Some((start_lsn, _)) = wal::header_ok(PART_MAGIC, head, s, uuid).filter(|h| h.1 == self.seq) else {
             return bad("bad checkpoint part header");
-        }
+        };
         let want = self.parts[usize::from(s)];
         let differs = || Err(OpenError::Storage("checkpoint part differs from its manifest".into()));
-        if body.len() as u64 != want.bytes || hash(body) != want.digest {
+        if start_lsn != self.start_lsn[usize::from(s)] || body.len() as u64 != want.bytes || hash(body) != want.digest {
             return differs();
         }
         let (mut rest, mut objects) = (body, 0);
