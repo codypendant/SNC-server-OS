@@ -250,21 +250,25 @@ fn both_engines_rebind_alike() {
             .stderr(fs::File::create(&log).unwrap())
             .spawn()
             .unwrap();
-        while c.try_wait().unwrap().is_none() && std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        // It listens before it has read the directory.
-        let rebound = || fs::read_to_string(&log).unwrap().contains("lease authority rebound to");
-        for _ in 0..500 {
-            if c.try_wait().unwrap().is_some() || rebound() == rebind.is_some() {
-                break;
+        let mut conn = loop {
+            match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                Ok(c) => break Some(c),
+                Err(_) if c.try_wait().unwrap().is_some() => break None,
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        // It listens before it has read the directory, and answers once it serves.
+        let mut topology = [0; 48];
+        (topology[0], topology[4]) = (48, 4);
+        let serves =
+            conn.as_mut().is_some_and(|c| c.write_all(&topology).and_then(|()| c.read_exact(&mut topology)).is_ok());
+        if serves {
+            std::thread::sleep(std::time::Duration::from_millis(300)); // a checkpoint
         }
-        // Time for a refusal, and for a checkpoint.
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        let gone = c.try_wait().unwrap().is_some();
-        let _ = c.kill();
+        let gone = !serves || c.try_wait().unwrap().is_some();
+        if serves {
+            c.kill().unwrap();
+        }
         c.wait().unwrap();
         let said = fs::read_to_string(&log).unwrap();
         if gone {
