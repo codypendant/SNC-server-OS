@@ -189,7 +189,7 @@ def no_promotion(pr, k, seconds):
 
 
 def since_ready(node, v, timeout=30):
-    """Node 0's witness lines between its READY before NOT READY v and its
+    """The node's witness lines between its READY before NOT READY v and its
     first READY after it; None if no such READY in time."""
     t_end = time.time() + timeout
     while time.time() < t_end:
@@ -203,36 +203,43 @@ def since_ready(node, v, timeout=30):
     return None
 
 
-def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None, at_ready=None):
-    """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
-    before_rejoin(), if given; after rejoin_delay node 0 restarts with
-    --rejoin (not waited for). at_ready(), if given, runs once between the
-    READY read and the kill."""
+def stop_ready_primary(pr, res, k=0, term=0, at_ready=None, client=None):
+    """Stops node k, the primary at `term`, once READY; returns the chosen
+    state once the other node is promoted. at_ready(), if given, runs once
+    between the READY read and the stop; client, if given, must still run at
+    every stop."""
     for _ in range(SETUP_TRIES):
-        ready = pr.wait_ready(30, term=0)
-        assert ready, f"never READY at term 0: {pr.state()}"
+        ready = pr.wait_ready(30, term=term)
+        assert ready, f"never READY at term {term}: {pr.state()}"
         if at_ready:
             at_ready()
             at_ready = None
-        # Stopped, not killed: a NOT READY node 0 asked for before this can
-        # still be chosen after the READY read, and only a live node 0 can
+        assert not client or client.running(), f"the client finished before node {k} was stopped at term {term}"
+        # Stopped, not killed: a NOT READY node k asked for before this can
+        # still be chosen after the READY read, and only a live node k can
         # then say why (a standby stall past --replica-timeout-ms: a grant).
-        pr.nodes[0].signal(signal.SIGSTOP)
-        st = wait_state(pr, 1, 20, newer_alone=ready)
-        if st and st[2] == 1:
-            break
+        pr.nodes[k].signal(signal.SIGSTOP)
+        st = wait_state(pr, 1 - k, 20, newer_alone=ready)
+        if st and st[2] == 1 - k:
+            return st
+        pr.nodes[k].signal(signal.SIGCONT)
         if not st:
-            pr.nodes[0].signal(signal.SIGCONT)
-            raise AssertionError(f"node 1 not promoted: READY {ready}, now {witness_states(pr)}, "
-                                 f"node 0 {pr.nodes[0].lines[-4:]}, node 1 {pr.nodes[1].lines[-4:]}")
-        pr.nodes[0].signal(signal.SIGCONT)
-        said = since_ready(pr.nodes[0], st[0])
+            raise AssertionError(f"node {1 - k} not promoted: READY {ready}, now {witness_states(pr)}, "
+                                 f"node {k} {pr.nodes[k].lines[-4:]}, node {1 - k} {pr.nodes[1 - k].lines[-4:]}")
+        said = since_ready(pr.nodes[k], st[0])
         if not said or any(l != GRANTED for l in said):
-            raise AssertionError(f"NOT READY at term 0 after READY {ready} ({st}), node 0 between its READYs: {said}")
+            raise AssertionError(f"NOT READY at term {term} after READY {ready} ({st}), node {k} between its READYs: "
+                                 f"{said}")
         res.setdefault("grants_at_kill", []).append(st)
-    else:
-        raise SetupInvalid(f"node 0 granted running without its standby at each of {SETUP_TRIES} kills: "
-                           f"{res['grants_at_kill']}")
+    raise SetupInvalid(f"node {k} granted running without its standby at each of {SETUP_TRIES} kills: "
+                       f"{res['grants_at_kill']}")
+
+
+def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None, at_ready=None):
+    """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
+    before_rejoin(), if given; after rejoin_delay node 0 restarts with
+    --rejoin (not waited for). at_ready(): see stop_ready_primary."""
+    st = stop_ready_primary(pr, res, at_ready=at_ready)
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     res["promoted_state"] = st
