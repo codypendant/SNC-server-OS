@@ -127,6 +127,7 @@ impl Client {
             4 => Status::BadArgs,
             5 => Status::VersionConflict,
             6 => Status::App,
+            7 => Status::TooLarge,
             13 => Status::ReplayedOld,
             14 => Status::NotOwner,
             20 => Status::SessionExpired,
@@ -194,6 +195,17 @@ impl Client {
 
     fn fact(&self, line: &str, key: &str) -> u64 {
         self.facts(line).into_iter().find(|f| f.0 == key).unwrap().1.parse().unwrap()
+    }
+
+    /// Waits until no transfer of theirs is under way.
+    fn settle(&mut self, ids: &[ObjectId]) {
+        let begun = Instant::now();
+        for &id in ids {
+            while self.call(EXEC, ALLOW_UNDURABLE, OP_GET, id, 0, &[]).result.get(36..40).is_some_and(|n| n != [0; 4]) {
+                assert!(begun.elapsed() < Duration::from_secs(20), "{id} has a transfer under way");
+                std::thread::yield_now();
+            }
+        }
     }
 
     fn kill(self) {}
@@ -794,6 +806,16 @@ fn raw(e: &Client, entry: usize, frame: &[u8]) -> Vec<u8> {
     got
 }
 
+/// Waits until no transfer of theirs is under way.
+fn settle_raw(e: &Client, ids: &[ObjectId]) {
+    let begun = Instant::now();
+    for &id in ids {
+        while raw(e, 0, &exec(OP_GET, id, &[]))[48 + 36..48 + 40] != [0; 4] {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{id} has a transfer under way");
+        }
+    }
+}
+
 /// Every kind, flag and operation in turn, for an object of the shard asked, one of another shard, one that is not
 /// there, the null ID and a session, with arguments that fit, too few and too many: the same bytes come back.
 #[test]
@@ -819,14 +841,18 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
     let create = create_args(9, 9, b"a", b"b");
     let amount = amount_args(3, 3);
     let args: [&[u8]; 5] = [&[], &[7], &amount, &create, &[7; 65536]];
-    // Not compared: transfers (1008 to 1013), and an object of type 2, which only a cluster has.
-    let ops = [0, 1, 2, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1099];
+    // Not compared: an object of type 2, which only a cluster has.
+    let ops = [0, 1, 2, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1009, 1010, 1011, 1012, 1013, 1099];
     let ask = |entry: usize, target: usize, kind: u8, flags: u8, op: u32, expected: u64, seq, args: &[u8]| {
         let answers = engines.each_ref().map(|(e, ids)| {
-            let args = match seq {
-                Some((session, n)) => numbered(ids[session], n, args),
-                None => args.to_vec(),
-            };
+            let mut args = args.to_vec();
+            if op == OP_TRANSFER && args.len() == TRANSFER_ARGS_LEN {
+                let to = ids[usize::from(args[0])];
+                args[..16].copy_from_slice(&to.to_bytes());
+            }
+            if let Some((session, n)) = seq {
+                args = numbered(ids[session], n, &args);
+            }
             let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
             f.extend_from_slice(&[kind, flags, 9, 9]); // the reserved fields are not looked at
             f.extend_from_slice(&op.to_le_bytes());
@@ -849,7 +875,28 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
     let same = |entry, target, kind, flags, op, expected, args: &[u8]| {
         ask(entry, target, kind, flags, op, expected, None, args);
     };
-    let mut n = 0;
+    let mut transfers = [None, Some((2, 1)), Some((3, 1))].map(|seq| (seq, HashSet::new()));
+    for (seq, seen) in &mut transfers {
+        for (i, amount) in [1, 0, -1, 1 << 40, i64::MAX].into_iter().enumerate() {
+            for (to, target) in (0..36).map(|i| (i as u8 / 6, i % 6)) {
+                for (entry, flags) in [(0usize, 0), (1, 1), (0, 2), (1, 0)] {
+                    let mut args = transfer_args(ObjectId::NULL, amount, 7);
+                    args[0] = to;
+                    let flags = if seq.is_some() { flags | SEQUENCED } else { flags };
+                    let expected = if i == 1 && to > 3 { 1 << 40 } else { 0 };
+                    seen.insert(ask(entry, target, EXEC, flags, OP_TRANSFER, expected, *seq, &args));
+                    for (e, ids) in &engines {
+                        settle_raw(e, &ids[..2]);
+                    }
+                    if let Some((_, n)) = seq {
+                        *n += 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut n = transfers[1].0.unwrap().1.max(transfers[2].0.unwrap().1);
+    assert!(transfers.iter().all(|(_, seen)| seen.len() >= 5), "{transfers:?}");
     let mut seen = HashSet::new();
     for (entry, session) in (0..12).map(|i| (i % 2, i / 2)) {
         for target in 0..6 {
@@ -857,6 +904,7 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
                 (EXEC, OP_DEPOSIT, &amount[..]),
                 (EXEC, OP_GET, &[]),
                 (EXEC, 9999, &[]),
+                (EXEC, OP_CREDIT, &amount),
                 (CREATE, TYPE_ID, &create),
                 (CREATE, 1, &[]),
                 (CREATE, 9999, &[]),
@@ -1846,6 +1894,202 @@ fn ask(c: &mut TcpStream, frame: &[u8]) -> Option<Vec<u8>> {
     a.resize(u32_at(&a, 0) as usize, 0);
     c.read_exact(&mut a[48..]).ok()?;
     Some(a)
+}
+
+/// Random transfers among accounts of all shards, some full, some gone, some never there, each settled before the next
+/// request: the same answers and at last the same accounts. Then each engine finishes what the other had open when it
+/// was killed.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn transfers_answer_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let mut rng = Rng(seed());
+    for (shards, memory) in [(1, false), (2, false), (3, true)] {
+        let w = TestDir::new("transfer-w");
+        std::fs::create_dir_all(w.path()).unwrap();
+        let auth = Authority::start(&cxx, &w.path().join("state"));
+        let dirs = ["c", "r"].map(|n| if memory { PathBuf::new() } else { w.path().join(n) });
+        let mut both = [(&*cxx, &dirs[0]), (Path::new(RUST), &dirs[1])]
+            .map(|(bin, dir)| (Client::start(bin, dir, &auth, shards), vec![ObjectId::new(7, 7)]));
+        let mut seen = HashMap::new();
+        for step in 0..3000 {
+            let entry = rng.below(shards.into()) as usize;
+            let n = both[0].1.len();
+            let (a, b) = (rng.below(n as u64) as usize, rng.below(n as u64) as usize);
+            let what = if n < 12 { 0 } else { rng.below(100) };
+            let amount = [1, 7, 300, i64::MAX / 2][rng.below(4) as usize];
+            let start = [0, 1000, i64::MAX - 3][rng.below(3) as usize];
+            let opts = rng.below(4) as u8; // ALLOW_UNDURABLE, APPLIED
+            let answers = both.each_mut().map(|(e, ids)| {
+                e.entry = entry;
+                let r = match what {
+                    0..8 => {
+                        let r = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(start, 1, b"", b""));
+                        ids.push(r.id);
+                        r
+                    }
+                    8..14 => e.call(DELETE, opts, 0, ids[a], 0, &[]),
+                    14..24 => e.call(EXEC, opts, OP_DEPOSIT, ids[a], 0, &amount_args(amount, 7)),
+                    24..30 => e.call(EXEC, opts, OP_WITHDRAW, ids[a], 0, &amount_args(start.max(1), 7)),
+                    _ => e.call(EXEC, opts, OP_TRANSFER, ids[a], 0, &transfer_args(ids[b], amount, 7)),
+                };
+                e.settle(&[ids[a], ids[b]]);
+                (r.status, r.app_code, r.version, r.result, (memory || opts == 0).then_some(r.durable))
+            });
+            assert_eq!(answers[0], answers[1], "step {step}: {what} from {a} to {b}, {amount} at {entry}");
+            if what >= 30 {
+                *seen.entry((answers[0].0, answers[0].1)).or_insert(0) += 1;
+            }
+        }
+        eprintln!("{shards} shards: {seen:?}");
+        assert!(
+            [(Status::Ok, 0), (Status::App, APP_INSUFFICIENT_FUNDS), (Status::NotFound, 0), (Status::BadArgs, 0)]
+                .iter()
+                .all(|s| seen[s] > 20)
+        );
+        let accounts = both.each_mut().map(|(e, ids)| all(e, ids));
+        assert_eq!(accounts[0], accounts[1]);
+    }
+}
+
+/// Clients send numbered transfers while the server is killed over and over, and at times replaced with the other
+/// engine. Each sends again what it has no answer to. Every transfer reaches its recipient once, or its source has the
+/// amount back if there is none.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn transfers_are_paid_once_across_kills_and_engines() {
+    const START: i64 = 1 << 40;
+    let rounds = std::env::var("SNC_KILLS").map_or(12, |n| n.parse().unwrap());
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let mut rng = Rng(seed());
+    for shards in [2u16, 4] {
+        let w = TestDir::new("paid-w");
+        std::fs::create_dir_all(w.path()).unwrap();
+        let auth = Authority::start(&cxx, &w.path().join("state"));
+        let dir = w.path().join("data");
+        // Of each client: its shard, session and sources, and the next number without an answer.
+        let mut clients: Vec<(usize, ObjectId, Vec<ObjectId>, u64)> = Vec::new();
+        let mut to: Vec<ObjectId> = Vec::new();
+        let new = |e: &mut Client, balance| {
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(balance, 1, b"", b"")).id
+        };
+        let what = |n: u64| ((n % 3) as usize, (n % 7) as usize, 1 + (n % 5) as i64);
+        let mut open = 0;
+        for round in 0..rounds {
+            let bin = if round % 3 == 1 { &*cxx } else { Path::new(RUST) };
+            open +=
+                recover(&dir).map_or(0, |(o, ..)| o.values().filter(|o| o.payload.len() > PAYLOAD_LEN).count() as u64);
+            let mut e = Client::start_with(bin, &dir, &auth, shards, &["--checkpoint-s", "0.05"]);
+            if to.is_empty() {
+                for i in 0..7 {
+                    e.entry = i % usize::from(shards);
+                    to.push(new(&mut e, 0));
+                }
+                // Two of them are gone.
+                for id in &to[..2] {
+                    assert_eq!(e.call(DELETE, 0, 0, *id, 0, &[]).status, Status::Ok);
+                }
+                for i in 0..24 {
+                    e.entry = i % usize::from(shards);
+                    let from = (0..3).map(|_| new(&mut e, START)).collect();
+                    clients.push((e.entry, e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id, from, 1));
+                }
+            }
+            let ports: Vec<_> = e.conns.iter().map(|c| c.peer_addr().unwrap()).collect();
+            let life = Duration::from_millis(5 + rng.below(60));
+            std::thread::scope(|s| {
+                let all: Vec<_> = clients
+                    .iter_mut()
+                    .map(|(shard, session, from, next)| {
+                        let (port, to) = (ports[*shard], &to);
+                        s.spawn(move || {
+                            let mut c = TcpStream::connect(port).unwrap();
+                            let mut a = [0; 48 + 16];
+                            loop {
+                                let (from, (_, b, amount)) = (from[what(*next).0], what(*next));
+                                let args = transfer_args(to[b], amount, 1);
+                                let _ = c.write_all(&in_session(*session, *next, OP_TRANSFER, from, &args));
+                                if c.read_exact(&mut a[..48]).is_err() {
+                                    return;
+                                }
+                                let len = u32_at(&a, 0) as usize;
+                                if c.read_exact(&mut a[48..len]).is_err() {
+                                    return;
+                                }
+                                // C++ refuses more than so many follow-ups at once.
+                                assert!(matches!(a[6], 0 | 9), "{next}: {a:?}");
+                                *next += u64::from(a[6] == 0);
+                            }
+                        })
+                    })
+                    .collect();
+                std::thread::sleep(life);
+                e.child.kill().unwrap();
+                all.into_iter().for_each(|t| t.join().unwrap());
+            });
+        }
+        let mut e = Client::start(Path::new(RUST), &dir, &auth, shards);
+        let mut want = vec![0; 7];
+        let mut done = 0;
+        for (shard, session, from, next) in &clients {
+            e.entry = *shard;
+            let mut balances = vec![START; 3];
+            for n in 1..=*next {
+                let (a, b, amount) = what(n);
+                if n == *next {
+                    let args = transfer_args(to[b], amount, 1);
+                    let r = e.call(EXEC, SEQUENCED, OP_TRANSFER, from[a], 0, &numbered(*session, n, &args));
+                    assert_eq!(r.status, Status::Ok, "number {n}");
+                }
+                if b > 1 {
+                    balances[a] -= amount;
+                    want[b] += amount;
+                }
+            }
+            e.settle(from);
+            let now: Vec<_> = from.iter().map(|&id| balance(&e.call(EXEC, 0, OP_GET, id, 0, &[]).result).0).collect();
+            assert_eq!(now, balances, "sources of a client that sent {next}");
+            done += next;
+        }
+        e.settle(&to);
+        for (id, want) in to.iter().zip(want).skip(2) {
+            assert_eq!(balance(&e.call(EXEC, 0, OP_GET, *id, 0, &[]).result).0, want);
+        }
+        eprintln!("{shards} shards: {done} transfers, {open} accounts with some open at a start");
+        assert!(done > 50 * rounds && open > rounds, "{done} {open}");
+    }
+}
+
+/// The recipient's entry, once its source is deleted and the server killed. C++ keeps it for good, so that the
+/// recipient can never be deleted; Rust does not.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_entry_whose_source_is_deleted_ends_in_rust() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("entry-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let dir = w.path().join("data");
+    let mut e = Client::start(&cxx, &dir, &auth, 2);
+    let ids = [5, 0].map(|cents| {
+        e.entry = usize::from(cents == 0);
+        e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(cents, 1, b"", b"")).id
+    });
+    let r = e.call(EXEC, 0, OP_TRANSFER, ids[0], 0, &transfer_args(ids[1], 5, 1));
+    assert_eq!(r.status, Status::Ok);
+    e.settle(&ids);
+    assert_eq!(e.call(DELETE, 0, 0, ids[0], 0, &[]).status, Status::Ok);
+    assert_eq!(e.call(EXEC, 0, OP_GET, ids[1], 0, &[]).result[..8], 5i64.to_le_bytes());
+    e.kill();
+    for (bin, left) in [(&*cxx, 1), (Path::new(RUST), 0)] {
+        let mut e = Client::start(bin, &dir, &auth, 2);
+        std::thread::sleep(Duration::from_millis(300));
+        let r = e.call(EXEC, 0, OP_GET, ids[1], 0, &[]);
+        assert_eq!((&r.result[..8], &r.result[36..40]), (&5i64.to_le_bytes()[..], &[0, 0, left, 0][..]));
+    }
 }
 
 fn u32_at(b: &[u8], at: usize) -> u32 {

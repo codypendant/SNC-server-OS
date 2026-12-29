@@ -9,6 +9,7 @@ mod ckpt;
 pub mod clock;
 pub mod conn;
 mod crc32c;
+mod followup;
 mod id;
 mod index;
 pub mod lease;
@@ -31,6 +32,7 @@ pub mod testdir;
 pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
+pub use followup::Item;
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
 #[doc(hidden)]
