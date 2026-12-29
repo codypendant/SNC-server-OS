@@ -169,14 +169,21 @@ makes a healthy directory look short. (3) A seed makes every stream's empty firs
 start that finds no checkpoint takes one before it serves. Rule N stays Rust's own. (5) A node that does not sync its log
 (`wal_sync` off, tests only) is not checked for how far the log reaches.
 
-**Upgrade.** Stop the old build cleanly first. A directory that an older C++ build left behind when it was killed can
-be refused by the new one in two cases: it died in the gap of the paragraph "Where rule E alone would be wrong", or
-during a checkpoint with an unwritten delete. If no log file is missing or was touched, one clean start and stop of the
-old build cures both. RUN (`experiments/rust_stage2_entry/upgrade_cxx.py`), the old build killed after every step: of 136
-directories left by a start and by changes from 2 to 4 and 4 to 2 shards, 11 were refused with every count, and the cure
-worked for each; the others started with all accounts. 25 of 25 kills under writes with a checkpoint every second
-started with all accounts. A standby whose seeding an older build cut short is seeded again (11 of 16 such states with
-a superblock had no log yet and were refused with that advice).
+**Upgrade.** Stop the old build cleanly first. The new one can refuse a directory that an older C++ build left when it was
+killed. What to do depends on the message:
+
+- **"has no segment"** (it died in the gap of "Where rule E alone would be wrong") or **"the checkpoint was taken with
+  the log up to"** (during a checkpoint with an unwritten delete). If no log file is missing or was touched, one clean
+  start and stop of the old build cures both.
+- **"is not one of the checkpoint's"**: two changes of the shard count were cut short, with deletes in between. **Do not
+  start the old build:** it can bring deleted objects back (RUN by the second reviewer: 16 of 57 states). The new build
+  is right to refuse. Restore or reseed.
+- **A standby whose seeding was cut short** is seeded again.
+
+RUN (`experiments/rust_stage2_entry/upgrade_cxx.py`), the old build killed after every step: of 136 directories left by
+a start and by changes from 2 to 4 and 4 to 2 shards, 11 were refused, all with the first message, and the cure worked
+for each; the others started with all accounts. So did the directories of 25 kills under writes with a checkpoint every
+second. Of 16 cut seeds that had a superblock, 11 had no log yet and were refused with the advice to seed again.
 
 ### No checkpoint at all: rule N
 
@@ -306,7 +313,7 @@ accepts an all-zero newest file under any name, where Rust's asks for the LSN at
 segment here only if a later real one begins at or before the start, or the whole log ends there. Without it, a stray
 file named exactly like the start LSN and a kill lost acknowledged objects (a case Duet named, RUN). `tests/test_missing_log.py`
 runs one set of cases on both servers: each lost file of section 3, a start and two changes of the shard count killed
-after every step, leftover streams that hold old transfers or do not belong, and stray files.
+after every step, leftover streams that hold old transfers (made by C++ only) or do not belong, and stray files.
 
 ## 5. Slices and their tests
 
