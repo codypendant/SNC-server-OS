@@ -495,29 +495,25 @@ fn recover_shards(
 fn leftovers(dir: &Path, uuid: &[u8; 16], recovered: &[Recovered]) -> Result<Vec<u16>, OpenError> {
     let shards = recovered.len() as u16;
     let left: Vec<u16> = wal::streams(dir)?.into_iter().filter(|&s| s >= shards).collect();
-    let mut last: IdMap<(u16, Object)> = IdMap::default();
+    let mut last: IdMap<(u16, u64, bool)> = IdMap::default();
     for &s in &left {
         let first = wal::segments(dir, s)?.first().copied().unwrap_or(1); // what came before is removed
         wal::scan(dir, s, uuid, first, |r| {
-            if last.get(&r.id).is_none_or(|(_, o)| o.version < r.version) {
-                last.insert(r.id, (s, Object::from(r)));
+            if last.get(&r.id).is_none_or(|&(_, version, _)| version < r.version) {
+                last.insert(r.id, (s, r.version, r.rec_type == RecType::Delete));
             }
         })?;
     }
-    for (id, (s, o)) in last {
-        let now = recovered[usize::from(owner(id, shards))].0.get(&id);
-        let agrees = match now {
-            None => o.deleted,
-            Some(n) => {
-                let same = (n.type_id, n.schema_ver, &n.payload) == (o.type_id, o.schema_ver, &o.payload);
-                !o.deleted && (n.version > o.version || n.version == o.version && same)
-            }
+    for (id, (s, version, deleted)) in last {
+        // Of an equal version the bytes may differ: C++ forgets a settled transfer without a record.
+        let agrees = match recovered[usize::from(owner(id, shards))].0.get(&id) {
+            None => deleted,
+            Some(now) => !deleted && now.version >= version,
         };
         if !agrees {
             return Err(OpenError::Storage(format!(
-                "WAL stream s{s:03} is not one of the checkpoint's, and its last record of {id} (version {}) does not \
-                 agree with it: nothing was removed",
-                o.version
+                "WAL stream s{s:03} is not one of the checkpoint's, and its last record of {id} (version {version}) \
+                 does not agree with it: nothing was removed"
             )));
         }
     }

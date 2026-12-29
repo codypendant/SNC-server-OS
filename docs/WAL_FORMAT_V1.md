@@ -99,10 +99,10 @@ A segment starts with a 4096-byte header block; records follow from offset 4096.
   its records is acknowledged; the next flush starts at that boundary. Only one flush is in flight (C2).
 - A reader walks a segment record by record from offset 4096. A record ends the segment if its CRC or length is
   invalid or its LSN is not the next one. An invalid position inside a block whose rest is zero is padding: the walk
-  continues at the next block. A zero block, or anything else, ends the segment.
+  continues at the next block, but only if that block begins with a flush frame of this segment, as every flush does
+  (AFR-R-66). A zero block, or anything else, ends the segment.
 - The next segment must start at the LSN after the last valid record (C++ and Rust both refuse a gap).
-- **Rust only, a proposal for C4:** the Rust writer writes at most `MAX_FLUSH` (2 MiB) per flush and starts a new
-  segment at every open, so a torn flush can only leave bytes within `MAX_FLUSH` after the end of the log. A valid
-  record further on is corruption, and recovery refuses to start. The C++ reader does not check this (known gap:
-  "mid-file WAL corruption drops acked writes"). Damage inside the last `MAX_FLUSH` of the newest segment still reads
-  as a torn tail: UNRESOLVED until a durable watermark (D-02) exists.
+- Behind the end of the log, a frame of this segment for a later flush, or anything behind the closing frame of the
+  flush the log ended in, proves that acknowledged records are missing: recovery refuses to start in both engines
+  (rule C, `RUST_STAGE2_DESIGN.md` section 2). Damage in the newest flush itself still reads as a torn tail: UNRESOLVED
+  until a durable watermark (D-02) exists.

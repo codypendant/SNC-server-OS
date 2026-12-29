@@ -18,6 +18,8 @@
 #include <ctime>
 #include <functional>
 #include <latch>
+#include <map>
+#include <numeric>
 #include <optional>
 #include <mutex>
 #include <stdexcept>
@@ -1396,6 +1398,44 @@ void Engine::recover() {
   for (std::size_t i = 0; i < streams.size(); ++i) {
     if (taken[i] != 0) adopt_spare(dir, streams[i], taken[i]);
   }
+  // The manifest decides which streams exist and where each begins (rules E
+  // and L, docs/RUST_STAGE2_DESIGN.md): `listed` are replayed, the others only
+  // checked against the result and removed.
+  std::vector<u16> listed = streams, left;
+  if (m) {
+    listed.resize(m->start_lsn.size());
+    std::iota(listed.begin(), listed.end(), u16{0});
+    std::copy_if(streams.begin(), streams.end(), std::back_inserter(left), [&](u16 s) { return s >= listed.size(); });
+  }
+  std::vector<u64> end_lsn(listed.size(), 0);
+  for (u16 s : listed) {
+    if (!m) break;
+    const std::vector<u64> segs = list_segments(dir, s);
+    const u64 start = m->start_lsn[s];
+    if (segs.empty()) {
+      storage_fatal("WAL stream " + stream_dir(dir, s) + " has no segment, but checkpoint " + std::to_string(m->seq) +
+                    " needs it from LSN " + std::to_string(start) + " on: acknowledged records may be lost. A " +
+                    "standby whose seeding was cut short is seeded again, from its group's authority");
+    }
+    if (segs.front() > start) storage_fatal("WAL missing records before " + segment_path(dir, s, segs.front()));
+  }
+  // The checkpoint was synced only once the log was durable up to all it holds.
+  std::vector<u64> image_lsn(listed.size(), 0);
+  auto check_reaches = [&](u16 s, const StreamScan& sc) {
+    if (!m || !cfg_.wal_sync || seeded) return;
+    const u64 reaches = std::max(m->start_lsn[s] - 1, image_lsn[s]);
+    if (sc.next_lsn > reaches) return;
+    storage_fatal("WAL records missing from LSN " + std::to_string(sc.next_lsn) +
+                  ": the checkpoint was taken with the log up to LSN " + std::to_string(reaches) + ": " +
+                  stream_dir(dir, s) + ". A standby whose seeding was cut short is seeded again");
+  };
+  auto load_part = [&](const Manifest::Part& p, const RecordFn& fn) {
+    const bool same = scan_part(dir, m->seq, p, uuid_, [&](const WalRecord& r, const u8* payload) {
+      image_lsn[p.stream] = std::max(image_lsn[p.stream], r.lsn);
+      fn(r, payload);
+    });
+    if (!same) storage_fatal("checkpoint part differs from its manifest");
+  };
   std::vector<u64> next_lsn(n, 1);
   std::vector<u32> tail_crc(n, 0);  // crc of each stream's last record, for replication
   std::vector<u64> top_hole;  // per stream: the highest LSN of a group recovery dropped
@@ -1404,7 +1444,6 @@ void Engine::recover() {
     if (top_hole.size() <= s) top_hole.resize(s + 1u, 0);
     top_hole[s] = std::max(top_hole[s], *std::max_element(sc.holes.begin(), sc.holes.end()));
   };
-  bool orphans = false;
   auto from_lsn = [&](u16 s) -> u64 { return (m && s < m->start_lsn.size()) ? m->start_lsn[s] : 1; };
   // Observability (S0): where a recovery replays each stream from, until
   // the next checkpoint commits (a remap commits one at step 8).
@@ -1428,7 +1467,7 @@ void Engine::recover() {
       run_on_all_([&](u16 s) {
         for (const auto& p : m->parts) {
           if (p.stream != s) continue;
-          if (!scan_part(dir, m->seq, p, uuid_, own(s))) storage_fatal("checkpoint part differs from its manifest");
+          load_part(p, own(s));
           images[s] = p.objects;
         }
       });
@@ -1442,12 +1481,10 @@ void Engine::recover() {
     for (u16 s = 0; s < n; ++s) {
       recovery_.wal_records_replayed += scans[s].records;
       recovery_.torn_tails += scans[s].torn_tails;
+      check_reaches(s, scans[s]);
       note_holes(s, scans[s]);
       next_lsn[s] = std::max(scans[s].last_lsn + 1, from_lsn(s));
       if (scans[s].last_lsn + 1 == next_lsn[s]) tail_crc[s] = scans[s].last_crc;
-    }
-    for (u16 s : streams) {
-      if (s >= n) storage_fatal("WAL stream without a shard under an unchanged slot map");
     }
     recovery_.wal_replay_s = since(t2);
   } else {
@@ -1492,7 +1529,7 @@ void Engine::recover() {
     auto t1 = std::chrono::steady_clock::now();
     if (m) {
       for (const auto& p : m->parts) {
-        if (!scan_part(dir, m->seq, p, uuid_, route)) storage_fatal("checkpoint part differs from its manifest");
+        load_part(p, route);
         recovery_.images_loaded += p.objects;
       }
     }
@@ -1500,21 +1537,27 @@ void Engine::recover() {
     recovery_.checkpoint_load_s = since(t1);
 
     auto t2 = std::chrono::steady_clock::now();
-    for (u16 s : streams) {
+    for (u16 s : listed) {
       StreamScan sc = scan_stream(dir, s, from_lsn(s), uuid_, route, cfg_.wal_sync);
+      check_reaches(s, sc);
+      if (m) end_lsn[s] = sc.next_lsn;
       recovery_.wal_records_replayed += sc.records;
       recovery_.torn_tails += sc.torn_tails;
       note_holes(s, sc);
       if (s < n) {
         next_lsn[s] = std::max(sc.last_lsn + 1, from_lsn(s));
         if (sc.last_lsn + 1 == next_lsn[s]) tail_crc[s] = sc.last_crc;
-      } else if (sc.last_lsn > 0) {
-        orphans = true;  // shard count shrank: this stream has no writer any more
       }
     }
     barrier();
     recovery_.wal_replay_s = since(t2);
   }
+  check_leftovers_(left);
+  for (u16 s : left) remove_stream(dir, s);
+  // An object may have come from a stream that goes now, and its later records
+  // are elsewhere. The check above could not tell a record from before that,
+  // should the removal after the checkpoint be cut short.
+  for (u16 s = n; m && s < listed.size(); ++s) remove_covered(dir, s, m->start_lsn[s], end_lsn[s], uuid_);
 
   // Durable before any WAL write, link or client op (AFR-R-33 PO-4).
   bool forked = false;
@@ -1624,13 +1667,16 @@ void Engine::recover() {
     }
   }
 
-  // 8. A changed slot map or orphaned streams need a checkpoint before READY
-  // (spec C9) so no object's history spans two streams.
+  // 8. A changed slot map needs a checkpoint before READY (spec C9) so no
+  // object's history spans two streams, and so does a space without one:
+  // nothing else shows which streams it has.
   // A dropped group above the checkpoint start (a fork, or one already
   // recorded by a crash before this checkpoint): so no seed needs WAL across it.
+  // And a seeded standby replaces the seed, whose images are of LSNs that its
+  // own log does not have yet.
   bool hole_above_ckpt = false;
   for (u16 s = 0; s < std::min<std::size_t>(n, top_hole.size()); ++s) hole_above_ckpt |= top_hole[s] >= from_lsn(s);
-  if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
+  if (recovery_.remapped || !m || hole_above_ckpt || seeded) {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);
@@ -1657,6 +1703,34 @@ void Engine::recover() {
     seed_->listen_fd = fd;
     seed_->thread = std::thread([this] { serve_seed(); });
   }
+}
+
+// Rule L (docs/RUST_STAGE2_DESIGN.md): the streams the checkpoint does not
+// name. Its writer had read all of them, or they never held anything, so the
+// last record of each object must agree with what was recovered. Nothing is
+// removed before all of them have passed.
+void Engine::check_leftovers_(const std::vector<u16>& left) {
+  struct Last {
+    WalRecord r;
+    u16 stream;
+  };
+  std::map<ObjectID, Last> last;
+  for (u16 s : left) {
+    const std::vector<u64> segs = list_segments(cfg_.data_dir, s);  // what came before the first is removed
+    scan_stream(cfg_.data_dir, s, segs.empty() ? 1 : segs.front(), uuid_, [&](const WalRecord& r, const u8*) {
+      Last& l = last[r.id];
+      if (l.r.version < r.version) l = {r, s};
+    }, cfg_.wal_sync);
+  }
+  if (last.empty()) return;
+  run_on_all_([&](u16 shard) {
+    for (const auto& [id, l] : last) {
+      if (slots_.owner_of(id) != shard || current_shard()->agrees(l.r)) continue;
+      storage_fatal("WAL stream " + stream_dir(cfg_.data_dir, l.stream) + " is not one of the checkpoint's, and its " +
+                    "last record of " + id.to_string() + " (version " + std::to_string(l.r.version) +
+                    ") does not agree with it: nothing was removed");
+    }
+  });
 }
 
 // The move states in which the start barrier seals the slot at its source:
@@ -1975,9 +2049,7 @@ CheckpointReport Engine::checkpoint() {
   if (seed_lock.owns_lock()) seed_lock.unlock();
   for (u16 s : list_streams(dir)) {
     if (s >= n) {
-      for (u64 first : list_segments(dir, s)) ::unlink(segment_path(dir, s, first).c_str());
-      ::unlink(spare_path(dir, s).c_str());
-      ::rmdir(stream_dir(dir, s).c_str());
+      remove_stream(dir, s);
       ++rep.segments_deleted;
       continue;
     }

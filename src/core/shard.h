@@ -263,6 +263,10 @@ class Shard {
   // Recovery: install one record under the version rule (spec section 12).
   void install(const WalRecord& r, const u8* payload);
   void install_indexed(const WalRecord& r, const u8* payload);
+  // Rule L (docs/RUST_STAGE2_DESIGN.md): `r`, the last record of an object in
+  // the streams the checkpoint does not name, holds nothing newer than what
+  // was recovered.
+  bool agrees(const WalRecord& r) const;
   // After replay: rebuild the index and open this shard's WAL stream.
   void finish_recovery(const WalConfig& wal_cfg, u64 next_lsn);
   // Highest mint lease among the IDs installed so far (0 = none).
