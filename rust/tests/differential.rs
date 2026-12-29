@@ -31,10 +31,14 @@ const CREATE: u8 = 2;
 const DELETE: u8 = 3;
 const TOPOLOGY: u8 = 4;
 const CLUSTER: u8 = 5;
+const INDEX: u8 = 6;
+const OPEN: u8 = 7;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
+const SEQUENCED: u8 = 4;
 const RESP_DURABLE: u8 = 1;
 const RESP_FORWARDED: u8 = 2;
+const RESP_REPLAYED: u8 = 4;
 
 /// A server being started briefly holds copies of this process's descriptors, a shard's lock included.
 static ONE: Mutex<()> = Mutex::new(());
@@ -111,7 +115,7 @@ impl Client {
         conn.read_exact(&mut result).unwrap();
         let (id, shards) = (ObjectId::from_bytes(&h[24..40]), self.conns.len() as u16);
         assert_eq!(u16::from_le_bytes(h[10..12].try_into().unwrap()), owner(id, shards));
-        let foreign = !matches!(kind, TOPOLOGY | CLUSTER)
+        let foreign = !matches!(kind, TOPOLOGY | CLUSTER | INDEX | OPEN)
             && (kind != CREATE || !target.is_null())
             && usize::from(owner(target, shards)) != self.entry;
         assert_eq!(h[5] & RESP_FORWARDED != 0, foreign, "kind {kind} for {target} at shard {}", self.entry);
@@ -123,6 +127,9 @@ impl Client {
             4 => Status::BadArgs,
             5 => Status::VersionConflict,
             6 => Status::App,
+            13 => Status::ReplayedOld,
+            14 => Status::NotOwner,
+            20 => Status::SessionExpired,
             s => panic!("C++ status {s} has no Rust counterpart"),
         };
         Reply {
@@ -130,6 +137,7 @@ impl Client {
             app_code: u16::from_le_bytes(h[8..10].try_into().unwrap()),
             version: u64::from_le_bytes(h[40..48].try_into().unwrap()),
             durable: h[5] & RESP_DURABLE != 0,
+            replayed: h[5] & RESP_REPLAYED != 0,
             id,
             result,
         }
@@ -198,7 +206,13 @@ impl Drop for Client {
     }
 }
 
+/// The arguments of a sequenced request.
+fn numbered(session: ObjectId, n: u64, args: &[u8]) -> Vec<u8> {
+    [&session.to_bytes()[..], &n.to_le_bytes(), args].concat()
+}
+
 /// One generated request, applied to both engines.
+#[derive(Clone)]
 struct Req {
     kind: u8,
     op: u32,
@@ -213,7 +227,13 @@ fn flags(o: &ExecOptions) -> u8 {
         | (if o.durability == Durability::Applied { APPLIED } else { 0 })
 }
 
+/// Keys of the index that several accounts have.
+const SHARED: [&[u8]; 4] = [b"a", b"a@b", &[0; 7], &[b'x'; 64]];
+
 fn email(rng: &mut Rng) -> Vec<u8> {
+    if rng.chance(50) {
+        return SHARED[rng.below(4) as usize].to_vec();
+    }
     let n = if rng.chance(3) { 65 + rng.below(10) } else { rng.below(65) };
     rng.bytes(n as usize)
 }
@@ -309,13 +329,13 @@ fn mutates(r: &Req) -> bool {
     r.kind == DELETE || (r.kind == EXEC && matches!(r.op, OP_DEPOSIT | OP_WITHDRAW | OP_SET_EMAIL))
 }
 
-type Answer = (Status, u16, u64, Option<bool>, Vec<u8>, bool);
+type Answer = (Status, u16, u64, Option<bool>, Vec<u8>, bool, bool);
 
 fn norm(mut r: Reply, waited: bool) -> Answer {
     if r.status != Status::Ok {
         r.result.clear();
     }
-    (r.status, r.app_code, r.version, waited.then_some(r.durable), r.result, r.id.is_null())
+    (r.status, r.app_code, r.version, waited.then_some(r.durable), r.result, r.id.is_null(), r.replayed)
 }
 
 fn get_all(cxx: &mut Client, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
@@ -500,42 +520,119 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     }
 }
 
+/// A session of one shard in both engines, C++ first.
+struct Numbered {
+    ids: [ObjectId; 2],
+    last: u64,
+    /// The last request that ran, its targets, and what it answered.
+    ran: Option<(Req, [ObjectId; 2], Answer)>,
+}
+
+impl Numbered {
+    /// Sends the last request again to the engine that made ID number `which`. It is answered as the first time wherever
+    /// the session and the object are still in one shard.
+    fn again(&self, e: &mut Client, which: usize) {
+        let (q, targets, first) = self.ran.as_ref().expect("no request ran");
+        let (session, target, shards) = (self.ids[which], targets[which], e.conns.len() as u16);
+        let home = usize::from(owner(if target.is_null() { session } else { target }, shards));
+        e.entry = home;
+        let args = numbered(session, self.last, &q.args);
+        let a = norm(e.call(q.kind, SEQUENCED | flags(&q.opts), q.op, target, q.expected_version, &args), true);
+        if usize::from(owner(session, shards)) == home {
+            assert_eq!(a, (Status::Ok, 0, first.2, Some(true), Vec::new(), false, true));
+        } else {
+            assert_eq!(a.0, Status::SessionExpired);
+        }
+    }
+}
+
 /// The same requests to both, each through any shard's port, and then every object. In `memory` the durable flag never
-/// depends on timing. Returns the IDs C++ and Rust gave the objects, and what a read of each answers.
+/// depends on timing. Returns the IDs C++ and Rust gave the objects, what a read of each answers, and the sessions.
 fn compare(
     c: &mut Client,
     r: &mut Client,
     shards: u16,
     memory: bool,
     rng: &mut Rng,
-) -> (Vec<ObjectId>, Vec<ObjectId>, Vec<Answer>) {
+) -> (Vec<ObjectId>, Vec<ObjectId>, Vec<Answer>, Vec<Numbered>) {
+    let mut sessions = Vec::new();
+    let mut seen: HashMap<(Status, bool), u64> = HashMap::new();
     for s in 0..shards.into() {
         (c.entry, r.entry) = (s, s);
         for kind in [TOPOLOGY, CLUSTER] {
             let ask = |e: &mut Client| e.call(kind, 0, 0, ObjectId::NULL, 0, &[]).result;
             assert!(ask(c) == ask(r), "kind {kind} at shard {s} of {shards}");
         }
+        let [a, b] = [&mut *c, &mut *r].map(|e| e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]));
+        sessions.push(Numbered { ids: [a.id, b.id], last: 0, ran: None });
+        assert_eq!(norm(a, true), norm(b, true));
     }
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
     let mut versions: Vec<u64> = Vec::new();
     let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+    let (mut looked, mut found) = (0, 0);
     for step in 0..3000 {
-        let q = generate(rng, handles.len(), &versions);
+        if rng.chance(10) {
+            c.entry = rng.below(shards.into()) as usize;
+            r.entry = c.entry;
+            let (cids, rids): (Vec<_>, Vec<_>) = handles.iter().copied().unzip();
+            let key = if rng.chance(90) { SHARED[rng.below(4) as usize].to_vec() } else { email(rng) };
+            let [a, b] = [find(c, &cids, &key, 4096), find(r, &rids, &key, 4096)];
+            assert_eq!(a, b, "{shards} shards, step {step}: key {key:?}");
+            // With less room, that many of them: which is up to the engine.
+            let max = 1 + rng.below(20) as u32;
+            let [few, less] = [find(c, &cids, &key, max), find(r, &rids, &key, max)];
+            assert_eq!([few.len(), less.len()], [a.len().min(max as usize); 2]);
+            assert!(less.iter().all(|i| a.contains(i)));
+            (looked, found) = (looked + 1, found + a.len());
+        }
+        let mut q = generate(rng, handles.len(), &versions);
         let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
-        let (ct, rt) = match q.handle {
+        let (mut ct, mut rt) = match q.handle {
             Some(h) => handles[h],
             None if near => handles[rng.below(handles.len() as u64) as usize],
             None if q.kind == CREATE => (ObjectId::NULL, ObjectId::NULL),
             None => missing,
         };
-        (c.entry, r.entry) = (rng.below(shards.into()) as usize, rng.below(shards.into()) as usize);
-        let a = c.call(q.kind, flags(&q.opts), q.op, ct, q.expected_version, &q.args);
-        let b = r.call(q.kind, flags(&q.opts), q.op, rt, q.expected_version, &q.args);
+        c.entry = rng.below(shards.into()) as usize;
+        r.entry = c.entry;
+        let mut args = [&q.args; 2].map(Vec::clone);
+        let mut sent = flags(&q.opts);
+        let mut n = 0;
+        if rng.chance(40) {
+            if !ct.is_null() && !rng.chance(3) {
+                c.entry = owner(ct, shards).into();
+                r.entry = c.entry;
+            }
+            let s = &sessions[(c.entry + usize::from(rng.chance(3))) % usize::from(shards)];
+            n = match rng.below(20) {
+                0 => rng.below(s.last + 1),
+                1..=5 => s.last,
+                6 => s.last + 1 + rng.below(1 << 40),
+                _ => s.last + 1,
+            };
+            if n == s.last
+                && rng.chance(70)
+                && let Some((again, targets, _)) = &s.ran
+            {
+                q = again.clone();
+                [ct, rt] = *targets;
+            }
+            args = if rng.chance(3) { [missing.0; 2] } else { s.ids }.map(|id| numbered(id, n, &q.args));
+            sent |= SEQUENCED;
+        }
+        let a = c.call(q.kind, sent, q.op, ct, q.expected_version, &args[0]);
+        let b = r.call(q.kind, sent, q.op, rt, q.expected_version, &args[1]);
         let ids = (a.id, b.id);
-        let created = q.kind == CREATE && a.status == Status::Ok;
+        let new = a.status == Status::Ok && !a.replayed;
+        let created = q.kind == CREATE && new;
+        *seen.entry((a.status, a.replayed)).or_default() += 1;
         let wait = memory || a.status == Status::Ok && waited(&q);
         let (a, b) = (norm(a, wait), norm(b, wait));
-        assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, {:?}", q.kind, q.op, q.opts);
+        assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, number {n}, {:?}", q.kind, q.op, q.opts);
+        if new && sent & SEQUENCED != 0 && (q.kind == CREATE || q.kind == EXEC && mutates(&q)) {
+            (sessions[c.entry].last, sessions[c.entry].ran) = (n, Some((q.clone(), [ct, rt], a.clone())));
+        }
         if created {
             if near {
                 assert_eq!((ids.0.slot(), ids.1.slot()), (ct.slot(), rt.slot()));
@@ -545,11 +642,18 @@ fn compare(
             handles.push(ids);
             versions.push(1);
         } else if let Some(h) = q.handle
-            && (a.0 == Status::Ok || a.0 == Status::VersionConflict)
+            && (new || a.0 == Status::VersionConflict)
         {
             versions[h] = a.2;
         }
     }
+    eprintln!("{shards} shards: {seen:?}");
+    for (status, replayed) in
+        [(Status::Ok, true), (Status::ReplayedOld, true), (Status::NotOwner, false), (Status::SessionExpired, false)]
+    {
+        assert!(seen.contains_key(&(status, replayed)) || shards == 1 && status == Status::NotOwner, "{status:?}");
+    }
+    assert!(looked > 200 && found > 1000, "{looked} {found}");
     // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
     for s in 0..shards.into() {
         (c.entry, r.entry) = (s, s);
@@ -559,7 +663,41 @@ fn compare(
     let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
     let want = all(c, &cids);
     assert_eq!(all(r, &rids), want);
-    (cids, rids, want)
+    assert_eq!(index(c, &cids), index(r, &rids));
+    (cids, rids, want, sessions)
+}
+
+/// Which of `ids` a lookup names, in their order; and how many it may name.
+fn find(e: &mut Client, ids: &[ObjectId], key: &[u8], max: u32) -> Vec<usize> {
+    let args = [&max.to_le_bytes()[..], &[0; 4], key].concat();
+    let r = e.call(INDEX, 0, EMAIL_INDEX, ObjectId::NULL, 0, &args);
+    assert_eq!((r.status, r.version, r.durable, r.replayed), (Status::Ok, 0, false, false));
+    let mut named: Vec<usize> = r
+        .result
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|id| ids.iter().position(|i| i.to_bytes() == *id).expect("not one of ours"))
+        .collect();
+    named.sort();
+    named.dedup();
+    assert_eq!(named.len() * 16, r.result.len(), "an object twice");
+    named
+}
+
+/// Every shared key, asked of every shard.
+fn index(e: &mut Client, ids: &[ObjectId]) -> Vec<Vec<usize>> {
+    let mut keys = SHARED.to_vec();
+    keys.push(b"");
+    let shards = e.conns.len();
+    let ask = |entry| {
+        e.entry = entry;
+        keys.iter().map(|k| find(e, ids, k, 4096)).collect::<Vec<_>>()
+    };
+    let mut each: Vec<_> = (0..shards).map(ask).collect();
+    each.dedup();
+    assert_eq!(each.len(), 1, "the shards do not agree");
+    each.pop().unwrap()
 }
 
 fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
@@ -581,17 +719,24 @@ fn several_shards_answer_as_the_cxx_engine() {
         let auth = Authority::start(&cxx, &w.path().join("state"));
         let mut c = Client::start(&cxx, cd.path(), &auth, shards);
         let mut r = Client::start(rust, rd.path(), &auth, shards);
-        let (cids, rids, want) = compare(&mut c, &mut r, shards, false, &mut rng);
+        let (cids, rids, want, sessions) = compare(&mut c, &mut r, shards, false, &mut rng);
         drop((c, r));
-        assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
-        assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
+        let mut by_key = None;
+        for (which, bin, dir, ids) in [(0, &*cxx, cd.path(), &cids), (1, rust, rd.path(), &rids)] {
+            let mut e = Client::start(bin, dir, &auth, shards);
+            sessions.iter().for_each(|s| s.again(&mut e, which));
+            assert_eq!(all(&mut e, ids), want);
+            assert_eq!(*by_key.get_or_insert_with(|| index(&mut e, ids)), index(&mut e, ids));
+        }
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
         let mut refusals = None;
         for (bin, shards) in
             [(&*cxx, shards), (rust, 1), (&cxx, 4), (rust, 2), (rust, 4), (&cxx, 1), (&cxx, 3), (rust, 3)]
         {
             let mut c = Client::start(bin, rd.path(), &auth, shards);
+            sessions.iter().for_each(|s| s.again(&mut c, 1));
             assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
+            assert_eq!(*by_key.as_ref().unwrap(), index(&mut c, &rids));
             let refused: Vec<Answer> = rids
                 .iter()
                 .take(40)
@@ -626,7 +771,7 @@ fn in_memory_it_answers_as_the_cxx_engine() {
     for shards in [1, 3] {
         let mut c = Client::start(&cxx, none, &auth, shards);
         let mut r = Client::start(rust, none, &auth, shards);
-        let (cids, rids, _) = compare(&mut c, &mut r, shards, true, &mut Rng(seed()));
+        let (cids, rids, ..) = compare(&mut c, &mut r, shards, true, &mut Rng(seed()));
         assert!(cids.iter().chain(&rids).all(|id| seen.insert(*id)), "an ID was minted twice");
         drop((c, r));
         for (bin, ids) in [(&*cxx, cids), (rust, rids)] {
@@ -652,7 +797,7 @@ fn raw(e: &Client, entry: usize, frame: &[u8]) -> Vec<u8> {
 }
 
 /// Every kind, flag and operation in turn, for an object of the shard asked, one of another shard, one that is not
-/// there and the null ID, with arguments that fit, too few and too many: the same bytes come back, 2,800 times.
+/// there, the null ID and a session, with arguments that fit, too few and too many: the same bytes come back.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn every_frame_is_answered_as_by_the_cxx_engine() {
@@ -667,15 +812,23 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
             e.entry = s;
             e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1000, 1, b"", b"")).id
         });
-        (e, [ids[0], ids[1], ObjectId::new(5, 5), ObjectId::NULL])
+        let sessions = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id
+        });
+        (e, [ids[0], ids[1], sessions[0], sessions[1], ObjectId::new(5, 5), ObjectId::NULL])
     });
     let create = create_args(9, 9, b"a", b"b");
     let amount = amount_args(3, 3);
     let args: [&[u8]; 5] = [&[], &[7], &amount, &create, &[7; 65536]];
-    // Not compared: transfers (1008 to 1013), OPEN (7), sequenced requests (flag 4) and the types 1 and 2 of sessions and slots.
-    let ops = [0, 1, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1099];
-    let same = |entry: usize, target: usize, kind: u8, flags: u8, op: u32, expected: u64, args: &[u8]| {
+    // Not compared: transfers (1008 to 1013), and an object of type 2, which only a cluster has.
+    let ops = [0, 1, 2, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1099];
+    let ask = |entry: usize, target: usize, kind: u8, flags: u8, op: u32, expected: u64, seq, args: &[u8]| {
         let answers = engines.each_ref().map(|(e, ids)| {
+            let args = match seq {
+                Some((session, n)) => numbered(ids[session], n, args),
+                None => args.to_vec(),
+            };
             let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
             f.extend_from_slice(&[kind, flags, 9, 9]); // the reserved fields are not looked at
             f.extend_from_slice(&op.to_le_bytes());
@@ -683,24 +836,75 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
             f.extend_from_slice(&77u64.to_le_bytes());
             f.extend_from_slice(&ids[target].to_bytes());
             f.extend_from_slice(&expected.to_le_bytes());
-            f.extend_from_slice(args);
+            f.extend_from_slice(&args);
             raw(e, entry, &f)
         });
         assert_eq!(
             answers[0],
             answers[1],
             "kind {kind} flags {flags} op {op} expected {expected} at shard {entry}, \
-                                            target {target}, {} bytes",
+                                            target {target}, session and number {seq:?}, {} bytes",
             args.len()
         );
+        answers[0].get(5..7).map(|b| (b[0], b[1]))
     };
+    let same = |entry, target, kind, flags, op, expected, args: &[u8]| {
+        ask(entry, target, kind, flags, op, expected, None, args);
+    };
+    let mut n = 0;
+    let mut seen = HashSet::new();
+    for (entry, session) in (0..12).map(|i| (i % 2, i / 2)) {
+        for target in 0..6 {
+            for (kind, op, args) in [
+                (EXEC, OP_DEPOSIT, &amount[..]),
+                (EXEC, OP_GET, &[]),
+                (EXEC, 9999, &[]),
+                (CREATE, TYPE_ID, &create),
+                (CREATE, 1, &[]),
+                (CREATE, 9999, &[]),
+                (OPEN, 0, &[]),
+            ] {
+                for n in [n + 1, n + 1, n, 0, n + 3] {
+                    seen.insert(ask(entry, target, kind, SEQUENCED, op, 0, Some((session, n)), args));
+                }
+                seen.insert(ask(entry, target, kind, SEQUENCED, op, 1 << 40, Some((session, n + 3)), args));
+                seen.insert(ask(
+                    entry,
+                    [2, 3, 0, 1, 5, 4][target],
+                    kind,
+                    SEQUENCED,
+                    op,
+                    0,
+                    Some((session, n + 3)),
+                    args,
+                ));
+                n += 4;
+            }
+        }
+    }
+    assert!(seen.len() >= 11, "{seen:?}");
+    for (target, session) in (0..36).map(|i| (i % 6, i / 6)) {
+        ask(1, target, DELETE, SEQUENCED, 0, 7, Some((session, n)), &[]);
+    }
+    let mut key = vec![0; 8 + 257];
+    for max in [0u32, 1, 2, 4096, 4097, u32::MAX] {
+        for reserved in [0, 1, 255] {
+            key[..4].copy_from_slice(&max.to_le_bytes());
+            key[7] = reserved;
+            for len in [0, 1, 7, 8, 9, 8 + 256, 8 + 257] {
+                for index in [EMAIL_INDEX, 0, 2, 0x8000_0001, 0x8000_0002] {
+                    for flags in [0, 1, 2, 4, 128] {
+                        same(max as usize % 2, 0, INDEX, flags, index, 0, &key[..len]);
+                    }
+                }
+            }
+        }
+    }
     for entry in [0, 1] {
-        for target in 0..4 {
+        for target in 0..6 {
             for a in args {
                 for op in ops {
-                    if op != 1 {
-                        same(entry, target, CREATE, 0, op, 0, a);
-                    }
+                    same(entry, target, CREATE, 0, op, 0, a);
                     same(entry, target, EXEC, 0, op, 0, a);
                 }
                 for flag in [0, 1, 3, 4, 5, 6, 7] {
@@ -713,7 +917,7 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
                     same(entry, target, EXEC, 0, OP_GET_BALANCE, expected, a);
                     same(entry, target, DELETE, 0, 0, expected, a);
                 }
-                for kind in [0, 4, 5, 6, 8, 9, 16, 17, 127, 128, 255] {
+                for kind in [0, 4, 5, 6, 7, 8, 9, 16, 17, 127, 128, 255] {
                     same(entry, target, kind, 0, 3, 0, a);
                 }
             }
@@ -727,6 +931,8 @@ const COUNTED: &[&str] = &[
     "refused_wal_buffer",
     "refused_ring",
     "refused_pending",
+    "gather_overloaded",
+    "index_pending",
     "waiters_now",
     "waiters_peak",
     "waiter_bytes_now",
@@ -1528,4 +1734,427 @@ fn checkpoint_flags_are_refused_with_the_same_words() {
     alike(&["--ckpt-walk-min-us", "70", "--ckpt-walk-max-us", "65"], "0");
     alike(&["--ckpt-walk-max-us", "160", "--ckpt-walk-ceiling-us", "155"], "0");
     ["257", "x", "-1"].iter().for_each(|t| alike(&["--port", "1"], t));
+}
+
+/// A lookup is answered whole or refused: with a shard that stalls, and with too little room for what the others found or
+/// for one more lookup. Nothing it kept stays counted.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn lookups_wait_and_are_refused_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("lookups");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let one = |bin: &Path, name: &str| {
+        let flags = ["--waiter-budget-bytes", "1600", "--debug-admin"];
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &flags);
+        let mut ids = Vec::new();
+        for (key, each) in [(&b"few"[..], 60), (b"many", 150), (b"one-sided", 0)] {
+            for i in 0..2 * each {
+                e.entry = i % 2;
+                ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, key, b"n")).id);
+            }
+        }
+        e.entry = 1;
+        for _ in 0..200 {
+            ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"one-sided", b"n")).id);
+        }
+        // The other shard waits for its own room first; what it sends needs none here if it is the last part.
+        for (key, entry, status, n) in [
+            ("few", 0, 0, 120),
+            ("many", 0, 9, 0),
+            ("few", 1, 0, 120),
+            ("one-sided", 0, 0, 200),
+            ("one-sided", 1, 9, 0),
+        ] {
+            e.entry = entry;
+            let a = ask(&mut e.conns[entry], &lookup(key, 4096)).unwrap();
+            assert_eq!((a[6], a.len()), (status, 48 + 16 * n), "{name}: {key} at shard {entry}");
+        }
+        e.entry = 0;
+        assert_eq!(find(&mut e, &ids, b"many", 20).len(), 20);
+
+        e.conns[1].set_nodelay(true).unwrap();
+        assert_eq!(e.admin("DEBUG STALL 1 400"), "OK");
+        let begun = Instant::now();
+        let topology = [&[48, 0, 0, 0, TOPOLOGY][..], &[0; 43]].concat();
+        e.conns[0].write_all(&[lookup("few", 4096), topology].concat()).unwrap();
+        // The shard asked goes on meanwhile.
+        for (n, late) in [(8 + 2 * 4096, false), (120 * 16, true)] {
+            let mut a = vec![0; 48 + n];
+            e.conns[0].read_exact(&mut a).unwrap();
+            assert_eq!((u32_at(&a, 0) as usize, a[6]), (48 + n, 0), "{name}");
+            assert_eq!(begun.elapsed() > Duration::from_millis(300), late, "{name}: {:?}", begun.elapsed());
+        }
+
+        // There is room for the start of so many only.
+        assert_eq!(e.admin("DEBUG STALL 1 400"), "OK");
+        let mut c = e.conns[0].try_clone().unwrap();
+        let all = lookup("nobody", 1).repeat(3000);
+        let send = std::thread::spawn(move || c.write_all(&all).unwrap());
+        let mut counts = [0; 2];
+        for _ in 0..3000 {
+            let mut a = [0; 48];
+            e.conns[0].read_exact(&mut a).unwrap();
+            assert!(matches!(a[6], 0 | 9) && u32_at(&a, 0) == 48, "{name}: {a:?}");
+            counts[usize::from(a[6] == 9)] += 1;
+        }
+        send.join().unwrap();
+        std::thread::sleep(Duration::from_millis(20)); // the last values are published
+        for still in ["waiters_now", "waiter_bytes_now", "pending_now", "index_pending"] {
+            assert_eq!(e.fact("GAUGES", &format!("s0.{still}")), 0, "{name}: {still}");
+        }
+        (counts, e.fact("GAUGES", "s0.refused_waiter"))
+    };
+    let both = [(&*cxx, "c"), (Path::new(RUST), "r")].map(|(bin, name)| one(bin, name));
+    assert_eq!(both, [([25, 2975], 2976); 2]);
+}
+
+/// Of three parts the first fits and the second does not: the answer must not hold the first.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_refused_lookup_names_nobody_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("lookup-part");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(RUST), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 3, &["--waiter-budget-bytes", "1600"]);
+        for (entry, n) in [(0, 40), (1, 80), (2, 80)] {
+            e.entry = entry;
+            for _ in 0..n {
+                e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"k", b"n"));
+            }
+        }
+        let a = ask(&mut e.conns[0], &lookup("k", 4096)).unwrap();
+        assert_eq!((a[6], a.len()), (9, 48), "{name}");
+    }
+}
+
+fn lookup(key: &str, max: u32) -> Vec<u8> {
+    let args = [&max.to_le_bytes()[..], &[0; 4], key.as_bytes()].concat();
+    let mut f = exec(EMAIL_INDEX, ObjectId::NULL, &args);
+    f[4] = INDEX;
+    f
+}
+
+/// A frame and its answer; None: the connection was closed instead.
+fn ask(c: &mut TcpStream, frame: &[u8]) -> Option<Vec<u8>> {
+    c.write_all(frame).ok()?;
+    let mut a = vec![0; 48];
+    c.read_exact(&mut a).ok()?;
+    a.resize(u32_at(&a, 0) as usize, 0);
+    c.read_exact(&mut a[48..]).ok()?;
+    Some(a)
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+fn in_session(session: ObjectId, n: u64, op: u32, id: ObjectId, args: &[u8]) -> Vec<u8> {
+    let mut f = exec(op, id, &numbered(session, n, args));
+    f[5] = SEQUENCED;
+    f
+}
+
+const RUST: &str = env!("CARGO_BIN_EXE_snc_rs_server");
+
+/// AFR-R-62: what a client sent on an earlier connection must not run once it has gone on on a later one.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_late_copy_closes_its_connection_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("late-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let mut e = Client::start(bin, Path::new(""), &auth, 2);
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"", b"")).id;
+        let [session, other] = [(); 2].map(|_| e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id);
+        let to = e.conns[0].peer_addr().unwrap();
+        let get = exec(OP_GET_BALANCE, id, &[]);
+        let dial = || {
+            let mut c = TcpStream::connect(to).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            assert!(ask(&mut c, &get).is_some());
+            c
+        };
+        let deposit = |session, n| in_session(session, n, OP_DEPOSIT, id, &amount_args(1, 1));
+        let status = |a: Option<Vec<u8>>| a.map(|a| (a[5] & RESP_REPLAYED != 0, a[6]));
+        let mut c: [TcpStream; 5] = std::array::from_fn(|_| dial());
+        assert_eq!(status(ask(&mut c[1], &deposit(session, 1))), Some((false, 0)));
+        assert_eq!(status(ask(&mut c[1], &deposit(other, 1))), Some((false, 0)));
+        assert_eq!(status(ask(&mut c[3], &deposit(session, 1))), Some((true, 0)));
+        // A read, a request that ran and one with no number all take the session over, or are late, the same.
+        let read = in_session(session, 0, OP_GET_BALANCE, id, &[]);
+        assert_eq!(status(ask(&mut c[0], &read)), None, "{}", bin.display());
+        assert_eq!(status(ask(&mut c[1], &deposit(other, 2))), Some((false, 0)));
+        assert_eq!(status(ask(&mut c[1], &get)), Some((false, 0)));
+        // What came before it is answered or not, but nothing after it runs.
+        let _ = c[1].write_all(&[deposit(other, 3), deposit(session, 2), deposit(other, 4)].concat());
+        let _ = c[1].read_to_end(&mut Vec::new());
+        assert_eq!(status(ask(&mut c[4], &read)), Some((false, 0)));
+        assert_eq!(status(ask(&mut c[3], &deposit(session, 2))), None);
+        assert_eq!(status(ask(&mut c[2], &deposit(ObjectId::new(7, 7), 1))), Some((false, 20)));
+        let new = &mut c[4];
+        assert_eq!(status(ask(new, &deposit(other, 4))), Some((false, 0)), "number 4 ran on the old connection");
+        assert_eq!(status(ask(new, &deposit(other, 3))), Some((true, 13)));
+        assert_eq!(status(ask(new, &deposit(session, 2))), Some((false, 0)), "number 2 ran on the old connection");
+        let r = e.call(EXEC, 0, OP_GET_BALANCE, id, 0, &[]);
+        assert_eq!(r.version, 7, "{}", bin.display());
+    }
+}
+
+/// `--session-ttl-s`: a session nobody used for that long goes with the next checkpoint, but not before the server
+/// itself has run that long. A request in it is then refused, not run as new.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn sessions_expire_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("expire-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let one = |bin: &Path, name: &str| {
+        let dir = w.path().join(name);
+        let start = |ttl| Client::start_with(bin, &dir, &auth, 2, &["--checkpoint-s", "0.2", "--session-ttl-s", ttl]);
+        let mut e = start("0");
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"", b"")).id;
+        let [idle, used] = [(); 2].map(|_| e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id);
+        let deposit = |e: &mut Client, session, n| {
+            e.call(EXEC, SEQUENCED, OP_DEPOSIT, id, 0, &numbered(session, n, &amount_args(1, 1)))
+        };
+        assert_eq!(deposit(&mut e, idle, 1).status, Status::Ok);
+        std::thread::sleep(Duration::from_millis(3500));
+        assert!(e.fact("HEALTH", "ckpt_done") > 3);
+        assert!(deposit(&mut e, idle, 1).replayed);
+        drop(e);
+        let mut e = start("2");
+        let begun = Instant::now();
+        // A read of the session itself: of the wrong type while it is there.
+        let there = |e: &mut Client, id| match e.call(EXEC, 0, OP_GET, id, 0, &[]).status {
+            Status::TypeMismatch => true,
+            Status::NotFound => false,
+            s => panic!("{s:?}"),
+        };
+        let mut n = 0;
+        while there(&mut e, idle) {
+            n += 1;
+            assert_eq!(deposit(&mut e, used, n).status, Status::Ok);
+            assert!(begun.elapsed() < Duration::from_secs(10), "{name}: never expired");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(begun.elapsed() > Duration::from_millis(1500), "{name}: gone after {:?}", begun.elapsed());
+        assert_eq!(deposit(&mut e, idle, 1).status, Status::SessionExpired);
+        assert_eq!(deposit(&mut e, idle, 2).status, Status::SessionExpired);
+        assert_eq!(e.call(DELETE, 0, 0, used, 0, &[]).status, Status::UnknownOp);
+        assert_eq!(deposit(&mut e, used, n + 1).status, Status::Ok);
+        drop(e);
+        (id, idle, used, n + 1, dir)
+    };
+    let mut a = [std::thread::scope(|s| {
+        let both = [(&*cxx, "c"), (Path::new(RUST), "r")].map(|(bin, name)| s.spawn(move || one(bin, name)));
+        both.map(|t| t.join().unwrap())
+    })];
+    // Each goes on from the other's directory.
+    for ((id, idle, used, n, dir), bin) in a[0].iter_mut().zip([Path::new(RUST), &*cxx]) {
+        let mut e = Client::start(bin, dir, &auth, 2);
+        let mut deposit = |session, n| {
+            let r = e.call(EXEC, SEQUENCED, OP_DEPOSIT, *id, 0, &numbered(session, n, &amount_args(1, 1)));
+            (r.status, r.replayed)
+        };
+        assert_eq!(deposit(*idle, 2), (Status::SessionExpired, false));
+        assert_eq!(deposit(*used, *n), (Status::Ok, true));
+        assert_eq!(e.call(EXEC, 0, OP_GET_BALANCE, *id, 0, &[]).version, 2 + *n);
+    }
+}
+
+/// The time of day jumps an hour ahead just after the start: no session goes before the server has run for the time to
+/// live. Afterwards one that nobody used since the jump does.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_clock_step_ends_no_session_early_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("step-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let so = w.path().join("step.so");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/step_clock.c");
+    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
+    for (bin, name) in [(&*cxx, "c"), (Path::new(RUST), "r")] {
+        let [step, sh] = ["step", "sh"].map(|n| w.path().join(format!("{name}.{n}")));
+        let text = "#!/bin/sh\nSTEP=STEP_FILE LD_PRELOAD=SO exec BIN \"$@\"\n";
+        let text = text.replace("STEP_FILE", step.to_str().unwrap()).replace("SO ", &format!("{} ", so.display()));
+        std::fs::write(&sh, text.replace("BIN", bin.to_str().unwrap())).unwrap();
+        std::fs::set_permissions(&sh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let flags = ["--checkpoint-s", "0.1", "--session-ttl-s", "2"];
+        let mut e = Client::start_with(&sh, &w.path().join(name), &auth, 1, &flags);
+        let started = Instant::now();
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"", b"")).id;
+        let [idle, used] = [(); 2].map(|_| e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id);
+        std::fs::File::create(&step).unwrap().set_len(3600).unwrap();
+        let mut deposit = |session| {
+            let r = e.call(EXEC, SEQUENCED, OP_DEPOSIT, id, 0, &numbered(session, 1, &amount_args(1, 1)));
+            (r.status, r.replayed)
+        };
+        assert_eq!(deposit(used), (Status::Ok, false));
+        std::thread::sleep(Duration::from_millis(1500).saturating_sub(started.elapsed()));
+        assert_eq!(deposit(used), (Status::Ok, true));
+        let done = e.fact("HEALTH", "ckpt_done");
+        assert!(done > 3 && e.call(EXEC, 0, OP_GET, idle, 0, &[]).status == Status::TypeMismatch, "{name} {done}");
+        while e.call(EXEC, 0, OP_GET, idle, 0, &[]).status == Status::TypeMismatch {
+            assert!(started.elapsed() < Duration::from_secs(10), "{name}: the step did not reach the server");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// A numbered create that is refused, or a repeat, uses up an ID in both engines: the next one shows it.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn numbered_creates_leave_the_same_gaps() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("gaps-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let args = create_args(5, 1, b"", b"");
+    let both = [&*cxx, Path::new(RUST)].map(|bin| {
+        let mut e = Client::start(bin, Path::new(""), &auth, 1);
+        let session = e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id;
+        let first = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id;
+        let mut seen = Vec::new();
+        let mut last = first.lo;
+        for near in [ObjectId::NULL, first] {
+            // The first of them runs only the first time.
+            for (session, n, near, args) in [
+                (session, 1, ObjectId::NULL, &args[..]),
+                (ObjectId::new(9, 9), 1, near, &args),
+                (session, 0, near, &args),
+                (session, 1, near, &args),
+                (session, 2, ObjectId::NULL, &args),
+                (session, 1, near, &args),
+                (session, 2, near, &args[1..]),
+                (session, 3, ObjectId::NULL, &[]),
+            ] {
+                let r = e.call(CREATE, SEQUENCED, TYPE_ID, near, 0, &numbered(session, n, args));
+                let next = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"", b"")).id.lo;
+                seen.push((r.status, r.replayed, r.id.is_null(), next - last));
+                last = next;
+            }
+        }
+        // Refused because the object it should be near is another shard's: as many as it takes to find a place there.
+        let mut e = Client::start(bin, Path::new(""), &auth, 2);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id
+        });
+        let r = e.call(CREATE, SEQUENCED, TYPE_ID, ids[0], 0, &numbered(ids[0], 1, &args));
+        let next = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id.lo;
+        assert_eq!((r.status, next - ids[1].lo > 20), (Status::NotOwner, true));
+        seen
+    });
+    assert_eq!(both[0], both[1]);
+    assert!(both[0].iter().all(|s| s.3 == 2), "{both:?}");
+}
+
+/// Clients pipeline numbered deposits while the server is killed over and over, and at times replaced with the other
+/// engine. Each sends again, with the same numbers, what it has no answer to. Every deposit is made once.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn numbered_requests_run_once_across_kills_and_engines() {
+    const WINDOW: u64 = 64;
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("once-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let dir = w.path().join("data");
+    let mut rng = Rng(seed());
+    // Of each client: its shard, account and session, the next number without an answer, and the highest sent.
+    let mut clients: Vec<(usize, ObjectId, ObjectId, u64, u64)> = Vec::new();
+    let (mut replays, mut old) = (0, 0);
+    for round in 0..16 {
+        let bin = if round % 4 == 1 { &*cxx } else { Path::new(RUST) };
+        let mut e = Client::start_with(bin, &dir, &auth, 2, &["--checkpoint-s", "0.05"]);
+        while clients.len() < 6 {
+            e.entry = clients.len() % 2;
+            let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"", b"")).id;
+            clients.push((e.entry, id, e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id, 1, 0));
+        }
+        let ports: Vec<_> = e.conns.iter().map(|c| c.peer_addr().unwrap()).collect();
+        let life = Duration::from_millis(5 + rng.below(150));
+        std::thread::scope(|s| {
+            let all: Vec<_> = clients
+                .iter_mut()
+                .map(|(shard, id, session, next, sent)| {
+                    let to = ports[*shard];
+                    s.spawn(move || -> [u64; 2] {
+                        let mut c = TcpStream::connect(to).unwrap();
+                        let frame = |n: u64| {
+                            let mut f = in_session(*session, n, OP_DEPOSIT, *id, &amount_args(n as i64, 1));
+                            f[16..24].copy_from_slice(&n.to_le_bytes());
+                            f
+                        };
+                        let (mut again, from) = ([0; 2], *next);
+                        let first: Vec<u8> = (from..from + WINDOW).flat_map(frame).collect();
+                        let before = *sent;
+                        *sent = (*sent).max(from + WINDOW - 1);
+                        if c.write_all(&first).is_err() {
+                            return again;
+                        }
+                        let mut a = [0; 48 + 16];
+                        loop {
+                            if c.read_exact(&mut a[..48]).is_err() {
+                                return again;
+                            }
+                            let len = u32_at(&a, 0) as usize;
+                            if c.read_exact(&mut a[48..len]).is_err() {
+                                return again;
+                            }
+                            assert_eq!(u64::from_le_bytes(a[16..24].try_into().unwrap()), *next, "out of order");
+                            let replayed = a[5] & RESP_REPLAYED != 0;
+                            match (a[6], replayed) {
+                                (0, false) => {}
+                                (0, true) => again[0] += 1,
+                                (13, true) => again[1] += 1,
+                                s => panic!("number {next}: {s:?}"),
+                            }
+                            assert!(!replayed || *next <= before, "number {next} is new");
+                            *next += 1;
+                            *sent = (*sent).max(*next + WINDOW - 1);
+                            if c.write_all(&frame(*next + WINDOW - 1)).is_err() {
+                                return again;
+                            }
+                        }
+                    })
+                })
+                .collect();
+            std::thread::sleep(life);
+            e.child.kill().unwrap();
+            for t in all {
+                let [r, o] = t.join().unwrap();
+                (replays, old) = (replays + r, old + o);
+            }
+        });
+    }
+    let mut e = Client::start(&cxx, &dir, &auth, 2);
+    let mut done = 0;
+    for (shard, id, session, next, sent) in clients {
+        e.entry = shard;
+        for n in next..=sent {
+            let r = e.call(EXEC, SEQUENCED, OP_DEPOSIT, id, 0, &numbered(session, n, &amount_args(n as i64, 1)));
+            assert!(matches!(r.status, Status::Ok | Status::ReplayedOld), "number {n}: {r:?}");
+        }
+        let r = e.call(EXEC, 0, OP_GET_BALANCE, id, 0, &[]);
+        assert_eq!((r.version, &r.result[..8]), (1 + sent, &(sent * (sent + 1) / 2).to_le_bytes()[..]), "of {sent}");
+        done += sent;
+    }
+    eprintln!("{done} deposits, {replays} + {old} answered from a session");
+    assert!(done > 1000 && replays > 0 && old > 0, "{done} {replays} {old}");
 }

@@ -10,11 +10,13 @@ pub mod clock;
 pub mod conn;
 mod crc32c;
 mod id;
+mod index;
 pub mod lease;
 mod node;
 pub mod pacer;
 mod part;
 pub mod ring;
+mod session;
 mod shard;
 mod space;
 mod sys;
@@ -30,9 +32,13 @@ pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
 pub use id::{IdMap, ObjectId, SLOTS};
+pub use index::MAX_KEY;
 #[doc(hidden)]
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
+#[doc(hidden)]
+pub use session::request_hash;
+pub use session::{Seq, now_s};
 pub use shard::{
     Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
     init, init_with, owner, recover, replay,
@@ -43,7 +49,8 @@ pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
 #[doc(hidden)]
-pub use sys::{allowed_cpus, block_stop_signals, pin_to_cpu, set_backlog, wait_stop_signal};
+pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
+pub use types::is_index;
 #[doc(hidden)]
 pub use xxh3::hash;

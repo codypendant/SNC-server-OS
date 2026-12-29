@@ -5,7 +5,10 @@
 
 test_server_cli.py : pass
 test_missing_log.py : pass
-test_retry_refund.py : needs sessions, transfers
+test_retry_refund.py retry : pass
+test_retry_refund.py legacy : pass
+test_retry_refund.py refund : needs transfers
+test_retry_refund.py gone : needs transfers
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
@@ -22,14 +25,14 @@ test_listen_exposure.py l3_audit : pass
 test_listen_exposure.py l4_refusals : needs clusters, replication, witnesses
 test_listen_exposure.py l5_control : needs clusters
 test_space_n1.py : needs clusters, replication
-test_system_objects.py session : needs sessions; seen AssertionError: 4
+test_system_objects.py session : pass
 test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : needs debug hooks, transfers
-test_net_bench_rate.py : needs transfers, index
+test_net_bench_rate.py : needs transfers
 test_net_bench_verify.py : needs transfers
-test_index_wire.py : needs index, replication, debug hooks
+test_index_wire.py : needs replication, debug hooks
 
 test_snc_bench_cli.py : needs replication
 test_lease_witness.py : needs replication, clusters

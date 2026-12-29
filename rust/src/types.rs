@@ -1,4 +1,4 @@
-use crate::account;
+use crate::{account, session};
 
 /// Wire values match the C++ engine's `snc::Status` (include/snc/types.h).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -12,6 +12,9 @@ pub enum Status {
     VersionConflict = 5,
     App = 6,
     Overloaded = 9,
+    ReplayedOld = 13,
+    NotOwner = 14,
+    SessionExpired = 20,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,6 +42,8 @@ pub struct OpDesc {
     pub apply: Apply,
 }
 
+type KeyOf = fn(payload: &[u8]) -> &[u8];
+
 pub struct TypeDesc {
     pub type_id: u32,
     pub schema_ver: u16,
@@ -49,24 +54,38 @@ pub struct TypeDesc {
     pub create_op: u32,
     pub delete_op: Option<u32>,
     pub ops: &'static [OpDesc],
+    /// Its index, at most one type's yet: the index's ID, and an object's key in it.
+    pub index: Option<(u32, KeyOf)>,
 }
 
 impl TypeDesc {
+    /// The key of an object in the index; empty: it is not in one.
+    pub fn key<'a>(&self, payload: &'a [u8]) -> &'a [u8] {
+        self.index.map_or(&[], |(_, key)| key(payload))
+    }
+
     pub fn op(&self, op_id: u32) -> Option<&'static OpDesc> {
         self.ops.iter().find(|o| o.op_id == op_id)
     }
 }
 
-static TYPES: &[&TypeDesc] = &[&account::TYPE];
+static TYPES: &[&TypeDesc] = &[&account::TYPE, &session::TYPE];
+
+/// Types below it are the runtime's own: no client makes, changes or deletes one.
+pub const FIRST_USER_TYPE: u32 = 256;
 
 /// The type list of every checkpoint: ID, schema version and name. C++ refuses one that names a type otherwise.
-/// This build keeps no object of the last two yet.
+/// This build keeps no object of the last one yet.
 pub const CATALOG: [(u32, u16, &str); 3] =
-    [(account::TYPE_ID, 1, "Account"), (1, 1, "System.Session"), (2, 1, "System.SlotState")];
+    [(account::TYPE_ID, 1, "Account"), (session::TYPE_ID, 1, "System.Session"), (2, 1, "System.SlotState")];
 
 /// The largest record any type can have.
 pub fn largest_record() -> usize {
     TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()
+}
+
+pub fn is_index(id: u32) -> bool {
+    TYPES.iter().any(|t| t.index.is_some_and(|i| i.0 == id))
 }
 
 pub fn type_desc(type_id: u32) -> Option<&'static TypeDesc> {

@@ -135,13 +135,13 @@ fn whole_space(tag: &str) -> TestDir {
     dir
 }
 
-/// Read and written alike. What it holds, this build cannot serve yet: a session is refused by name.
+/// Read and written alike. What it holds, this build cannot serve yet: a slot record is refused by name.
 #[test]
 fn a_checkpoint() {
     let dir = whole_space("vec-ckpt");
     let before = snapshot(dir.path());
     match recover(dir.path()) {
-        Err(OpenError::Unsupported(m)) => assert!(m.contains("is of type 1 (System.Session)"), "{m}"),
+        Err(OpenError::Unsupported(m)) => assert!(m.contains("is of type 2 (System.SlotState)"), "{m}"),
         r => panic!("{:?}", r.map(|_| ())),
     }
     let uuid = std::array::from_fn(|i| 0x10 + i as u8);
