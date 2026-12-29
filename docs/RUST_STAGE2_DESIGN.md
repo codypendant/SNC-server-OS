@@ -179,7 +179,8 @@ So Rust must never take its first checkpoint over a log it cannot judge. Two rul
 **Added with slice B: generation 2 as the newest copy.** It names checkpoint 1 and has no lease, and a crash can leave it
 in one file only. The proof is then that slot 1 of `superblock.b` still holds a valid generation 1: generation 3, the
 first with a lease, is written there last, and clients wait for it. Without that proof Rust refuses. Limit: generation 3
-is not missed if its synced write to `b` was lost **and** its copy in `a` is damaged.
+goes unnoticed if its synced write to `b` was lost, so that generation 1 is back there, **and** its copy in `a` is
+damaged.
 
 Then the normal repair (crash design rule 4) copies generation 1 to the file that lacks it, and the first start goes on
 under the same generation. The repair writes only slot 1, so a crash inside it leaves the proof as it was. Without the
