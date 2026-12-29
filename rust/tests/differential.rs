@@ -1783,8 +1783,49 @@ fn sessions_expire_as_in_the_cxx_engine() {
     }
 }
 
-/// Clients that pipeline numbered deposits while the server is killed, over and over, and by turns replaced with the
-/// other engine. Each sends again, with the same numbers, what it has no answer to. Every deposit is made once.
+/// The time of day jumps an hour ahead just after the start: no session goes before the server has run for the time to
+/// live. Afterwards one that nobody used since the jump does.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_clock_step_ends_no_session_early_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("step-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let so = w.path().join("step.so");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/step_clock.c");
+    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
+    for (bin, name) in [(&*cxx, "c"), (Path::new(RUST), "r")] {
+        let [step, sh] = ["step", "sh"].map(|n| w.path().join(format!("{name}.{n}")));
+        let text = "#!/bin/sh\nSTEP=STEP_FILE LD_PRELOAD=SO exec BIN \"$@\"\n";
+        let text = text.replace("STEP_FILE", step.to_str().unwrap()).replace("SO ", &format!("{} ", so.display()));
+        std::fs::write(&sh, text.replace("BIN", bin.to_str().unwrap())).unwrap();
+        std::fs::set_permissions(&sh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let flags = ["--checkpoint-s", "0.1", "--session-ttl-s", "2"];
+        let mut e = Client::start_with(&sh, &w.path().join(name), &auth, 1, &flags);
+        let started = Instant::now();
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"", b"")).id;
+        let [idle, used] = [(); 2].map(|_| e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id);
+        std::fs::File::create(&step).unwrap().set_len(3600).unwrap();
+        let mut deposit = |session| {
+            let r = e.call(EXEC, SEQUENCED, OP_DEPOSIT, id, 0, &numbered(session, 1, &amount_args(1, 1)));
+            (r.status, r.replayed)
+        };
+        assert_eq!(deposit(used), (Status::Ok, false));
+        std::thread::sleep(Duration::from_millis(1500).saturating_sub(started.elapsed()));
+        assert_eq!(deposit(used), (Status::Ok, true));
+        let done = e.fact("HEALTH", "ckpt_done");
+        assert!(done > 3 && e.call(EXEC, 0, OP_GET, idle, 0, &[]).status == Status::TypeMismatch, "{name} {done}");
+        while e.call(EXEC, 0, OP_GET, idle, 0, &[]).status == Status::TypeMismatch {
+            assert!(started.elapsed() < Duration::from_secs(10), "{name}: the step did not reach the server");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+/// Clients pipeline numbered deposits while the server is killed over and over, and at times replaced with the other
+/// engine. Each sends again, with the same numbers, what it has no answer to. Every deposit is made once.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn numbered_requests_run_once_across_kills_and_engines() {
