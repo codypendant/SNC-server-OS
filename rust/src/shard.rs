@@ -842,7 +842,12 @@ impl Shard {
     }
 
     fn durable(&self, lsn: u64) -> bool {
-        self.wal.as_ref().is_none_or(|w| lsn <= w.durable_lsn())
+        lsn <= self.on_disk()
+    }
+
+    /// What nothing need wait for: in memory, everything.
+    fn on_disk(&self) -> u64 {
+        self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn)
     }
 
     pub fn term(&self) -> u64 {
@@ -981,7 +986,7 @@ impl Shard {
             self.unhold(WAITER);
         }
         self.index.settle(self.durable_lsn());
-        self.follow_ups.settle(self.durable_lsn());
+        self.follow_ups.settle(self.on_disk());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -1478,7 +1483,7 @@ impl Shard {
         }
         let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
         if let Some(what) = sends {
-            self.follow_ups.begin(id, second, what, lsn, self.durable_lsn());
+            self.follow_ups.begin(id, second, what, lsn, self.on_disk());
         }
         Ok((version, lsn))
     }
@@ -1524,7 +1529,7 @@ impl Shard {
         let answer = self.follow_up_answer(i);
         let Some((what, lsn)) = answer else { return self.follow_ups.end(&i) };
         let back = Item { source: i.target, target: i.source, what, origin: i.origin };
-        self.follow_ups.send(back, lsn, self.durable_lsn());
+        self.follow_ups.send(back, lsn, self.on_disk());
     }
 
     /// What goes back to its source, and the record that reflects.
@@ -1571,7 +1576,7 @@ impl Shard {
             // What it shows now may be newer than its last record, so it waits for the log as it stands.
             let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
             for (target, what) in o.unfinished() {
-                self.follow_ups.begin(source, target, what, lsn, self.durable_lsn());
+                self.follow_ups.begin(source, target, what, lsn, self.on_disk());
             }
         }
         for _ in 0..self.follow_ups.counts().staged {
