@@ -7,7 +7,11 @@ set -euo pipefail
 VERSION=3.5.10
 SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 WAIVED='CVE-2026-120664 2027-02-09 8f8b6a7e33f90fdac5c9b9e7f8cfd4657fbc5b529c88bfe014205802111463a4 RFC 3779 cost needs a verify callback that accepts errors; tls.cpp verify() accepts none
-CVE-2026-95690 2027-02-09 58b801de7094b1e92bb0d0dfb9efa1e27194b44282f89e359261c1dd48536514 DTLS only; SNC speaks TLS 1.3 only'
+CVE-2026-95690 2027-02-09 58b801de7094b1e92bb0d0dfb9efa1e27194b44282f89e359261c1dd48536514 DTLS only; SNC speaks TLS 1.3 only
+CVE-2026-72896 2027-02-09 ee75ff4e6f3831fecc7b3240937053820af33424740d913421d5ccca1f8b5b5e direct EVP use of CCM, key before parameters; SNC uses no EVP cipher, TLS is not affected
+CVE-2026-107495 2027-02-09 8bed4ae15d770e00ac54f1f0f2f0121a3f35360afd903405ebe692719302833d direct EVP use of CCM, AAD in several calls; SNC uses no EVP cipher, TLS is not affected
+CVE-2026-133887 2027-02-09 9e9915ea9d7ec93772cd060ae19c12709fd7b6c539febf0852f7171f6d1e8464 RSA X9.31 padding only; SNC never selects it
+CVE-2026-136763 2027-02-09 187ce0c498a979d73c526d0162de0ef9031b0fb8caa5d831e0aa528b5f5ae5dc GOST key exchange on TLS 1.2 or earlier; SNC speaks TLS 1.3 only'
 
 # Fails unless the CVE JSON in $1 is usable and none of it covers version $2, except a WAIVED ID on or before its
 # expiry (date $3, default today) whose file still has the recorded sha256.
