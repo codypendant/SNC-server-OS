@@ -11,13 +11,14 @@ use std::time::{Duration, Instant};
 use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
 use crate::clock::now_ns;
 use crate::id::{IdMap, Minter, ObjectId};
+use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
 use crate::types::{
-    Apply, CATALOG, FIRST_USER_TYPE, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc,
+    Apply, CATALOG, FIRST_USER_TYPE, OpDesc, Reject, Status, TypeDesc, is_index, largest_record, op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
@@ -101,6 +102,11 @@ impl Object {
         self.last_lsn
     }
 
+    /// Its key in the index.
+    fn key(&self) -> &[u8] {
+        type_desc(self.type_id).expect("objects have registered types").key(&self.payload)
+    }
+
     /// As a checkpoint holds it. None: deleted.
     pub(crate) fn image(&self, id: ObjectId) -> Option<Record<'_>> {
         (!self.deleted).then_some(Record {
@@ -149,6 +155,7 @@ pub struct Shard {
     shards: u16,
     objects: IdMap<Object>,
     tombstones: VecDeque<(ObjectId, u64)>,
+    index: Index,
     /// The newest connection that used each session held here (AFR-R-62).
     newest: IdMap<u64>,
     minter: Minter,
@@ -726,10 +733,15 @@ impl Shard {
         }
         let shard = |(s, (objects, end)): (u16, Recovered)| {
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
+            let mut index = Index::default();
+            for (id, o) in &objects {
+                index.insert(o.key(), *id);
+            }
             Ok(Shard {
                 id: s,
                 shards,
                 objects,
+                index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
                 minter: Minter::new(block.lo + u64::from(s)),
@@ -769,6 +781,7 @@ impl Shard {
             id,
             shards,
             objects: IdMap::default(),
+            index: Index::default(),
             tombstones: VecDeque::new(),
             newest: IdMap::default(),
             minter: Minter::new(block.lo + u64::from(id)),
@@ -893,6 +906,7 @@ impl Shard {
             self.tombstones.pop_front();
             self.unhold(WAITER);
         }
+        self.index.settle(self.durable_lsn());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -932,6 +946,46 @@ impl Shard {
     /// None in memory.
     pub fn wal(&self) -> Option<&Writer> {
         self.wal.as_ref()
+    }
+
+    /// Up to `max` objects of this shard with that key in the index, as the answer's result. It waits for every change
+    /// it reflects (AFR-R-36).
+    pub fn lookup(&mut self, index_id: u32, key: &[u8], max: usize) -> Pending {
+        if !is_index(index_id) || key.len() > MAX_KEY {
+            return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
+        }
+        let (ids, mut wait) = self.index.find(key);
+        let mut found = Vec::new();
+        for id in ids.iter().take(max) {
+            wait = wait.max(self.objects[id].last_lsn);
+            found.extend_from_slice(&id.to_bytes());
+        }
+        if !self.durable(wait) && !self.admit(0, WAITER + found.len() as u64) {
+            return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+        }
+        let mut p = self.reply(Status::Ok, ObjectId::NULL, 0, wait);
+        p.reply.result = found;
+        p
+    }
+
+    pub fn index_pending(&self) -> usize {
+        self.index.pending()
+    }
+
+    /// Counts what a lookup in several shards keeps until it is answered; false: there is no room.
+    pub fn keep(&mut self, bytes: u64) -> bool {
+        let held = self.stats.waiter_bytes;
+        if self.wal.is_some() && held != 0 && held + bytes > self.admission.waiter_bytes {
+            self.stats.refused_waiter += 1;
+            return false;
+        }
+        self.stats.waiter_bytes += bytes;
+        self.stats.waiter_bytes_peak = self.stats.waiter_bytes_peak.max(self.stats.waiter_bytes);
+        true
+    }
+
+    pub fn let_go(&mut self, bytes: u64) {
+        self.stats.waiter_bytes -= bytes;
     }
 
     fn hold(&mut self, bytes: u64) {
@@ -1159,6 +1213,7 @@ impl Shard {
         self.stats.payload_bytes += payload.len() as u64;
         let mut o = Object { type_id, schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
         let lsn = o.log(&mut self.wal, RecType::Create, id, 0);
+        self.index.insert(o.key(), id);
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
         self.reply(Status::Ok, id, 1, lsn)
     }
@@ -1235,6 +1290,9 @@ impl Shard {
                 if opts.allow_undurable { 0 } else { lsn }
             }
             Apply::Mutate(apply) => {
+                let mut old = [0; MAX_KEY];
+                let n = t.key(&obj.payload).len();
+                old[..n].copy_from_slice(t.key(&obj.payload));
                 apply(&mut obj.payload, args, &mut result);
                 debug_assert!((t.check)(&obj.payload));
                 version += 1;
@@ -1247,6 +1305,11 @@ impl Shard {
                     obj
                 };
                 lsn = obj.log(&mut self.wal, RecType::Update, id, 0);
+                let key = t.key(&obj.payload);
+                if key != &old[..n] {
+                    self.index.remove(&old[..n], id, if self.wal.is_some() { lsn } else { 0 });
+                    self.index.insert(key, id);
+                }
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
@@ -1295,9 +1358,12 @@ impl Shard {
         let obj = self.objects.get_mut(&id).unwrap();
         obj.version += 1;
         obj.deleted = true;
-        self.stats.payload_bytes -= std::mem::take(&mut obj.payload).len() as u64;
+        let payload = std::mem::take(&mut obj.payload);
+        self.stats.payload_bytes -= payload.len() as u64;
         let version = obj.version;
         let lsn = obj.log(&mut self.wal, RecType::Delete, id, 0);
+        let key = type_desc(obj.type_id).unwrap().key(&payload);
+        self.index.remove(key, id, if self.wal.is_some() { lsn } else { 0 });
         if self.durable(lsn) {
             self.objects.remove(&id); // in memory
         } else {

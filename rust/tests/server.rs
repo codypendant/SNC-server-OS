@@ -450,7 +450,7 @@ fn the_admission_flags_reach_the_shard() {
     }
 }
 
-/// Requests between shards are on their way when it is told to stop: it ends, as C++'s Engine::stop may not, and
+/// Requests and lookups between shards are on their way when it is told to stop: it ends, as C++'s Engine::stop may not, and
 /// loses no acknowledged write.
 #[test]
 fn it_stops_with_requests_between_shards_on_their_way() {
@@ -468,8 +468,13 @@ fn it_stops_with_requests_between_shards_on_their_way() {
                 // Only this client writes this object, through a shard that does not own it.
                 let (id, mut c) = (ids[usize::from(s)], srv.connect_to((s + 1) % 4));
                 std::thread::spawn(move || {
-                    let out: Vec<u8> =
-                        (0..64).flat_map(|i| frame(1, 0, OP_DEPOSIT, i, id, 0, &account::amount_args(1, 0))).collect();
+                    let find = [&1u32.to_le_bytes()[..], &[0; 4], b"a@b"].concat();
+                    let out: Vec<u8> = (0..64)
+                        .flat_map(|i| match i % 8 {
+                            0 => frame(6, 0, account::EMAIL_INDEX, i, ObjectId::NULL, 0, &find),
+                            _ => frame(1, 0, OP_DEPOSIT, i, id, 0, &account::amount_args(1, 0)),
+                        })
+                        .collect();
                     let mut last = 0;
                     while c.write_all(&out).is_ok() {
                         for _ in 0..64 {
@@ -481,7 +486,7 @@ fn it_stops_with_requests_between_shards_on_their_way() {
                             if c.read_exact(&mut vec![0u8; body]).is_err() {
                                 return last;
                             }
-                            if b[6] == 0 {
+                            if b[6] == 0 && b[16] % 8 != 0 {
                                 last = u64::from_le_bytes(b[40..48].try_into().unwrap());
                             }
                         }

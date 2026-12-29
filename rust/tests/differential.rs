@@ -31,6 +31,7 @@ const CREATE: u8 = 2;
 const DELETE: u8 = 3;
 const TOPOLOGY: u8 = 4;
 const CLUSTER: u8 = 5;
+const INDEX: u8 = 6;
 const OPEN: u8 = 7;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
@@ -114,7 +115,7 @@ impl Client {
         conn.read_exact(&mut result).unwrap();
         let (id, shards) = (ObjectId::from_bytes(&h[24..40]), self.conns.len() as u16);
         assert_eq!(u16::from_le_bytes(h[10..12].try_into().unwrap()), owner(id, shards));
-        let foreign = !matches!(kind, TOPOLOGY | CLUSTER | OPEN)
+        let foreign = !matches!(kind, TOPOLOGY | CLUSTER | INDEX | OPEN)
             && (kind != CREATE || !target.is_null())
             && usize::from(owner(target, shards)) != self.entry;
         assert_eq!(h[5] & RESP_FORWARDED != 0, foreign, "kind {kind} for {target} at shard {}", self.entry);
@@ -226,7 +227,13 @@ fn flags(o: &ExecOptions) -> u8 {
         | (if o.durability == Durability::Applied { APPLIED } else { 0 })
 }
 
+/// Keys of the index that several accounts have.
+const SHARED: [&[u8]; 4] = [b"a", b"a@b", &[0; 7], &[b'x'; 64]];
+
 fn email(rng: &mut Rng) -> Vec<u8> {
+    if rng.chance(50) {
+        return SHARED[rng.below(4) as usize].to_vec();
+    }
     let n = if rng.chance(3) { 65 + rng.below(10) } else { rng.below(65) };
     rng.bytes(n as usize)
 }
@@ -563,7 +570,22 @@ fn compare(
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
     let mut versions: Vec<u64> = Vec::new();
     let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+    let (mut looked, mut found) = (0, 0);
     for step in 0..3000 {
+        if rng.chance(10) {
+            c.entry = rng.below(shards.into()) as usize;
+            r.entry = c.entry;
+            let (cids, rids): (Vec<_>, Vec<_>) = handles.iter().copied().unzip();
+            let key = if rng.chance(90) { SHARED[rng.below(4) as usize].to_vec() } else { email(rng) };
+            let [a, b] = [find(c, &cids, &key, 4096), find(r, &rids, &key, 4096)];
+            assert_eq!(a, b, "{shards} shards, step {step}: key {key:?}");
+            // With less room, that many of them: which is up to the engine.
+            let max = 1 + rng.below(20) as u32;
+            let [few, less] = [find(c, &cids, &key, max), find(r, &rids, &key, max)];
+            assert_eq!([few.len(), less.len()], [a.len().min(max as usize); 2]);
+            assert!(less.iter().all(|i| a.contains(i)));
+            (looked, found) = (looked + 1, found + a.len());
+        }
         let mut q = generate(rng, handles.len(), &versions);
         let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
         let (mut ct, mut rt) = match q.handle {
@@ -631,6 +653,7 @@ fn compare(
     {
         assert!(seen.contains_key(&(status, replayed)) || shards == 1 && status == Status::NotOwner, "{status:?}");
     }
+    assert!(looked > 200 && found > 1000, "{looked} {found}");
     // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
     for s in 0..shards.into() {
         (c.entry, r.entry) = (s, s);
@@ -640,7 +663,39 @@ fn compare(
     let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
     let want = all(c, &cids);
     assert_eq!(all(r, &rids), want);
+    assert_eq!(index(c, &cids), index(r, &rids));
     (cids, rids, want, sessions)
+}
+
+/// Which of `ids` a lookup names, in their order; and how many it may name.
+fn find(e: &mut Client, ids: &[ObjectId], key: &[u8], max: u32) -> Vec<usize> {
+    let args = [&max.to_le_bytes()[..], &[0; 4], key].concat();
+    let r = e.call(INDEX, 0, EMAIL_INDEX, ObjectId::NULL, 0, &args);
+    assert_eq!((r.status, r.version, r.durable, r.replayed), (Status::Ok, 0, false, false));
+    let mut named: Vec<usize> = r
+        .result
+        .chunks_exact(16)
+        .map(|id| ids.iter().position(|i| i.to_bytes() == id).expect("not one of ours"))
+        .collect();
+    named.sort();
+    named.dedup();
+    assert_eq!(named.len() * 16, r.result.len(), "an object twice");
+    named
+}
+
+/// Every shared key, asked of every shard.
+fn index(e: &mut Client, ids: &[ObjectId]) -> Vec<Vec<usize>> {
+    let mut keys = SHARED.to_vec();
+    keys.push(b"");
+    let shards = e.conns.len();
+    let ask = |entry| {
+        e.entry = entry;
+        keys.iter().map(|k| find(e, ids, k, 4096)).collect::<Vec<_>>()
+    };
+    let mut each: Vec<_> = (0..shards).map(ask).collect();
+    each.dedup();
+    assert_eq!(each.len(), 1, "the shards do not agree");
+    each.pop().unwrap()
 }
 
 fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
@@ -664,10 +719,12 @@ fn several_shards_answer_as_the_cxx_engine() {
         let mut r = Client::start(rust, rd.path(), &auth, shards);
         let (cids, rids, want, sessions) = compare(&mut c, &mut r, shards, false, &mut rng);
         drop((c, r));
+        let mut by_key = None;
         for (which, bin, dir, ids) in [(0, &*cxx, cd.path(), &cids), (1, rust, rd.path(), &rids)] {
             let mut e = Client::start(bin, dir, &auth, shards);
             sessions.iter().for_each(|s| s.again(&mut e, which));
             assert_eq!(all(&mut e, ids), want);
+            assert_eq!(*by_key.get_or_insert_with(|| index(&mut e, ids)), index(&mut e, ids));
         }
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
         let mut refusals = None;
@@ -677,6 +734,7 @@ fn several_shards_answer_as_the_cxx_engine() {
             let mut c = Client::start(bin, rd.path(), &auth, shards);
             sessions.iter().for_each(|s| s.again(&mut c, 1));
             assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
+            assert_eq!(*by_key.as_ref().unwrap(), index(&mut c, &rids));
             let refused: Vec<Answer> = rids
                 .iter()
                 .take(40)
@@ -826,6 +884,20 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
     for (target, session) in (0..36).map(|i| (i % 6, i / 6)) {
         ask(1, target, DELETE, SEQUENCED, 0, 7, Some((session, n)), &[]);
     }
+    let mut key = vec![0; 8 + 257];
+    for max in [0u32, 1, 2, 4096, 4097, u32::MAX] {
+        for reserved in [0, 1, 255] {
+            key[..4].copy_from_slice(&max.to_le_bytes());
+            key[7] = reserved;
+            for len in [0, 1, 7, 8, 9, 8 + 256, 8 + 257] {
+                for index in [EMAIL_INDEX, 0, 2, 0x8000_0001, 0x8000_0002] {
+                    for flags in [0, 1, 2, 4, 128] {
+                        same(max as usize % 2, 0, INDEX, flags, index, 0, &key[..len]);
+                    }
+                }
+            }
+        }
+    }
     for entry in [0, 1] {
         for target in 0..6 {
             for a in args {
@@ -857,6 +929,8 @@ const COUNTED: &[&str] = &[
     "refused_wal_buffer",
     "refused_ring",
     "refused_pending",
+    "gather_overloaded",
+    "index_pending",
     "waiters_now",
     "waiters_peak",
     "waiter_bytes_now",
@@ -1658,6 +1732,88 @@ fn checkpoint_flags_are_refused_with_the_same_words() {
     alike(&["--ckpt-walk-min-us", "70", "--ckpt-walk-max-us", "65"], "0");
     alike(&["--ckpt-walk-max-us", "160", "--ckpt-walk-ceiling-us", "155"], "0");
     ["257", "x", "-1"].iter().for_each(|t| alike(&["--port", "1"], t));
+}
+
+/// A lookup is answered whole or refused: with a shard that stalls, and with too little room for what the others found or
+/// for one more lookup. Nothing it kept stays counted.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn lookups_wait_and_are_refused_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("lookups");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let one = |bin: &Path, name: &str| {
+        let flags = ["--waiter-budget-bytes", "1600", "--debug-admin"];
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &flags);
+        let mut ids = Vec::new();
+        for (key, each) in [(&b"few"[..], 60), (b"many", 150), (b"one-sided", 0)] {
+            for i in 0..2 * each {
+                e.entry = i % 2;
+                ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, key, b"n")).id);
+            }
+        }
+        e.entry = 1;
+        for _ in 0..200 {
+            ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"one-sided", b"n")).id);
+        }
+        // The other shard waits for its own room first; what it sends needs none here if it is the last part.
+        for (key, entry, status, n) in [
+            ("few", 0, 0, 120),
+            ("many", 0, 9, 0),
+            ("few", 1, 0, 120),
+            ("one-sided", 0, 0, 200),
+            ("one-sided", 1, 9, 0),
+        ] {
+            e.entry = entry;
+            let a = ask(&mut e.conns[entry], &lookup(key, 4096)).unwrap();
+            assert_eq!((a[6], a.len()), (status, 48 + 16 * n), "{name}: {key} at shard {entry}");
+        }
+        e.entry = 0;
+        assert_eq!(find(&mut e, &ids, b"many", 20).len(), 20);
+
+        e.conns[1].set_nodelay(true).unwrap();
+        assert_eq!(e.admin("DEBUG STALL 1 400"), "OK");
+        let begun = Instant::now();
+        let topology = [&[48, 0, 0, 0, TOPOLOGY][..], &[0; 43]].concat();
+        e.conns[0].write_all(&[lookup("few", 4096), topology].concat()).unwrap();
+        // The shard asked goes on meanwhile.
+        for (n, late) in [(8 + 2 * 4096, false), (120 * 16, true)] {
+            let mut a = vec![0; 48 + n];
+            e.conns[0].read_exact(&mut a).unwrap();
+            assert_eq!((u32_at(&a, 0) as usize, a[6]), (48 + n, 0), "{name}");
+            assert_eq!(begun.elapsed() > Duration::from_millis(300), late, "{name}: {:?}", begun.elapsed());
+        }
+
+        // There is room for the start of so many only.
+        assert_eq!(e.admin("DEBUG STALL 1 400"), "OK");
+        let mut c = e.conns[0].try_clone().unwrap();
+        let all = lookup("nobody", 1).repeat(3000);
+        let send = std::thread::spawn(move || c.write_all(&all).unwrap());
+        let mut counts = [0; 2];
+        for _ in 0..3000 {
+            let mut a = [0; 48];
+            e.conns[0].read_exact(&mut a).unwrap();
+            assert!(matches!(a[6], 0 | 9) && u32_at(&a, 0) == 48, "{name}: {a:?}");
+            counts[usize::from(a[6] == 9)] += 1;
+        }
+        send.join().unwrap();
+        std::thread::sleep(Duration::from_millis(20)); // the last values are published
+        for still in ["waiters_now", "waiter_bytes_now", "pending_now", "index_pending"] {
+            assert_eq!(e.fact("GAUGES", &format!("s0.{still}")), 0, "{name}: {still}");
+        }
+        (counts, e.fact("GAUGES", "s0.refused_waiter"))
+    };
+    let both = [(&*cxx, "c"), (Path::new(RUST), "r")].map(|(bin, name)| one(bin, name));
+    assert_eq!(both, [([25, 2975], 2976); 2]);
+}
+
+fn lookup(key: &str, max: u32) -> Vec<u8> {
+    let args = [&max.to_le_bytes()[..], &[0; 4], key.as_bytes()].concat();
+    let mut f = exec(EMAIL_INDEX, ObjectId::NULL, &args);
+    f[4] = INDEX;
+    f
 }
 
 /// A frame and its answer; None: the connection was closed instead.

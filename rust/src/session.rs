@@ -20,6 +20,7 @@ pub static TYPE: TypeDesc = TypeDesc {
     create_op: 1,
     delete_op: None,
     ops: &[], // only the runtime makes, changes and deletes one
+    index: None,
 };
 
 /// A request's number in a session.
