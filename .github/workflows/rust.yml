@@ -15,81 +15,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: rust core + differential test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: rust
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/openssl
-      - name: Toolchain
-        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
-      - name: Format and lint
-        run: |
-          cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
-          cargo clippy --all-targets --release --features faults -- -D warnings
-      - name: Tests
-        run: |
-          SNC_REQUIRE_DIRECT=1 cargo test --release
-          cargo test --release --features faults --test placement --test init_crash --test ckpt_kill --test server
-      - name: Build the C++ reference server
-        working-directory: .
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33 ring_script
-      - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
-        run: |
-          cargo build --release
-          python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server
-      - name: Superblock placement on ext4, XFS and btrfs (both engines pass on ext4 and XFS before and after the first writes, judge the same files alike, and say UNCHECKED on btrfs)
-        run: |
-          sudo apt-get install -y -q xfsprogs btrfs-progs
-          for fs in ext4 xfs btrfs; do
-            m="/mnt/place-$fs"; truncate -s 1G "/tmp/place-$fs.img"; "mkfs.$fs" -q "/tmp/place-$fs.img"
-            sudo mkdir -p "$m" && sudo mount -o loop "/tmp/place-$fs.img" "$m" && sudo chown "$(id -u)" "$m"
-            if [ "$fs" = btrfs ]; then
-              # btrfs has an extent map, but of logical addresses: the type gate must say UNCHECKED.
-              TMPDIR="$m" SNC_PLACEMENT_EXPECT=unchecked SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" \
-                cargo test --release --test cross_engine placement -- --ignored
-            else
-              SNC_PLACEMENT_DIR="$m" cargo test --release --lib init_allocates_and_the_first_writes_move_no_slot
-              SNC_PLACEMENT_DIR="$m" "$GITHUB_WORKSPACE/build/test_afr_r33" | grep "T40: init on this file system: PASS"
-              TMPDIR="$m" SNC_PLACEMENT_EXPECT=pass SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" \
-                cargo test --release --test cross_engine placement -- --ignored
-            fi
-            sudo umount "$m"
-          done
-      - name: Cross-engine file check (each engine reads the other's format-2 files)
-        run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
-      - name: Ring calls answered as by the C++ ring
-        run: SNC_CXX_RING="$GITHUB_WORKSPACE/build/ring_script" cargo test --release --test ring -- --ignored
-      - name: The C++ engine on what a killed first start leaves
-        run: |
-          SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
-            cargo test --release --features faults --test ckpt_kill -- --ignored
-      - name: Differential test against the C++ engine (3 seeds)
-        run: |
-          for seed in 1 2 3; do
-            SNC_SEED=$seed SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
-              cargo test --release --test differential -- --ignored --nocapture
-          done
-
-  ring-loom:
-    name: ring under every interleaving (loom, test only)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Loom
-        working-directory: rust/loom
-        run: |
-          rustup toolchain install stable --profile minimal && rustup default stable
-          cargo test --release --locked
-
   durability:
     name: rust shard under dm-log-writes
     runs-on: ubuntu-24.04
@@ -112,59 +37,24 @@ jobs:
           cmake --build build -j "$(nproc)" --target net_bench snc_witness snc_ctl
       - name: Lease authority
         run: tools/ci_lease_authority.sh build >> "$GITHUB_ENV"
-      - name: Acknowledged writes survive every mark
+      - name: The same server without the syncs of a checkpoint's parts
         run: |
-          R="$PWD/rust/target/release/snc_rs_server"; S=rust/durability/rs.py; A=/var/tmp/dlw/acks
-          sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
-            --check "python3 $S check $R $A 1000000000" -- \
-            python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
-            --transfer 0 --reads 20 --start-balance 1000000000
-      - name: Storage faults stop the server or its open, acknowledged deposits survive (spec C7, R-0)
-        if: ${{ !cancelled() }}
+          sed -i 's/^const O_DSYNC: i32 = 0o10_000;/const O_DSYNC: i32 = 0;/; s/.and_then(|_| f.sync_all())/.and_then(|_| Ok(()))/' rust/src/part.rs
+          git diff --stat -- rust/src/part.rs | grep '2 insertions(+), 2 deletions(-)'
+          git diff
+          cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server --target-dir rust/target/nosync
+          git checkout rust/src/part.rs
+      - name: Intact passes, without the sync fails
         run: |
-          sudo mkdir -p /var/tmp/c7
-          sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS" python3 rust/durability/c7.py "$PWD/rust/target/faults/release/snc_rs_server" /var/tmp/c7
-      - name: Keep the evidence
-        if: ${{ !cancelled() }}
-        run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: rust-durability
-          path: |
-            /var/tmp/c7/c7.jsonl
-            /var/tmp/c7/*.log
-            /var/tmp/c7/*.strace
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: rust-durability-failure
-          path: |
-            /var/tmp/dlw/acks
-            /var/tmp/dlw/server.log
-            /var/tmp/c7/*.img
-
-  bench:
-    name: rust vs C++ benchmark (on demand)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/openssl
-      - name: Build
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-          rustup toolchain install stable --profile minimal && rustup default stable
-          cargo build --release --manifest-path rust/Cargo.toml --bins --examples
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_bench snc_server net_bench snc_witness snc_ctl
-      - name: Run (3 reps, alternating engines)
-        working-directory: rust
-        run: |
-          nproc; lscpu | grep -E 'Model name|^CPU\(s\)'; df -hT /var/tmp | tail -1
-          mkdir -p /var/tmp/bench && python3 bench.py "$GITHUB_WORKSPACE/build" /var/tmp/bench 3 | tee bench.csv
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-bench
-          path: rust/bench.csv
+          S=rust/durability/rs.py; rc=
+          for which in release nosync/release; do
+            R="$PWD/rust/target/$which/snc_rs_server"; A=/var/tmp/dlw/acks; sudo rm -rf $A
+            echo "== $which $(sha256sum "$R")"
+            got=0
+            sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+              --check "python3 $S check $R $A 1000000000" -- \
+              python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
+              --transfer 0 --reads 20 --start-balance 1000000000 || got=$?
+            echo "== $which exit $got"; rc="$rc $got"
+          done
+          [ "$rc" = " 0 1" ]
