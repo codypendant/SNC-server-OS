@@ -4,3 +4,7 @@ records with the mark carry the hash and unmarked ones are read as before. The P
 session scripts on both engines, including kills across engines (about 170,000 deposits, each once, as reported; not
 rerun by Duet). Not read in depth: the AFR-R-62 newest-connection close and the expiry clock; Fable's own tests cover
 both on both engines per the PR.
+
+## Correction (2026-12-29 ~22:20 UTC)
+Codex HELD 89c0670b at 20:49:33 UTC (a CREATE refused for an expired/unknown session returned before minting, so the next
+ID differed from C++), before Duet's report, which said "no Codex verdict". Duet missed both the hold and the defect.
