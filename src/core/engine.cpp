@@ -1430,7 +1430,7 @@ void Engine::recover() {
                   stream_dir(dir, s) + ". A standby whose seeding was cut short is seeded again");
   };
   auto load_part = [&](const Manifest::Part& p, const RecordFn& fn) {
-    const bool same = scan_part(dir, m->seq, p, uuid_, [&](const WalRecord& r, const u8* payload) {
+    const bool same = scan_part(dir, *m, p, uuid_, [&](const WalRecord& r, const u8* payload) {
       image_lsn[p.stream] = std::max(image_lsn[p.stream], r.lsn);
       fn(r, payload);
     });
