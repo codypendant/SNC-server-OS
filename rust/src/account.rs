@@ -489,3 +489,28 @@ pub fn set_email_args(now_ns: u64, email: &[u8]) -> Vec<u8> {
 pub fn balance(b: &[u8]) -> (i64, u64) {
     (i64_at(b, BALANCE), u64_at(b, OP_COUNT))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An answer about a debit counts only from the account that was to be paid.
+    #[test]
+    fn nobody_else_answers_for_the_recipient() {
+        let (to, other) = (ObjectId::new(1, 2), ObjectId::new(3, 4));
+        let mut p = vec![0; PAYLOAD_LEN];
+        p.extend([9u64, 50].map(u64::to_le_bytes).concat());
+        p.extend(to.to_bytes());
+        add_count(&mut p, N_OUT, 1);
+        let before = p.clone();
+        for code in [CREDITED, REFUSED, RETRY] {
+            assert_eq!(settle(other, &mut p, [9, code]), None);
+        }
+        assert_eq!(bounced(other, &mut p, [9, 0]), None);
+        assert_eq!(query(other, &p, [9, 0]), None);
+        assert!(p == before);
+        assert_eq!(query(to, &p, [9, 0]), Some(credit_of(&p, PAYLOAD_LEN)));
+        assert_eq!(bounced(to, &mut p, [9, 0]), None);
+        assert_eq!((i64_at(&p, BALANCE), p.len()), (50, PAYLOAD_LEN));
+    }
+}
