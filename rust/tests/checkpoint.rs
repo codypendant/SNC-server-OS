@@ -6,6 +6,7 @@ mod common;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -147,6 +148,35 @@ fn another_number_of_shards_moves_the_objects_to_their_owners() {
     fs::write(&manifest, b).unwrap();
     refused(d.path(), 2, "changed too often");
     assert!(all(&start(d.path(), 4).unwrap().1) == want);
+}
+
+#[test]
+fn a_stream_that_goes_leaves_its_torn_tail_counted_and_a_new_history() {
+    let d = TestDir::new("reshard-end");
+    let (_, mut shards) = start(d.path(), 2).unwrap();
+    work(&mut shards, 5, &mut Rng(seed()));
+    drop(shards);
+    let first = *segments(d.path(), 1).unwrap().last().unwrap();
+    let mut log = fs::read(segment(d.path(), 1, first)).unwrap();
+    let end = log.iter().rposition(|&b| b != 0).unwrap().next_multiple_of(BLOCK);
+    log[end..end + 100].fill(7);
+    fs::write(segment(d.path(), 1, first), log).unwrap();
+    // Its LSN 1 was the last of a group that recovery dropped.
+    let file = d.path().join("history");
+    let mut b = fs::read(&file).unwrap();
+    b.truncate(24);
+    b.extend([2u64, 0, 1].iter().flat_map(|n| n.to_le_bytes()));
+    let crc = crc32c(&b);
+    b.extend(crc.to_le_bytes());
+    fs::write(&file, &b).unwrap();
+
+    let entered = Mutex::new(Vec::new());
+    let enter = |s| entered.lock().unwrap().push(s);
+    let (_, shards) = Shard::start(d.path(), &leases(), &seg(4 << 20), 1, enter, |_| Box::new(|| {})).unwrap();
+    assert_eq!(*entered.lock().unwrap(), [0]);
+    assert_eq!(shards[0].torn_tails(), 1);
+    let now = fs::read(&file).unwrap();
+    assert!(now[8..24] != b[8..24] && now[32..48] == [0; 16]);
 }
 
 #[test]
