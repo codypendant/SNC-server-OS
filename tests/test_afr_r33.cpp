@@ -1857,9 +1857,11 @@ void t38_seed_order() {
   const long files = std::max(first("fsync superblock.a"), first("fsync superblock.b"));
   const std::optional<Superblock> sb = read_superblock(sd);
   CHECK(sb.has_value());
-  const std::string seq = ckpt_dir(sd, sb->active_ckpt).substr(sd.size() + 1);
+  // The seed is the primary's checkpoint; the standby has replaced it with its own by now.
+  const std::string seq = ckpt_dir(pd, read_superblock(pd)->active_ckpt).substr(pd.size() + 1);
+  CHECK_EQ(sb->active_ckpt, read_superblock(pd)->active_ckpt + 1);
   std::vector<std::string> ckpt_files;
-  if (DIR* d = ::opendir((sd + "/" + seq).c_str())) {
+  if (DIR* d = ::opendir((pd + "/" + seq).c_str())) {
     while (dirent* e = ::readdir(d)) {
       if (e->d_type == DT_REG) ckpt_files.push_back("fsync " + seq + "/" + e->d_name);
     }
@@ -1903,11 +1905,83 @@ void t38_seed_order() {
   std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the log's first segment, the data directory, both superblock files and the directory, before the first copy\n");
 }
 
+// A standby seeded from `pd`, whose images are newer than the log it gets with
+// the seed, and which receives nothing more. The seed names LSNs that the
+// standby's own log lacks, so it is only good until the standby has a
+// checkpoint of its own, which its first start takes.
+void lagging_seed(const std::string& pd) {
+  const u16 base = free_ports(20000, 30000, 3);
+  int ready[2];
+  CHECK(::pipe(ready) == 0);
+  std::fflush(stdout);
+  const pid_t primary = fork_child();
+  if (primary == 0) {
+    Engine::Config c = config(pd, false);
+    c.replica_host = "127.0.0.1";
+    c.replica_port = static_cast<u16>(base + 2);  // nobody
+    c.replica_sync = false;
+    c.seed_port = static_cast<u16>(base + 1);
+    Engine p(c);
+    p.start();
+    (void)!::write(ready[1], "r", 1);
+    for (;;) ::pause();
+  }
+  ::close(ready[1]);
+  CHECK(wait_ready(ready[0], primary));
+  ::close(ready[0]);
+  const u64 seed = read_superblock(pd)->active_ckpt;
+  const std::string sd = fresh_dir("t39s");
+  Engine::Config c = config(sd, false);
+  c.standby = true;
+  c.standby_host = "127.0.0.1";
+  c.init_uuid = space_of(pd);
+  c.replica_port = base;
+  c.seed_from = "127.0.0.1:" + std::to_string(base + 1);
+  auto run = [&](const std::function<void()>& fn) {
+    auto [code, err] = in_child(sd, fn);
+    if (code != 0 && code != 128 + SIGABRT) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+    return std::pair(code, err);
+  };
+
+  // Killed before it has that checkpoint.
+  CHECK_EQ(run([&] {
+    Engine::debug_ckpt_hold_commit(true);
+    std::thread([] {
+      while (!Engine::debug_ckpt_commit_reached()) ::usleep(1000);
+      std::_Exit(0);
+    }).detach();
+    Engine(c).start();
+  }).first, 0);
+  CHECK_EQ(read_superblock(sd)->active_ckpt, seed);
+  auto [code, err] = run([&] { Engine(c).start(); });
+  CHECK_EQ(code, 128 + SIGABRT);
+  CHECK(err.find("WAL records missing from LSN 21: ") != std::string::npos);
+  CHECK(err.find("A standby whose seeding was cut short is seeded again") != std::string::npos);
+  rm_rf(sd);
+
+  // With it: killed, started again, promoted while it lags, killed, started as
+  // the primary, twice.
+  CHECK_EQ(run([&] {
+    Engine s(c);
+    s.start();
+    std::_Exit(0);
+  }).first, 0);
+  CHECK_EQ(read_superblock(sd)->active_ckpt, seed + 1);
+  ::kill(primary, SIGKILL);
+  CHECK_EQ(::waitpid(primary, nullptr, 0), primary);
+  CHECK_EQ(run([&] {
+    Engine s(c);
+    s.start();
+    s.promote(1);
+    make_accounts(s, 1);
+    std::_Exit(0);
+  }).first, 0);
+  for (int k = 0; k < 2; ++k) CHECK_EQ(count_accounts(sd), 21u);
+  rm_rf(sd);
+}
+
 // T39: the log must reach what its checkpoint holds (docs/RUST_STAGE2_DESIGN.md
-// section 3), here images newer than the LSN the log is replayed from. A seeded
-// directory begins there with an empty log, and may be promoted before it has
-// caught up; without that log it is refused, as an older build's seed that
-// died before it made one is.
+// section 3), here images newer than the LSN the log is replayed from.
 void t39_log_reaches_checkpoint() {
   const std::string dir = fresh_dir("t39");
   auto [code, err] = in_child(dir, [&] {
@@ -1930,6 +2004,7 @@ void t39_log_reaches_checkpoint() {
   CHECK(scan_part(dir, m->seq, m->parts[0], space_of(dir), [&](const WalRecord& r, const u8*) { newest = std::max(newest, r.lsn); }));
   CHECK(start == 21 && newest > start);
   CHECK_EQ(count_accounts(dir), 20u);
+  lagging_seed(dir);
   auto refused = [&](const std::string& why) {
     auto [c, e] = in_child(dir, [&] {
       Engine eng(config(dir, false));
@@ -1940,8 +2015,8 @@ void t39_log_reaches_checkpoint() {
     CHECK(e.find(why) != std::string::npos);
   };
   const std::vector<u64> segs = list_segments(dir, 0);
-  CHECK(segs.size() == 2 && segs[0] == 1);
-  CHECK_EQ(::unlink(segment_path(dir, 0, segs[1]).c_str()), 0);
+  CHECK(segs.size() >= 2 && segs[0] == 1);
+  for (std::size_t i = 1; i < segs.size(); ++i) CHECK_EQ(::unlink(segment_path(dir, 0, segs[i]).c_str()), 0);
   const std::vector<u8> log = file_bytes(segment_path(dir, 0, 1));
   auto end_at = [&](u64 lsn) {
     std::vector<u8> b = log;
@@ -1960,10 +2035,10 @@ void t39_log_reaches_checkpoint() {
   WalConfig wc;
   wc.data_dir = dir;
   wc.uuid = space_of(dir);
-  WalStream(wc, 0, start);
-  CHECK_EQ(count_accounts(dir), 20u);
+  WalStream(wc, 0, start);  // as a log looks whose first segment begins exactly there
+  refused("WAL records missing from LSN 21: ");
   rm_rf(dir);
-  std::printf("T39: a log that ends before the checkpoint's start, or its newest image, is refused; a seed's empty log is not\n");
+  std::printf("T39: a log that ends before the checkpoint's start, or its newest image, is refused; a seed that lags starts again, promoted too, once it has a checkpoint of its own\n");
 }
 
 // T40: superblock slot placement (docs/AFR_D02_SB_PLACEMENT_DESIGN.md).

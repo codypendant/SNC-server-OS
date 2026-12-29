@@ -1407,7 +1407,7 @@ void Engine::recover() {
     std::iota(listed.begin(), listed.end(), u16{0});
     std::copy_if(streams.begin(), streams.end(), std::back_inserter(left), [&](u16 s) { return s >= listed.size(); });
   }
-  std::vector<u64> first_seg(listed.size(), 0), end_lsn(listed.size(), 0);
+  std::vector<u64> end_lsn(listed.size(), 0);
   for (u16 s : listed) {
     if (!m) break;
     const std::vector<u64> segs = list_segments(dir, s);
@@ -1418,20 +1418,16 @@ void Engine::recover() {
                     "standby whose seeding was cut short is seeded again, from its group's authority");
     }
     if (segs.front() > start) storage_fatal("WAL missing records before " + segment_path(dir, s, segs.front()));
-    first_seg[s] = segs.front();
   }
   // The checkpoint was synced only once the log was durable up to all it holds.
-  // Not judged by its images: a seeded log, which begins exactly at the start
-  // and may still be catching up with its primary's images.
   std::vector<u64> image_lsn(listed.size(), 0);
   auto check_reaches = [&](u16 s, const StreamScan& sc) {
-    if (!m || !cfg_.wal_sync) return;
-    const u64 start = m->start_lsn[s];
-    const u64 reaches = first_seg[s] < start ? std::max(start - 1, image_lsn[s]) : start - 1;
+    if (!m || !cfg_.wal_sync || seeded) return;
+    const u64 reaches = std::max(m->start_lsn[s] - 1, image_lsn[s]);
     if (sc.next_lsn > reaches) return;
     storage_fatal("WAL records missing from LSN " + std::to_string(sc.next_lsn) +
                   ": the checkpoint was taken with the log up to LSN " + std::to_string(reaches) + ": " +
-                  stream_dir(dir, s));
+                  stream_dir(dir, s) + ". A standby whose seeding was cut short is seeded again");
   };
   auto load_part = [&](const Manifest::Part& p, const RecordFn& fn) {
     const bool same = scan_part(dir, m->seq, p, uuid_, [&](const WalRecord& r, const u8* payload) {
@@ -1544,7 +1540,7 @@ void Engine::recover() {
     for (u16 s : listed) {
       StreamScan sc = scan_stream(dir, s, from_lsn(s), uuid_, route, cfg_.wal_sync);
       check_reaches(s, sc);
-      end_lsn[s] = sc.next_lsn;
+      if (m) end_lsn[s] = sc.next_lsn;
       recovery_.wal_records_replayed += sc.records;
       recovery_.torn_tails += sc.torn_tails;
       note_holes(s, sc);
@@ -1676,9 +1672,11 @@ void Engine::recover() {
   // nothing else shows which streams it has.
   // A dropped group above the checkpoint start (a fork, or one already
   // recorded by a crash before this checkpoint): so no seed needs WAL across it.
+  // And a seeded standby replaces the seed, whose images are of LSNs that its
+  // own log does not have yet.
   bool hole_above_ckpt = false;
   for (u16 s = 0; s < std::min<std::size_t>(n, top_hole.size()); ++s) hole_above_ckpt |= top_hole[s] >= from_lsn(s);
-  if (recovery_.remapped || !m || hole_above_ckpt) {
+  if (recovery_.remapped || !m || hole_above_ckpt || seeded) {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);

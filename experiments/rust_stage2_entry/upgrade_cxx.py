@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Directories the C++ build from before the repairs left when it was killed, started with the build that has them.
 
-upgrade_cxx.py NEW_BUILD OLD_BUILD CASE...   start | grow | shrink | writes N | seed
+upgrade_cxx.py NEW_BUILD OLD_BUILD CASE...   start | grow | shrink | writes N | seed | lag
 Each kill is a process kill (tests/cut.c, or SIGKILL under writes). What the new build refuses, one start and stop of the
 old one must cure without a loss."""
 import collections, os, random, re, shutil, signal, subprocess, sys, tempfile, threading, time
@@ -98,6 +98,61 @@ def writes(rounds):
     print(f"writes, {rounds} kills, {len(ids)} accounts:", *(f"  {v:4} {t}" for t, v in sorted(tally.items())), sep="\n", flush=True)
 
 
+def lag(rounds):
+    """A standby the old build seeded from a primary under writes, promoted or not, killed before it got more log."""
+    p, seeds, tally = f"{work}/lp", free_ports(1)[0], collections.Counter()
+    acked = ["--accept-acked-write-loss"]
+    P = server(OLD, p, 1, *acked, "--replica-of", f"127.0.0.1:{free_ports(1)[0]}", "--replica-timeout-ms", "300", "--seed-port",
+               str(seeds), "--checkpoint-s", "0.2",
+               "--ckpt-walk-batch", "1", "--ckpt-walk-min-us", "300", "--ckpt-walk-max-us", "300", "--ckpt-walk-ceiling-us", "300")
+    assert P.up, P.out
+    ids, stop = P.create(1500), threading.Event()
+    def ask():
+        while not stop.is_set():
+            m.fc.deposit(P.base, random.choice(ids), 1)
+    askers = [threading.Thread(target=ask) for _ in range(4)]
+    for t in askers:
+        t.start()
+    standby = lambda: [*acked, "--standby", str(free_ports(1)[0]), "--replica-of", "127.0.0.1:1"]
+    for k in range(rounds):
+        time.sleep(0.3)
+        s = f"{work}/ls{k}"
+        S = server(OLD, s, 1, *standby(), "--seed-from", f"127.0.0.1:{seeds}")
+        assert S.up, S.out
+        what, role = "standby", standby
+        if k % 2:
+            assert m.fc.ask(S.admin, "PROMOTE") == "OK"
+            what, role = "promoted", list
+        S.end(signal.SIGKILL)
+
+        def new():
+            n = server(NEW, s, 1, *role())
+            if n.up:
+                assert what == "standby" or n.held(ids) == set(ids)
+                n.end()
+            return None if n.up else re.sub(r"/\S+|\d+", "_", n.out.strip().splitlines()[-1])[:60]
+
+        why = new()
+        cure = "starts"
+        if why:
+            before = m.checkpoint(s)
+            O = server(OLD, s, 1, *role())
+            assert O.up, O.out
+            O.end()
+            cure = "one start and stop of the old build cures it"
+            if new():
+                O = server(OLD, s, 1, *role(), "--checkpoint-s", "0.2")
+                m.fc.wait(lambda: m.checkpoint(s) > before, "checkpoint")
+                O.end()
+                cure = "NOT CURED" if new() else "one checkpoint of the old build cures it"
+        tally[f"{what}: {cure}" + (f": {why}" if why else "")] += 1
+    stop.set()
+    for t in askers:
+        t.join()
+    P.end()
+    print(f"lag, {rounds} seeds:", *(f"  {v:4} {t}" for t, v in sorted(tally.items())), sep="\n", flush=True)
+
+
 def seed():
     """A standby the old build killed while it was seeded, at every step; then the new build as its standby."""
     p, s, seeds = f"{work}/p", f"{work}/s", free_ports(1)[0]
@@ -134,7 +189,7 @@ def seed():
 try:
     for c in CASES:
         {"start": lambda: cut("start", 2, 2), "grow": lambda: cut("grow", 2, 4), "shrink": lambda: cut("shrink", 4, 2),
-         "seed": seed}.get(c, lambda: writes(int(c)))()
+         "seed": seed, "lag": lambda: lag(12)}.get(c, lambda: writes(int(c)))()
 finally:
     for p in m.Server.started:
         if p.poll() is None:

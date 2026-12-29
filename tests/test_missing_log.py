@@ -7,8 +7,10 @@ snc_rs_server too.
   start    a start that writes nothing new, killed after each of its calls that change or sync a name (tests/cut.c)
   counts   the same for a change of the shard count, down and up, where objects had moved and were deleted since; then
            each count starts, with every object and none of the deleted
-  stranger a leftover stream that holds what the checkpoint's state contradicts: refused, and kept
-  none     a first start killed before its checkpoint: the next one that serves has a checkpoint on record
+  stranger a leftover stream that holds what the checkpoint's state contradicts: refused, and kept; one with other bytes
+           at equal versions goes, and the checkpoint's stay
+  none     a first start killed before its checkpoint, also with only its second stream there: the next one that serves
+           has a checkpoint on record
   delete   killed right after a checkpoint, with a delete nobody was told of still in memory: starts
 
 Usage: test_missing_log.py BUILD_DIR [CASE ...]"""
@@ -45,6 +47,26 @@ def copy(d, to):
     subprocess.run(["cp", "-a", "--sparse=always", d, to], check=True)
     for n in "ab":
         subprocess.run(["cp", "--sparse=never", "--reflink=never", f"{d}/superblock.{n}", to], check=True)
+
+
+def fork(path, ids):
+    """Each account's records get another balance, as in a history that split: equal versions, other bytes."""
+    with open(path, "r+b") as f:
+        log = bytearray(f.read())
+        n = 0
+        for oid in ids:
+            at = log.find(fc.oid_bytes(oid))
+            while at >= 0:
+                r = at - 24  # the ID's place in a record
+                size, = struct.unpack_from("<I", log, r + 4)
+                if 56 < size <= 512 and struct.unpack_from("<I", log, r)[0] == fc.crc32c(log[r + 4:r + size]):
+                    log[r + 56] ^= 0xFF
+                    struct.pack_into("<I", log, r, fc.crc32c(log[r + 4:r + size]))
+                    n += 1
+                at = log.find(fc.oid_bytes(oid), at + 1)
+        f.seek(0)
+        f.write(log)
+    return n
 
 
 def checkpoint(d):
@@ -314,6 +336,12 @@ class Case:
             shutil.rmtree(f"{d}/wal/s002")
 
         self.holds(d, 2, ids)
+        shutil.copytree(f"{self.work}/s002", f"{d}/wal/s002")
+        assert fork(segments(d, 2)[0], ids) == 3
+        s = self.server(d, 2)
+        assert s.up and not os.path.exists(f"{d}/wal/s002"), s.out
+        assert [fc.balance(s.base, oid) for oid in ids] == [(fc.OK, 0)] * len(ids)  # the checkpoint's copies
+        s.end()
         refused(f"{newer}/wal/s002")  # later versions of objects that are here
         s = self.server(d, 2)
         for oid in ids:
@@ -373,6 +401,18 @@ class Case:
         s = self.server(base, 2)
         assert s.up, s.out
         assert checkpoint(base) > 0
+        ids = s.create(10)
+        s.end(signal.SIGKILL)
+        self.holds(base, 2, ids)
+
+        # Killed earlier still: only s001 is there.
+        base += "-s001"
+        s = self.server(base, 2, env=env | {"DATA": base})
+        assert s.p.returncode == 99 and checkpoint(base) == 0, s.out
+        shutil.rmtree(f"{base}/wal/s000")
+        assert len(segments(base, 1)) == 1
+        s = self.server(base, 2)
+        assert s.up and checkpoint(base) > 0, s.out
         ids = s.create(10)
         s.end(signal.SIGKILL)
         self.holds(base, 2, ids)
