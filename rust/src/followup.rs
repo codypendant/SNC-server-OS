@@ -65,7 +65,8 @@ pub struct Parcel {
 
 impl Parcel {
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.taken == 0 && self.ended == 0
+        // An exchange ends only in a message just taken.
+        self.items.is_empty() && self.taken == 0
     }
 }
 

@@ -571,3 +571,35 @@ fn an_owner_refuses_forwarded_changes_only_with_limits_on() {
         }
     }
 }
+
+/// F3: no log is synced while each of eight shards pays all others, with a window of 1, a budget of 4 and the least
+/// room a log can have. Once they are synced again nobody waits for anybody for good.
+#[test]
+fn shards_that_all_stand_still_do_not_lock_each_other() {
+    let d = TestDir::new("transfer-lock");
+    let intake = Intake { window: 1, budget: 4, ..Intake::default() };
+    let mut n = Node::start_as(&d, 8, intake, Admission { wal_buffer_bytes: 1, ..Admission::default() });
+    let ids: Vec<_> = (0..8).map(|s| n.create(1000, s)).collect();
+    let (mut now, mut started) = ([1000; 8], 0);
+    for synced in [false, true, false] {
+        for round in 0..30 {
+            for s in 0..8 {
+                let to = (s + 1 + round % 7) % 8;
+                if n.transfer(ids[s], ids[to], 1) == Status::Ok {
+                    (now[s], now[to]) = (now[s] - 1, now[to] + 1);
+                    started += 1;
+                }
+                if synced {
+                    n.shards[s].commit();
+                }
+                n.deliver(s, to);
+                n.check_limits();
+            }
+        }
+        assert!(n.shards.iter().all(|s| s.intake_gauges().intake_exchanges_live <= 4));
+    }
+    assert!(started > 2 * 8 * 4, "{started}");
+    n.settle();
+    n.check_quiet();
+    assert_eq!(ids.iter().map(|&id| n.balance(id).unwrap()).collect::<Vec<_>>(), now);
+}
