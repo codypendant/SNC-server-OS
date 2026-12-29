@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use snc_core::Progress;
 use snc_core::account::{self, balance};
 
 use crate::audit::{self, AuditDir};
-use crate::checkpoints::Progress;
+use crate::checkpoints::Timed;
+use crate::gauges::{self, Snapshot};
 use crate::worker::Desk;
 
 const READ: Duration = Duration::from_millis(500);
@@ -159,7 +161,8 @@ pub struct Node {
     term: u64,
     leases: String,
     desks: Arc<[Desk]>,
-    checkpoints: Arc<Progress>,
+    timed: Arc<Timed>,
+    progress: Arc<Progress>,
     durable: bool,
     audit_dir: Option<AuditDir>,
     debug: bool,
@@ -184,7 +187,7 @@ impl Node {
     pub fn new(
         (uuid, term): (String, u64),
         (lo, hi): (u64, u64),
-        (desks, checkpoints): (Arc<[Desk]>, Arc<Progress>),
+        (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
         durable: bool,
         audit_dir: Option<AuditDir>,
         debug: bool,
@@ -196,7 +199,8 @@ impl Node {
             term,
             leases: format!("{lo}-{hi}"),
             desks,
-            checkpoints,
+            timed,
+            progress,
             durable,
             audit_dir,
             debug,
@@ -456,7 +460,6 @@ impl Node {
         (reply, Some(serving))
     }
 
-    /// What belongs to checkpoints reads as in a C++ node that never had one.
     fn health(&self) -> String {
         let mut stall = (0, 0);
         for (i, d) in self.desks.iter().enumerate() {
@@ -466,12 +469,22 @@ impl Node {
             }
         }
         let at = |a: &AtomicU64| a.load(Relaxed);
+        let p = &self.progress;
+        let shards: Vec<Snapshot> = self.desks.iter().map(|d| d.board.read()).collect();
+        let most = |name| shards.iter().map(|s| s.of(name)).max().unwrap_or(0);
+        // The one whose part is least far.
+        let slow = shards.iter().enumerate().filter(|(_, s)| s.of("ckpt_phase") != 0);
+        let slow = slow.min_by_key(|(_, s)| s.of("ckpt_phase"));
+        let slow_shard = slow.map_or(String::new(), |(i, s)| {
+            format!(" ckpt_slow_shard={i} ckpt_slow_phase={}", gauges::phase_name(s.of("ckpt_phase")))
+        });
+        let (sync_active, sync_waiting) = p.tokens.now();
         format!(
             "role=n term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
-             adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt=idle ckpt_age_ms=0 \
-             ckpt_last_ms=0 ckpt_done=0 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync \
-             ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting=0 ckpt_slow_sync=none adm_out={} \
-             adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
+             adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
+             ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
+             ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
+             ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
              adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
             self.term,
             self.uuid,
@@ -486,6 +499,15 @@ impl Node {
             at(&self.half.high),
             at(&self.half.evicted),
             at(&self.timeouts),
+            gauges::node_phase(p),
+            gauges::age_ms(at(&p.started_ns)),
+            at(&p.last_total_us) / 1000,
+            at(&p.completed),
+            ["ok", "warn", "degraded"][most("ckpt_age_state") as usize],
+            most("ckpt_past_target"),
+            most("ckpt_mode"),
+            p.tokens.limit,
+            ["none", "token", "syncing"][slow.map_or(0, |(_, s)| s.of("ckpt_sync_state")) as usize],
             self.out.len(),
             at(&self.out.high),
             at(&self.write_timeouts),
@@ -515,14 +537,37 @@ impl Node {
                 _ => return format!("NO GAUGES [shard], shard < {n}"),
             }
         };
+        let (p, at) = (&self.progress, |a: &AtomicU64| a.load(Relaxed));
         let mut out = format!(
-            "shards={n} ckpt=idle ckpt_seq=0 ckpt_age_ms=0 ckpt_last_ms=0 ckpt_last_shards_ms=0 ckpt_last_commit_ms=0 \
-             ckpt_last_reclaim_ms=0 ckpt_done=0 sync_tokens_k=0 sync_tokens_requests=0 sync_tokens_grants=0 \
-             sync_tokens_releases=0 sync_tokens_active=0 sync_tokens_waiting=0 sync_tokens_active_peak=0 \
-             sync_tokens_waiting_peak=0 sync_tokens_wait_max_us=0 syncs_inflight=0 syncs_inflight_peak=0"
+            "shards={n} ckpt={} ckpt_seq={} ckpt_age_ms={} ckpt_last_ms={} ckpt_last_shards_ms={} \
+             ckpt_last_commit_ms={} ckpt_last_reclaim_ms={} ckpt_done={}",
+            gauges::node_phase(p),
+            at(&p.seq),
+            gauges::age_ms(at(&p.started_ns)),
+            at(&p.last_total_us) / 1000,
+            at(&p.last_shards_us) / 1000,
+            at(&p.last_commit_us) / 1000,
+            at(&p.last_reclaim_us) / 1000,
+            at(&p.completed),
+        );
+        let (t, (active, waiting)) = (&p.tokens, p.tokens.now());
+        let _ = write!(
+            out,
+            " sync_tokens_k={} sync_tokens_requests={} sync_tokens_grants={} sync_tokens_releases={} \
+             sync_tokens_active={active} sync_tokens_waiting={waiting} sync_tokens_active_peak={} \
+             sync_tokens_waiting_peak={} sync_tokens_wait_max_us={} syncs_inflight={} syncs_inflight_peak={}",
+            t.limit,
+            at(&t.requests),
+            at(&t.grants),
+            at(&t.releases),
+            at(&t.active_peak),
+            at(&t.waiting_peak),
+            at(&t.wait_max_us),
+            at(&t.inflight),
+            at(&t.inflight_peak),
         );
         for s in shards {
-            self.desks[s].board.print(s, &mut out);
+            self.desks[s].board.print(s, p.start_lsn[s].load(Relaxed), &mut out);
         }
         out
     }
@@ -563,8 +608,8 @@ impl Node {
              disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
             kb("VmRSS:"),
             kb("VmHWM:"),
-            u8::from(self.checkpoints.running.load(Relaxed)),
-            self.checkpoints.done.load(Relaxed),
+            u8::from(self.timed.running.load(Relaxed)),
+            self.timed.done.load(Relaxed),
         )
     }
 

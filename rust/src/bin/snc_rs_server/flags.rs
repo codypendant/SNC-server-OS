@@ -8,7 +8,7 @@ use std::process::exit;
 use std::time::Duration;
 
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, allowed_cpus};
+use snc_core::{Admission, CkptConfig, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -20,12 +20,6 @@ pub const NOT_BUILT: i32 = 3;
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
-    ("--ckpt-pacing", true, "checkpoints"),
-    ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
-    ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
-    ("--ckpt-walk-max-us", true, "checkpoints"), ("--ckpt-walk-ceiling-us", true, "checkpoints"),
-    ("--ckpt-walk-step-us", true, "checkpoints"), ("--ckpt-io", true, "checkpoints"),
-    ("--ckpt-window", true, "checkpoints"), ("--ckpt-sync-tokens", true, "checkpoints"),
     ("--session-ttl-s", true, "sessions"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
@@ -46,10 +40,10 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--tls-dir", true, "TLS"), ("--cluster-name", true, "TLS"), ("--versions", false, "TLS"),
 ];
 
+const WALK_US_MAX: u64 = 60_000_000;
+
 /// The environment snc_server reads outside debug mode.
 const WAITING_ENV: &[(&str, &str)] = &[
-    ("SNC_CKPT_IO", "checkpoints"),
-    ("SNC_CKPT_SYNC_TOKENS", "checkpoints"),
     ("SNC_FOLLOWUP_INTAKE", "transfers"),
     ("SNC_FOLLOWUP_WINDOW", "transfers"),
     ("SNC_EXCHANGE_BUDGET", "transfers"),
@@ -84,6 +78,7 @@ pub struct Flags {
     pub spin: bool,
     /// The time from one checkpoint to the next. None: none are taken.
     pub checkpoint: Option<Duration>,
+    pub ckpt: CkptConfig,
     pub admission: Admission,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
@@ -120,6 +115,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         group_commit: Duration::from_micros(50),
         spin: false,
         checkpoint: None,
+        ckpt: CkptConfig::default(),
         admission: Admission::default(),
         pending_budget: 131_072,
         leases: Vec::new(),
@@ -146,6 +142,40 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--checkpoint-s" => {
                 let s = leading_float(&val());
                 f.checkpoint = (s > 0.0).then(|| Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX));
+            }
+            "--ckpt-pacing" => match val().as_str() {
+                v @ ("on" | "off") => f.ckpt.pacing = v == "on",
+                _ => refuse("--ckpt-pacing takes on or off"),
+            },
+            "--ckpt-target-ms" | "--ckpt-max-age-ms" => {
+                let ms = number(&val()).filter(|&n| n <= 1 << 40);
+                let ns = 1_000_000 * ms.unwrap_or_else(|| refuse(&format!("{k} takes a number of milliseconds")));
+                *(if k == "--ckpt-target-ms" { &mut f.ckpt.pacer.target } else { &mut f.ckpt.pacer.max_age }) = ns;
+            }
+            "--ckpt-walk-batch" => {
+                let n = number(&val()).and_then(|n| u32::try_from(n).ok()).filter(|&n| n != 0);
+                f.ckpt.batch = n.unwrap_or_else(|| refuse(&format!("{k} takes 1 to {}", u32::MAX)));
+            }
+            "--ckpt-walk-min-us" | "--ckpt-walk-max-us" | "--ckpt-walk-ceiling-us" | "--ckpt-walk-step-us" => {
+                let us = number(&val()).filter(|n| (1..=WALK_US_MAX).contains(n));
+                let ns = 1000 * us.unwrap_or_else(|| refuse(&format!("{k} takes 1 to {WALK_US_MAX} microseconds")));
+                let p = &mut f.ckpt.pacer;
+                *match k.as_str() {
+                    "--ckpt-walk-min-us" => &mut p.walk_min,
+                    "--ckpt-walk-max-us" => &mut p.walk_max,
+                    "--ckpt-walk-ceiling-us" => &mut p.walk_ceiling,
+                    _ => &mut p.walk_step,
+                } = ns;
+            }
+            "--ckpt-io" => ckpt_io(&val(), "--ckpt-io").unwrap_or_else(|| refuse("--ckpt-io takes legacy or dsync")),
+            "--ckpt-window" => {
+                let n = number(&val()).filter(|n| (1..=64).contains(n));
+                f.ckpt.window = n.unwrap_or_else(|| refuse("--ckpt-window takes 1 to 64")) as u32;
+            }
+            "--ckpt-sync-tokens" => {
+                let n = number(&val()).filter(|&n| n <= 256);
+                f.ckpt.sync_tokens =
+                    n.unwrap_or_else(|| refuse("--ckpt-sync-tokens takes 0 (unlimited) to 256")) as u32;
             }
             "--spin" => f.spin = true,
             "--admission" => match val().as_str() {
@@ -238,6 +268,34 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
         f.audit_dir = Some(opened.unwrap_or_else(|why| refuse(&why)));
     }
+    let p = f.ckpt.pacer;
+    if p.max_age != 0 && p.target > p.max_age {
+        refuse(&format!(
+            "--ckpt-target-ms ({}) must not exceed --ckpt-max-age-ms ({})",
+            p.target / 1_000_000,
+            p.max_age / 1_000_000
+        ));
+    }
+    if p.walk_min > p.walk_max || p.walk_max > p.walk_ceiling {
+        refuse(&format!(
+            "checkpoint walk: need min <= max <= ceiling (min {} us, max {} us, ceiling {} us; --ckpt-walk-min-us, \
+             --ckpt-walk-max-us, --ckpt-walk-ceiling-us)",
+            p.walk_min / 1000,
+            p.walk_max / 1000,
+            p.walk_ceiling / 1000
+        ));
+    }
+    if let Some(v) = env("SNC_CKPT_IO") {
+        let known = ckpt_io(&v, "SNC_CKPT_IO");
+        known.unwrap_or_else(|| refuse("snc_server: refused: SNC_CKPT_IO must be legacy or dsync"));
+        eprintln!("snc: SNC_CKPT_IO={v} overrides ckpt_io");
+    }
+    if let Some(v) = env("SNC_CKPT_SYNC_TOKENS") {
+        let n = number(&v).filter(|&n| n <= 256);
+        let n = n.unwrap_or_else(|| refuse("snc_server: refused: SNC_CKPT_SYNC_TOKENS must be 0..256"));
+        eprintln!("snc: SNC_CKPT_SYNC_TOKENS={n} overrides ckpt_sync_tokens");
+        f.ckpt.sync_tokens = n as u32;
+    }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
             not_built(var, needs);
@@ -267,9 +325,27 @@ fn leading_float(v: &str) -> f64 {
     v.char_indices().rev().find_map(|(i, c)| v[..i + c.len_utf8()].parse().ok()).unwrap_or(0.0)
 }
 
+/// Nothing but digits.
+fn number(v: &str) -> Option<u64> {
+    v.parse().ok().filter(|_| v.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// None: neither of the two there are.
+fn ckpt_io(v: &str, from: &str) -> Option<()> {
+    if v == "legacy" {
+        eprintln!("snc_rs_server: {from} legacy is not offered, only dsync");
+        exit(NOT_BUILT)
+    }
+    (v == "dsync").then_some(())
+}
+
+/// Empty counts as unset.
+fn env(var: &str) -> Option<String> {
+    std::env::var_os(var).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned())
+}
+
 fn positive(flag: &str, v: &str) -> u64 {
-    let digits = v.starts_with(|c: char| c.is_ascii_digit());
-    let n = v.parse().ok().filter(|&n| digits && n != 0);
+    let n = number(v).filter(|&n| n != 0);
     n.unwrap_or_else(|| refuse(&format!("{flag} takes a positive number")))
 }
 

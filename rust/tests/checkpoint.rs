@@ -6,6 +6,8 @@ mod common;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::thread::sleep;
+use std::time::Duration;
 
 use common::{Rng, account_records, copy, crc32c, leftover, log, seed, segment, state};
 use snc_core::account::*;
@@ -342,10 +344,12 @@ fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
         for _ in 0..100 {
             s.step_checkpoint();
             assert!(s.checkpointing());
+            sleep(Duration::from_millis(1));
         }
         s.commit();
-        s.step_checkpoint();
-        assert!(!s.checkpointing());
+        while s.checkpointing() {
+            s.step_checkpoint();
+        }
     });
     assert_eq!(objects, (1, 0));
     waiting.into_iter().for_each(|p| assert_eq!(s.ready(p).unwrap().status, Status::Ok));

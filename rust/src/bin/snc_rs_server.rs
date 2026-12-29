@@ -29,7 +29,7 @@ mod gauges;
 #[path = "snc_rs_server/worker.rs"]
 mod worker;
 
-use checkpoints::{Periodic, Progress};
+use checkpoints::{Periodic, Timed};
 
 fn main() {
     // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
@@ -77,6 +77,7 @@ fn main() {
         allow_unchecked: flags.placement_unchecked,
         io_fence_adopt: flags.io_fence_adopt,
         admission: flags.admission,
+        ckpt: flags.ckpt,
         ..Config::default()
     };
     let notify = |s: u16| {
@@ -85,7 +86,7 @@ fn main() {
     };
     let opened = match dir {
         Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).map(|(c, all)| (Some(c), all)),
-        None => Shard::in_memory(&leases, flags.shards).map(|all| (None, all)),
+        None => Shard::in_memory(&leases, flags.shards, flags.ckpt).map(|all| (None, all)),
     };
     let (checkpointer, shards) = opened.unwrap_or_else(|e| refuse(e, dir));
     if let Some(took) = checkpointer.as_ref().and_then(|c| c.first) {
@@ -106,10 +107,24 @@ fn main() {
         if dir.is_some() { "DURABLE (WAL, fdatasync)" } else { "none (in memory)" },
         u8::from(flags.mint_local)
     ));
+    let (c, p) = (flags.ckpt, flags.ckpt.pacer);
+    say(format_args!(
+        "ckpt_pacing: pacing={} batch={} min_us={} max_us={} ceiling_us={} step_us={} update_us={} target_ms={} \
+         max_age_ms={}",
+        if c.pacing { "on" } else { "off" },
+        c.batch,
+        p.walk_min / 1000,
+        p.walk_max / 1000,
+        p.walk_ceiling / 1000,
+        p.walk_step / 1000,
+        p.update / 1000,
+        p.target / 1_000_000,
+        p.max_age / 1_000_000
+    ));
     if dir.is_some() {
         say(format_args!("space uuid {uuid}"));
     }
-    let (leases, term) = (shards[0].lease_block(), shards[0].term());
+    let (leases, term, progress) = (shards[0].lease_block(), shards[0].term(), shards[0].progress().clone());
     let cfg = worker::Config {
         mint_local: flags.mint_local,
         group_commit: flags.group_commit,
@@ -119,7 +134,7 @@ fn main() {
     let stop = worker::Stop::new(flags.shards);
     let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
     let desks: Arc<[_]> = desks.into();
-    let progress = Arc::new(Progress::default());
+    let timed = Arc::new(Timed::default());
     let admin = (flags.admin_port != 0).then(|| {
         let at = flags.admin_port as u16;
         let listener =
@@ -129,7 +144,7 @@ fn main() {
             });
         let durable = dir.is_some();
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
-        let shared = (desks.clone(), progress.clone());
+        let shared = (desks.clone(), timed.clone(), progress);
         admin::start(listener, admin::Node::new((uuid, term), leases, shared, durable, audit, debug, flags.keep))
     });
     thread::scope(|t| {
@@ -143,7 +158,7 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
-        let periodic = checkpointer.zip(flags.checkpoint).map(|(c, every)| Periodic::start(c, every, desks, progress));
+        let periodic = checkpointer.zip(flags.checkpoint).map(|(c, every)| Periodic::start(c, every, desks, timed));
         wait_stop_signal();
         if let Some(p) = periodic {
             p.stop();

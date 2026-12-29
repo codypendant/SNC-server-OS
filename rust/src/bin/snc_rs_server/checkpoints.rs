@@ -12,7 +12,7 @@ use crate::worker::Desk;
 
 /// What RESOURCES says of them.
 #[derive(Default)]
-pub struct Progress {
+pub struct Timed {
     pub running: AtomicBool,
     pub done: AtomicU64,
 }
@@ -23,11 +23,11 @@ pub struct Periodic {
 }
 
 impl Periodic {
-    pub fn start(mut ckpt: Checkpointer, every: Duration, desks: Arc<[Desk]>, progress: Arc<Progress>) -> Periodic {
+    pub fn start(mut ckpt: Checkpointer, every: Duration, desks: Arc<[Desk]>, timed: Arc<Timed>) -> Periodic {
         let (stop, stopped): (_, Receiver<()>) = channel();
         let thread = thread::spawn(move || {
             while stopped.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
-                progress.running.store(true, Relaxed);
+                timed.running.store(true, Relaxed);
                 let from = Instant::now();
                 let (objects, deleted) = ckpt.take(|at, done| {
                     for d in desks.iter() {
@@ -35,8 +35,8 @@ impl Periodic {
                         d.post(move |s| s.shard.begin_checkpoint(&at, done));
                     }
                 });
-                progress.running.store(false, Relaxed);
-                progress.done.fetch_add(1, Relaxed);
+                timed.running.store(false, Relaxed);
+                timed.done.fetch_add(1, Relaxed);
                 crate::say(format_args!(
                     "checkpoint: {objects} objects in {:.2}s, {deleted} WAL segments deleted",
                     from.elapsed().as_secs_f64()
