@@ -1,8 +1,8 @@
 # Rust Stage 3: design
 
-**Status: PROPOSED, revision 1.** For Codex and Duet, then cody (section 6). cody accepted the Stage 2 result on
-2026-12-29 and asked for this design ("Accept all six, start Stage 3 design"). It contains no engine code, and none is
-written before cody's go.
+**Status: PROPOSED, revision 2.** It answers Codex's HOLD at `fc13c498` (section 7). For Codex and Duet, then cody
+(section 6). cody accepted the Stage 2 result on 2026-12-29 and asked for this design ("Accept all six, start Stage 3
+design"). It contains no engine code, and none is written before cody's go.
 
 **In short.** (1) A session answers "already done" to any request that reuses its last sequence number, even another
 one. I propose to store a hash of the request in a field that is always zero today. (2) A transfer can be refunded
@@ -46,13 +46,17 @@ a session's ID. So this is rare, but silent.
   size and the schema version stay. `last_app_code`, also always zero today, becomes 1 to say "this is a hash". That
   keeps the sessions from before `OPEN`, which have a client's number there, refused as they are now.
 - **What.** XXH3-64 over kind, op or type, target, expected version and arguments. The flags for durability are left
-  out.
+  out. **A result of 0 is stored as 1**, in both engines, so a marked session never has 0 in this field.
 - **Answer.** The same sequence with another hash: `E_BAD_ARGS`, without the replayed mark, and nothing runs. This is
   true: that request was not run under this number. An older sequence stays `E_REPLAYED_OLD`.
-- **A record without the mark** (written by today's build) is answered as today. So an upgrade breaks no open session.
+- **An exact repeat** answers what it answers today: status, ID, version and app code 0. The mark is never sent.
+- **A record without the mark** (written by today's build) is answered as today, so an upgrade breaks no open session.
+  Its last answer keeps today's risk of a false "OK, replayed" until the session's next change replaces the record.
 - **Going back to an older build,** or failing over to a standby that still runs one: that build takes a marked session
   for one from before `OPEN` and answers `E_SESSION_EXPIRED` (RUN, case `mark`: status 20, nothing applied twice). The
-  client then has requests in doubt, never a false answer. So update the standby first, as always.
+  client then has requests in doubt, never a false answer. So update the standby first, as always. This rests on the
+  field not being 0: today's build looks only at that. RUN, case `zero`: a marked session with 0 there is answered "OK,
+  replayed", also for another request, with the mark as app code.
 - **The index** over `client_id` (system index 0x80000001) has served nobody since `OPEN` (READ) and would now list
   every session. Its key function returns nothing from then on.
 
@@ -63,7 +67,8 @@ a session's ID. So this is rare, but silent.
 | A new field, 56 bytes | Older builds refuse a session record of another length, so no way back and no mixed pair |
 | A new status code | Changes the wire format; `E_BAD_ARGS` already means "wrong request, not run" |
 
-**Limits.** 64 bits can collide, by chance once in 2^64 repeats; someone who tries can find one, since the hash is not
+**Limits.** 64 bits can collide: a wrong repeat passes by chance once in 2^64, and twice that for the value 1, which
+stands for 0 too. Then the answer is today's false one; someone who tries can find one, since the hash is not
 secret. It protects against mistakes, not attackers (AFR-D-07 stays open). AFR-D-05 and AFR-D-06 may later choose
 another record; this one is not frozen by S3-1.
 
@@ -104,9 +109,9 @@ failure operation is the only one.
 
 | Slice | Builds | Shown by, on both engines where a server can show it |
 |---|---|---|
-| **A. Sessions** | `OPEN`; the sequenced prefix on EXEC and CREATE; session record and change in one atomic group; replay before any refusal that invites a resend; the newest-connection rule of PR 778; expiry before a checkpoint, only after a full time to live in service, by boot time; `--session-ttl-s`; S3-1 | the table of section 2; `test_system_objects session`; a late copy on an old connection; expiry under a clock step; kill under sequenced load, resend all, every account exact; directories with open sessions passed both ways |
+| **A. Sessions** | `OPEN`; the sequenced prefix on EXEC and CREATE; session record and change in one atomic group; replay before any refusal that invites a resend; the newest-connection rule of PR 778; expiry before a checkpoint, only after a full time to live in service, by boot time; `--session-ttl-s`; S3-1 | the table of section 2; `test_system_objects session`; a late copy on an old connection; expiry under a clock step; kill under sequenced load, resend all, every account exact; directories with open sessions passed both ways; a hash forced to 0 is stored as 1, and today's C++ refuses that session; an exact repeat answers app code 0 |
 | **B. Index** | the email index, rebuilt at start; `INDEX`, gathered over all shards; an answer waits for every change it reflects; budgets; no partial answer | the scenarios of `test_index_crash` through a server; lookups against a model under random writes at 1, 2 and 4 shards; a stalled shard; `net_bench` with 5% index, both engines, reported and not a gate |
-| **C. Transfers** | the second object in one group; credit, settle, bounced, forget, query; the queues between shards; resume after a start, in pages; S3-2 | the sum of all balances and open amounts before and after 200 kills at 2 and 4 shards; every step of one exchange killed; a directory with open transfers finished by the other engine, both ways; section 3's case; the contract checks, one test each |
+| **C. Transfers** | the second object in one group; credit, settle, bounced, forget, query; the queues between shards; resume after a start, in pages; S3-2 | the sum of all balances and open amounts before and after 200 kills at 2 and 4 shards; every step of one exchange killed; a directory with open transfers finished by the other engine, both ways; section 3's case, killed while the refund waits: after the start the recipient itself has the credit, exactly once, and the source has paid (the sum alone is right in the broken build too); a refund stays in order behind earlier follow-ups; the contract checks, one test each |
 | **D. Follow-up intake** | the log gate H, the window W, the budget X, the owner's gate, their gauges, `SNC_FOLLOWUP_*` | the cases F1 to F17 and G1, G2 of the C++ `test_intake` that concern one node, as Rust tests; the wake-up between two shards under every interleaving (loom); order per source while the gate closes |
 | **E. Admin port and operation** | `--rebind-authority`; `SNC_TRACE`; what is missing of HEALTH, STATUS and GAUGES; backup and restore | a kill at each step of a rebind, then again; each refusal of a rebind; the backup procedure on one Rust node, and the copy opened by the other engine; the admin tests against either binary |
 
@@ -135,7 +140,7 @@ tap. Rust slices do not wait for it; until it is merged the shared test names to
 
 | Attack | Result |
 |---|---|
-| S3-1: a hash that happens to be 0 | the mark says that there is a hash, not its value |
+| S3-1: a hash that happens to be 0 | **broken by Codex** for an older build that reads it: a false answer, not a refusal (RUN). Such a hash is stored as 1 |
 | S3-1: a session from before `OPEN`, whose ID someone learned | **broke my first version**, which accepted any value in the field. The mark answers it |
 | S3-1: old and new build in one pair | in doubt, never false (RUN with a changed record; a real pair is a test of the C++ pull request) |
 | S3-1: a correct client whose resend differs in its bytes | `net::Client` resends stored bytes (READ). A client that puts a new time into a resend is refused; that is a request with other content |
@@ -161,3 +166,16 @@ Codex and Duet: please answer yes, no or defer for each. *cody* marks what chang
 | **S3-2** *cody* | Let a refund wait until the delete it was decided on is on disk, in both engines (X-21)? | **Yes.** A few lines, and only refused transfers wait |
 | **S3-3** *cody* | Go for the five slices of section 4, under the merge rule of Stage 2? | **Yes** |
 | **S3-4** | May a rule that Rust's types enforce count as shown, with the row naming the type? | **Yes**, each named in the slice's pull request |
+
+## 7. Answers to the reviews
+
+**Codex at `fc13c498`, HOLD** (PR 865, comment 8194574754). S3-1 to S3-4 yes, S3-3 once this is corrected and cody
+gives the go.
+
+| Point | Answer |
+|---|---|
+| A marked hash of 0 passes today's check, and an older build then gives the false answer | Right, and reproduced. Never stored; section 2, with a forced-zero test against today's C++ in slice A and in the C++ pull request |
+| The original app code on an exact repeat | Stated in section 2, tested in slice A |
+| An unmarked last answer keeps the old risk | Stated in section 2 |
+| The crash test must check the recipient's credit, not only the sum | Taken into slice C |
+| D right after C; runtime tests stay for order, limits and durability | Agreed. S3-4 is only for what a named type or signature makes impossible |

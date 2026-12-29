@@ -5,14 +5,16 @@ deposit 10 to A, sequence 1: status 0 app 0
   sequence 1 again, withdraw 10 from A: status 0 app 0 REPLAYED A 1010 B 1000
   sequence 1 again, deposit 10 to B: status 0 app 0 REPLAYED A 1010 B 1000
 --- mark
-2 records of the session marked; its sequence 1 again: status 20 app 0 A 1010
+2 records of the session marked with hash 0x1122334455667788. Sequence 1 again: status 20 app 0 | as deposit 500: status 20 app 0 | A 1010
+--- zero
+2 records of the session marked with hash 0x0. Sequence 1 again: status 0 app 1 REPLAYED | as deposit 500: status 0 app 1 REPLAYED | A 1010
 --- undurable
 delete B, answer once applied: status 0 app 0
 transfer 100 from A to B, answer once applied: status 0 app 0
-  after 91400 other deposits on A's shard: A 1000, durable 1
+  after 267800 other deposits on A's shard: A 1000, durable 1
   after SIGKILL and a start: A 1000, B 0
 --- durable
 delete B, answer once durable: status 0 app 0
 transfer 100 from A to B, answer once applied: status 0 app 0
-  after 254400 other deposits on A's shard: A 1000, durable 1
+  after 369000 other deposits on A's shard: A 1000, durable 1
   after SIGKILL and a start: A 1000, B status 1

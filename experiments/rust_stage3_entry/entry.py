@@ -2,7 +2,8 @@
 """The two contract questions of Rust Stage 3, asked of a real snc_server (docs/RUST_STAGE3_DESIGN.md).
 
   retry      a session's last sequence number sent again with another request (AFR-R-05)
-  mark       a session record whose first field is not zero, as a stored request hash would make it: what this build says
+  mark       a session record with a stored request hash and its mark, as proposed: what this build says
+  zero       the same with a hash of 0, which the proposal forbids
   undurable  a transfer to an account whose delete is applied but not durable, then SIGKILL (X-21)
   durable    the control: the same after a durable delete
 
@@ -17,7 +18,7 @@ import sys
 import tempfile
 import time
 
-CASES = sys.argv[2:] or ["retry", "mark", "undurable", "durable"]
+CASES = sys.argv[2:] or ["retry", "mark", "zero", "undurable", "durable"]
 sys.argv = sys.argv[:2]
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tests"))
 import test_fail_closed as fc  # noqa: E402
@@ -88,8 +89,12 @@ def retry(auth, work):
     n.p.wait()
 
 
-def mark(auth, work):
-    d = f"{work}/mark"
+def zero(auth, work):
+    mark(auth, work, 0)
+
+
+def mark(auth, work, value=0x1122334455667788):
+    d = f"{work}/mark{value}"
     n = m.Server(d, auth.args, 1)
     c = Client(n.base)
     a = c.create(1000)
@@ -108,7 +113,8 @@ def mark(auth, work):
                 if r >= 0:
                     size, = struct.unpack_from("<I", log, r + 4)
                     if size == 56 + 48 and struct.unpack_from("<I", log, r)[0] == fc.crc32c(log[r + 4:r + size]):
-                        struct.pack_into("<Q", log, r + 56, 0x1122334455667788)
+                        struct.pack_into("<Q", log, r + 56, value)
+                        struct.pack_into("<H", log, r + 56 + 42, 1)
                         struct.pack_into("<I", log, r, fc.crc32c(log[r + 4:r + size]))
                         changed += 1
                 at = log.find(sid, at + 1)
@@ -117,8 +123,10 @@ def mark(auth, work):
     n = m.Server(d, auth.args, 1)
     assert n.up, n.out
     c = Client(n.base)
-    print(f"{changed} records of the session marked; its sequence 1 again:", show(c.ask(EXEC, DEPOSIT, a, body, 4)),
-          f"A {c.balance(a)}")
+    other = sid + struct.pack("<Q", 1) + amount(500)
+    print(f"{changed} records of the session marked with hash {value:#x}. Sequence 1 again:",
+          show(c.ask(EXEC, DEPOSIT, a, body, 4)), "| as deposit 500:", show(c.ask(EXEC, DEPOSIT, a, other, 4)),
+          f"| A {c.balance(a)}")
     n.p.kill()
     n.p.wait()
 
