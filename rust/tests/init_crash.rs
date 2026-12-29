@@ -134,6 +134,7 @@ fn a_first_start_goes_on_only_if_no_later_generation_can_be_lost() {
     for (pass, lost, starts) in [
         (3, &[][..], true),
         (4, &[], true),
+        (4, &[(b, SECOND)], false),
         (5, &[], true),
         (5, &[(b, 0)], true), // cut short while it was written
         (5, &[(a, SECOND)], true),

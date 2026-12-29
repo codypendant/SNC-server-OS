@@ -179,15 +179,15 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
 /// takes generation 2, and slot 1, which holds generation 1, then takes 3, the first with a lease. `second`: generation
 /// 2 is the newest there is.
 pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
+    if second {
+        let (slots, _) = read_slots(dir)?;
+        return Ok(slots[1][1].as_ref().is_some_and(|c| c.0.generation == 1));
+    }
     let path = dir.join(FILES[1]);
     let mut slot = vec![0u8; SLOT];
     let read = File::open(&path).and_then(|f| f.read_exact_at(&mut slot, 0));
     read.map_err(|e| format!("cannot read superblock copy {}: {}", path.display(), strerror(&e)))?;
-    if slot.iter().all(|&b| b == 0) {
-        return Ok(true);
-    }
-    let (slots, _) = read_slots(dir)?;
-    Ok(second && slots[1][1].as_ref().is_some_and(|c| c.0.generation == 1))
+    Ok(slot.iter().all(|&b| b == 0))
 }
 
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
