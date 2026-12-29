@@ -272,6 +272,12 @@ Each slice is one pull request. All four touch reading or writing of the disk fo
 | **C. Reclaim, spares, pacing** | segment deletion only behind a real successor (#415); spares (#565, #572), adopting a named one; the paced walk, write window, sync tokens, gauges and all `--ckpt-*` flags | the C++ checkpoint tests through the server; `dm-log-writes` repeated, with a build that skips the sync as control; latency under a checkpoint, both engines on one machine, reported and not a gate |
 | **D. Change of shard count** | redistribution under the next slot-map epoch, then a checkpoint before anything is written or served (closes X-8 for Rust); clean-up of old streams | 1, 2 and 4 shards in both directions, both engines in turn, both keep minting and no ID repeats; a kill at each step, then a start with the old and with the new count. Rule L: clean-up cut short twice; a leftover whose last record is a delete while the checkpoint has the object; a gap; a good leftover followed by a bad one: each of these three refuses and removes nothing. An incomplete group at a leftover's end is ignored |
 
+**Slice C is two pull requests:** the segments first (deletion, spares), then pacing with its flags and gauges. As
+built, Rust renames a spare before it writes its header, as it does for every new segment. The name is durable before
+the header, and the header before any record, so a crash leaves at worst an all-zero newest segment, which both engines
+accept. C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
+after each deleted segment: a power cut then leaves no gap, which rule L would refuse if the stream is ever a leftover.
+
 **Order inside B (CC-5).** Parts synced after the log is durable to their highest LSN; the checkpoint's directory
 synced; manifest to a temporary name, synced, renamed; that directory and `ckpt/` synced; superblock; only then
 deletions. The kill tests cover each arrow.

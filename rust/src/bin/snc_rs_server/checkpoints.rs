@@ -29,7 +29,7 @@ impl Periodic {
             while stopped.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
                 progress.running.store(true, Relaxed);
                 let from = Instant::now();
-                let objects = ckpt.take(|at, done| {
+                let (objects, deleted) = ckpt.take(|at, done| {
                     for d in desks.iter() {
                         let (at, done) = (at.clone(), done.clone());
                         d.post(move |s| s.shard.begin_checkpoint(&at, done));
@@ -38,7 +38,7 @@ impl Periodic {
                 progress.running.store(false, Relaxed);
                 progress.done.fetch_add(1, Relaxed);
                 crate::say(format_args!(
-                    "checkpoint: {objects} objects in {:.2}s, 0 WAL segments deleted",
+                    "checkpoint: {objects} objects in {:.2}s, {deleted} WAL segments deleted",
                     from.elapsed().as_secs_f64()
                 ));
             }

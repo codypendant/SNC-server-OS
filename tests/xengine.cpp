@@ -53,7 +53,7 @@ int read_dir(const std::string& dir) {
     for (u64 l : h.forked_through) std::printf(" %llu", (unsigned long long)l);
     std::printf("\n");
   }
-  const StreamScan end = scan_stream(dir, 0, 1, uuid, [](const WalRecord& r, const u8* payload) {
+  const StreamScan end = scan_stream(dir, 0, list_segments(dir, 0).at(0), uuid, [](const WalRecord& r, const u8* payload) {
     std::printf("rec %llu %u %u %u %llu %llu %llu %u ", (unsigned long long)r.lsn, unsigned(r.rec_type), unsigned(r.flags), r.type_id,
                 (unsigned long long)r.id.hi, (unsigned long long)r.id.lo, (unsigned long long)r.version,
                 unsigned(r.schema_ver));

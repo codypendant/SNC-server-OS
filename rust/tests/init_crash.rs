@@ -130,6 +130,7 @@ fn a_first_start_goes_on_only_if_no_later_generation_can_be_lost() {
     };
     let (a, b) = ("superblock.a", "superblock.b");
     const RECORD: &[(&str, u64)] = &[("wal", 0)]; // none lost, but somebody was served
+    const TAKEN: &[(&str, u64)] = &[("wal", 1)]; // a spare with a name to come, which only a served log has
     for (pass, lost, starts) in [
         (3, &[][..], true),
         (4, &[], true),
@@ -142,11 +143,14 @@ fn a_first_start_goes_on_only_if_no_later_generation_can_be_lost() {
         (5, &[(a, SECOND), (b, SECOND)], false),
         (5, RECORD, false),
         (3, RECORD, false),
+        (5, TAKEN, false),
     ] {
         let d = TestDir::new("lone");
         killed_at_copy(d.path(), pass);
-        if lost == RECORD {
-            let seg = d.path().join("wal/s000/0000000000000001.wal");
+        let seg = d.path().join("wal/s000/0000000000000001.wal");
+        if lost == TAKEN {
+            fs::rename(seg, d.path().join("wal/s000/spare.tmp")).unwrap();
+        } else if lost == RECORD {
             let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
             fs::write(seg, log(&head, &[&account_records(1..2, false, |_| false)])).unwrap();
         } else {

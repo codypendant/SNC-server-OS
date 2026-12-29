@@ -34,7 +34,9 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   walks its objects 256 at a time between requests, and a thread per part writes, digests (our own XXH3-64, `src/xxh3.rs`)
   and syncs them. Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and
   only then the older checkpoint goes. An error on the way ends the process, with the older one still in force.
-  Nothing removes log segments yet (slice C).
+  With it go the log segments below the new start, oldest first, each only if a real segment follows it (AFR-R-48).
+- **The next log segment is ready before it is needed**, as in C++: a thread allocates and syncs `spare.tmp`, and the
+  sync thread renames it when the segment in use is full. If it is not ready, the sync thread waits for it.
 - **A start needs a checkpoint** (rules E, L and N of `docs/RUST_STAGE2_DESIGN.md`). A new space gets its first, empty
   one before its first lease and its first client. Then the manifest says which streams there must be and from where, so
   a lost stream or a lost old segment refuses. A directory without one is refused, unless it proves that its first
@@ -44,7 +46,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
-  second stream, a spare that holds data, or a whole record of a type or with flags this build does not read
+  spare that holds data without a header, or a whole record of a type or with flags this build does not read
   refuses recovery.
   An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
   standby role, an operator hold, sessions, later superblock fields) is not served and not written to.
@@ -55,7 +57,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 - `io_fence`, `role` and `history` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
   `init` refuses a non-empty directory (C13).
 - **A refused start changes nothing.** The lease block is taken before the first write, a leftover of an interrupted
-  init included. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)
+  init included. Only a spare that C++ had taken may have got its name by then. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -252,7 +254,8 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 - `tests/ckpt_kill.rs` (`--features faults`): a process killed at each step of a first start, and again at each step of the
   start after it; killed, and given an I/O error, at each step of checkpoints under writes. Nothing acknowledged is lost.
 - `tests/checkpoint.rs`: checkpoints taken under writes against the state in memory, with the log before them removed; the
-  table of design section 3 (what is gone, what must happen); leftover streams, good and bad, with their removal begun.
+  table of design section 3 (what is gone, what must happen); leftover streams, good and bad, with their removal begun;
+  which segments a checkpoint deletes, also when the log goes on in new ones meanwhile; spares that C++ had taken.
 - `tests/format_vectors.rs`: one bit flipped at every byte of a checkpoint refuses.
 - `tests/differential.rs`: one random sequence (default 3,000 steps: creates with good and bad arguments, reads,
   deposits and withdrawals including overflow and insufficient funds, email changes, deletes, unknown and wrong-kind
@@ -309,8 +312,8 @@ lost nothing acknowledged.
   disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
   pipelines flushes, this loop is lock step); recovery per record 3-7% slower on the hosted VM. Counted comparisons
   wait for the Rust/C++ comparison plan.
-- U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
-  but cost 32-164 ms each to prepare (not adopted); nothing is deleted before slice C.
+- U-4. Each open makes a new 64 MiB segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
+  but cost 32-164 ms each to prepare (not adopted). They are allocated, but not written, before use.
 - U-5. Settled by lease blocks: every open takes a new block above everything the directory used, and refuses one that
   holds an ID already in the log (`tests/lease_blocks.rs`, `tests/lease_reuse.rs`). What is left is the authority's own
   limit: a witness majority restored from old state can give a block twice (AFR-R-19).

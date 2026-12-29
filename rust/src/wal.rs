@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::crc32c::crc32c;
 use crate::id::{ObjectId, le64};
 use crate::shard::OpenError;
+use crate::sys;
 
 pub const BLOCK: usize = 4096;
 pub const FORMAT: u16 = 3;
@@ -163,12 +164,17 @@ pub(crate) fn header_ok(magic: &[u8; 8], b: &[u8], stream: u16, uuid: &[u8; 16])
     ok.then(|| (le64(&h[24..]), le64(&h[16..])))
 }
 
-/// A header of another format, valid otherwise (R-32): its format.
-fn other_format(b: &[u8]) -> Option<u16> {
+/// The format of an undamaged segment header, whatever segment it is for.
+fn header(b: &[u8]) -> Option<u16> {
     let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
     let crc = u32_at(&h, 12);
     h[12..16].fill(0);
-    (&h[..8] == MAGIC && crc32c(&h) == crc && u16_at(&h, 8) != FORMAT).then(|| u16_at(&h, 8))
+    (&h[..8] == MAGIC && crc32c(&h) == crc).then(|| u16_at(&h, 8))
+}
+
+/// A header of another format, valid otherwise (R-32): its format.
+fn other_format(b: &[u8]) -> Option<u16> {
+    header(b).filter(|&f| f != FORMAT)
 }
 
 pub fn stream_dir(dir: &Path, stream: u16) -> PathBuf {
@@ -180,21 +186,17 @@ pub(crate) fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
-/// would otherwise read as an empty log. So is a spare.tmp that holds anything: C++ takes one with a header for the
-/// segment it names, which this build does not do, and past its header there would be records.
+/// would otherwise read as an empty log. `spare.tmp` is not one (`named_spare`).
 pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
     let mut v = Vec::new();
     for e in fs::read_dir(stream_dir(dir, stream))? {
         let e = e?;
         let name = e.file_name();
+        if name == "spare.tmp" {
+            continue; // before any look at it: it may get its name at this moment
+        }
         if !e.file_type()?.is_file() {
             return Err(not_a("regular file", &e.path(), e.file_type()?));
-        }
-        if name == "spare.tmp" {
-            if !all_zero(File::open(e.path())?)? {
-                return Err(damage(format!("{} holds data", e.path().display())));
-            }
-            continue;
         }
         let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
         match lsn {
@@ -209,16 +211,69 @@ pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
     Ok(v)
 }
 
-fn all_zero(mut f: File) -> io::Result<bool> {
+fn all_zero(f: &File, mut at: u64) -> io::Result<bool> {
     let mut buf = vec![0; 1 << 20];
-    loop {
-        match f.read(&mut buf) {
-            Ok(0) => return Ok(true),
+    while let Some(data) = sys::next_data(f, at) {
+        match f.read_at(&mut buf, data) {
+            Ok(0) => break,
             Ok(n) if buf[..n].iter().any(|&b| b != 0) => return Ok(false),
-            Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
-            _ => {}
+            Ok(n) => at = data + n as u64,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
         }
     }
+    Ok(true)
+}
+
+fn spare_path(dir: &Path, stream: u16) -> PathBuf {
+    stream_dir(dir, stream).join("spare.tmp")
+}
+
+/// The first LSN of the segment that `spare.tmp` was taken for, None if it was not taken. C++ writes the header before
+/// it renames the file, so a crash can leave one with a name to come. Records follow only after the rename: other data
+/// is damage.
+pub fn named_spare(dir: &Path, stream: u16, uuid: &[u8; 16]) -> io::Result<Option<u64>> {
+    let path = spare_path(dir, stream);
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        m => {
+            let is = m?.file_type();
+            if !is.is_file() {
+                return Err(not_a("regular file", &path, is));
+            }
+        }
+    }
+    let f = File::open(&path)?;
+    // Asked before the first read, which would bring zeros into the page cache that count as data.
+    if sys::next_data(&f, 0).is_none() {
+        return Ok(None);
+    }
+    let mut h = Vec::new();
+    (&f).take(FILE_HEADER as u64).read_to_end(&mut h)?;
+    if let Some((first, _)) = header_ok(MAGIC, &h, stream, uuid).filter(|&(first, _)| first != 0) {
+        let to = segment_path(dir, stream, first);
+        return match fs::symlink_metadata(&to) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Some(first)),
+            Err(e) => Err(e),
+            Ok(_) => Err(damage(format!("WAL spare names an existing segment: {}", to.display()))),
+        };
+    }
+    let bad = |what: &str| Err(damage(format!("WAL spare {what}: {}", path.display())));
+    if header(&h).is_some() {
+        return bad("has a header for another stream, space or format");
+    }
+    if all_zero(&f, BLOCK as u64)? { Ok(None) } else { bad("holds data but no valid header") }
+}
+
+/// Gives every named spare its name, once all of them are known to be good.
+pub(crate) fn adopt_spares(dir: &Path, uuid: &[u8; 16]) -> io::Result<()> {
+    let named = |s| Ok(named_spare(dir, s, uuid)?.map(|first| (s, first)));
+    let all: Vec<_> = streams(dir)?.into_iter().map(named).collect::<io::Result<_>>()?;
+    for (s, first) in all.into_iter().flatten() {
+        fs::rename(spare_path(dir, s), segment_path(dir, s, first)).map_err(context("adopt WAL spare"))?;
+        sync_dir(&stream_dir(dir, s))?;
+    }
+    Ok(())
 }
 
 /// A link would lead out of the locked directory, into a log another engine may be writing.
@@ -281,7 +336,7 @@ pub fn sync_segments(dir: &Path, stream: u16) {
 pub(crate) fn remove_stream(dir: &Path, stream: u16) -> io::Result<()> {
     let sdir = stream_dir(dir, stream);
     let files = segments(dir, stream)?.into_iter().map(|first| segment_path(dir, stream, first));
-    for path in files.chain([sdir.join("spare.tmp")]) {
+    for path in files.chain([spare_path(dir, stream)]) {
         match fault("stream-remove").and_then(|_| fs::remove_file(path)) {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             r => r.and_then(|_| sync_dir(&sdir))?,
@@ -331,13 +386,34 @@ impl ScanEnd {
 /// `from` are covered by the checkpoint. A stray under a segment's name covers nothing (AFR-R-48).
 fn first_needed(dir: &Path, stream: u16, uuid: &[u8; 16], segs: &[u64], from: u64) -> io::Result<usize> {
     for i in (1..segs.len()).rev().filter(|&i| segs[i] <= from) {
-        let mut h = Vec::new();
-        File::open(segment_path(dir, stream, segs[i]))?.take(FILE_HEADER as u64).read_to_end(&mut h)?;
-        if header_ok(MAGIC, &h, stream, uuid).is_some_and(|(first, _)| first == segs[i]) {
+        if is_segment(dir, stream, uuid, segs[i])? {
             return Ok(i);
         }
     }
     Ok(0)
+}
+
+fn is_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first: u64) -> io::Result<bool> {
+    let mut h = Vec::new();
+    File::open(segment_path(dir, stream, first))?.take(FILE_HEADER as u64).read_to_end(&mut h)?;
+    Ok(header_ok(MAGIC, &h, stream, uuid).is_some_and(|(f, _)| f == first))
+}
+
+/// Deletes the segments whose records are all below `start`, where the replay begins, and counts them. Only a real
+/// segment ends the one before it (AFR-R-48). Each removal is durable before the next, so what a power cut leaves has
+/// no gap that rule L would refuse. One that cannot be removed waits for the next checkpoint, with those behind it.
+pub(crate) fn reclaim(dir: &Path, stream: u16, uuid: &[u8; 16], start: u64) -> io::Result<u64> {
+    let mut deleted = 0;
+    for pair in segments(dir, stream)?.windows(2).filter(|p| p[1] <= start) {
+        if is_segment(dir, stream, uuid, pair[1])? {
+            if fault("reclaim").and_then(|_| fs::remove_file(segment_path(dir, stream, pair[0]))).is_err() {
+                break;
+            }
+            sync_dir(&stream_dir(dir, stream))?;
+            deleted += 1;
+        }
+    }
+    Ok(deleted)
 }
 
 /// Delivers the stream's records from LSN `from` on (1 without a checkpoint) in LSN order, an atomic group only once its last record is read: one cut off is
@@ -526,22 +602,30 @@ struct Segments {
     direct: Arc<AtomicBool>,
     off: u64,
     nonce: u64,
+    /// Makes the next segment ahead of time.
+    next: Option<JoinHandle<Prepared>>,
 }
 
 impl Segments {
+    fn prepare_next(&mut self) {
+        let (dir, stream, bytes) = (self.dir.clone(), self.stream, self.bytes);
+        let make = move || prepare(&dir, stream, bytes).unwrap_or_else(|e| fatal("preparing the next WAL segment", e));
+        let spawned = thread::Builder::new().name("wal-spare".into()).spawn(make);
+        self.next = Some(spawned.unwrap_or_else(|e| fatal("preparing the next WAL segment", e)));
+    }
+
     /// Writes the batch block-padded at a block boundary and syncs it. Any write or sync error stops the process
     /// (C7): after a failed sync the state of the page cache is unknowable.
     fn flush(&mut self, b: &mut Batch) {
         let used = FRAME + b.len + FRAME;
         let padded = used.div_ceil(BLOCK) * BLOCK;
         if self.off + padded as u64 > self.bytes {
-            match new_segment(&self.dir, self.stream, &self.uuid, b.first, self.bytes) {
-                Ok((file, direct, nonce)) => {
-                    (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
-                    self.direct.store(direct, Ordering::Relaxed);
-                }
-                Err(e) => fatal("WAL segment rollover", e),
-            }
+            let next = self.next.take().and_then(|t| t.join().ok()).expect("the next WAL segment");
+            let (file, direct, nonce) = begin(&self.dir, self.stream, &self.uuid, b.first, next)
+                .unwrap_or_else(|e| fatal("WAL segment rollover", e));
+            (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
+            self.direct.store(direct, Ordering::Relaxed);
+            self.prepare_next();
         }
         let f = Frame { first: b.first, last: b.last, nonce: self.nonce };
         let buf = &mut b.raw[b.start..b.start + padded];
@@ -555,6 +639,14 @@ impl Segments {
             fatal("WAL sync", e);
         }
         self.off += padded as u64;
+    }
+}
+
+impl Drop for Segments {
+    fn drop(&mut self) {
+        if let Some(t) = self.next.take() {
+            let _ = t.join();
+        }
     }
 }
 
@@ -621,7 +713,9 @@ impl Writer {
             direct: direct.clone(),
             off: BLOCK as u64,
             nonce,
+            next: None,
         };
+        segments.prepare_next();
         let (to_sync, batches) = channel::<Batch>();
         let (done, synced) = channel();
         let thread = thread::Builder::new().name("wal-sync".into()).spawn(move || {
@@ -791,9 +885,29 @@ impl Drop for Writer {
     }
 }
 
-/// Creates a segment: sized and synced under another name, renamed, the directory synced (C8), header written and
-/// synced, before any record goes in. A leftover of the same name holds no valid record (the scan ended at its start)
-/// and is replaced; the stream is at no moment without the name (rule E, docs/RUST_STAGE2_DESIGN.md).
+/// A file for a segment, and whether it takes direct I/O.
+type Prepared = (File, bool);
+
+/// `spare.tmp`: a segment without a header and a name, allocated and synced.
+fn prepare(dir: &Path, stream: u16, bytes: u64) -> io::Result<Prepared> {
+    let open = |flags| {
+        let mut o = OpenOptions::new();
+        o.read(true).write(true).create(true).truncate(true).custom_flags(flags).open(spare_path(dir, stream))
+    };
+    let (file, direct) = match open(O_DIRECT) {
+        Ok(f) => (f, true),
+        Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
+        Err(e) => return Err(e),
+    };
+    fault("set-len")
+        // A failed attempt may keep the blocks it got, on a disk that has none to spare.
+        .and_then(|_| sys::allocate(&file, bytes).or_else(|_| file.set_len(0).and_then(|_| file.set_len(bytes))))
+        .map_err(context("segment sizing"))?;
+    fault("spare-sync").and_then(|_| file.sync_all()).map_err(context("segment sizing"))?;
+    Ok((file, direct))
+}
+
+/// Creates a segment at once.
 pub(crate) fn new_segment(
     dir: &Path,
     stream: u16,
@@ -801,21 +915,23 @@ pub(crate) fn new_segment(
     first_lsn: u64,
     bytes: u64,
 ) -> io::Result<(File, bool, u64)> {
-    let sdir = stream_dir(dir, stream);
-    let spare = sdir.join("spare.tmp");
-    let open =
-        |flags| OpenOptions::new().read(true).write(true).create(true).truncate(true).custom_flags(flags).open(&spare);
-    let (file, direct) = match open(O_DIRECT) {
-        Ok(f) => (f, true),
-        Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
-        Err(e) => return Err(e),
-    };
-    fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
-    fault("spare-sync").and_then(|_| file.sync_all()).map_err(context("segment sizing"))?;
+    begin(dir, stream, uuid, first_lsn, prepare(dir, stream, bytes)?)
+}
+
+/// Makes the prepared file the segment at `first_lsn`: renamed, the directory synced (C8), header written and synced,
+/// before any record goes in. A leftover of the same name holds no valid record (the scan ended at its start) and is
+/// replaced; the stream is at no moment without the name (rule E, docs/RUST_STAGE2_DESIGN.md).
+fn begin(
+    dir: &Path,
+    stream: u16,
+    uuid: &[u8; 16],
+    first_lsn: u64,
+    (file, direct): Prepared,
+) -> io::Result<(File, bool, u64)> {
     fault("rename")
-        .and_then(|_| fs::rename(&spare, segment_path(dir, stream, first_lsn)))
+        .and_then(|_| fs::rename(spare_path(dir, stream), segment_path(dir, stream, first_lsn)))
         .map_err(context("segment rename"))?;
-    fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
+    fault("dir-sync").and_then(|_| sync_dir(&stream_dir(dir, stream))).map_err(context("segment directory sync"))?;
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     let nonce = new_nonce()?;
