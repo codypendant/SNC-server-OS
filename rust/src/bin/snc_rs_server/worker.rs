@@ -9,6 +9,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use snc_core::clock;
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status, owner};
@@ -210,7 +211,7 @@ impl Worker<'_> {
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let mut published = Instant::now();
-        board.publish(&s.live(published));
+        board.publish(&s.live(published), s.shard.part_gauges());
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -225,7 +226,7 @@ impl Worker<'_> {
             let now = Instant::now();
             if sleep || now - published >= gauges::PUBLISH {
                 published = now;
-                board.publish(&s.live(now));
+                board.publish(&s.live(now), s.shard.part_gauges());
             }
             let wait = if sleep {
                 board.asleep();
@@ -244,7 +245,7 @@ impl Worker<'_> {
             }
             if sleep {
                 inbox.woke();
-                board.awake(gauges::now_ns());
+                board.awake(clock::now_ns());
             }
             while let Ok(task) = tasks.try_recv() {
                 task(&mut s);
@@ -444,7 +445,7 @@ impl State {
             refused_pending: self.refused_pending,
             pending_now: self.pending,
             pending_peak: self.pending_peak,
-            published_ns: gauges::at_ns(now),
+            published_ns: clock::at_ns(now),
             ..Live::default()
         };
         if let Some(w) = self.shard.wal() {
@@ -460,7 +461,7 @@ impl State {
             live.wal_flushes = s.flushes;
             live.wal_flush_ewma_us = s.flush_ewma_us as u64;
             live.wal_flush_max_us = s.flush_max_us;
-            live.wal_flush_since_ns = w.flushing().map_or(0, gauges::at_ns);
+            live.wal_flush_since_ns = w.flushing().map_or(0, clock::at_ns);
         }
         live
     }
