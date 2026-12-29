@@ -16,11 +16,22 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 23] = [
+const BUILT: [(&str, Option<&str>); 34] = [
     ("--shards", Some("1")),
     ("--cpus", Some("0")),
     ("--group-commit-us", Some("50")),
     ("--checkpoint-s", Some("1")),
+    ("--ckpt-pacing", Some("off")),
+    ("--ckpt-target-ms", Some("0")),
+    ("--ckpt-max-age-ms", Some("0")),
+    ("--ckpt-walk-batch", Some("1")),
+    ("--ckpt-walk-min-us", Some("1")),
+    ("--ckpt-walk-max-us", Some("20")),
+    ("--ckpt-walk-ceiling-us", Some("100")),
+    ("--ckpt-walk-step-us", Some("60000000")),
+    ("--ckpt-io", Some("dsync")),
+    ("--ckpt-window", Some("64")),
+    ("--ckpt-sync-tokens", Some("256")),
     ("--spin", None),
     ("--host", Some("127.0.0.1")),
     ("--port", Some("0")),
@@ -42,6 +53,12 @@ const BUILT: [(&str, Option<&str>); 23] = [
     ("--lease-authority", Some("1")),
 ];
 
+/// Variables read here, and what a wrong one is told.
+const BUILT_VARS: [(&str, &str); 2] = [
+    ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
+    ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
+];
+
 /// Every `"PREFIX..."` in the C++ sources that `before` precedes.
 fn literals(before: &str, prefix: &str) -> BTreeSet<String> {
     let start = format!("{before}\"{prefix}");
@@ -57,7 +74,7 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
     c.current_dir(dir.path()).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(name) = env {
-        c.env(name, "1");
+        c.env(name, "1000");
     }
     let mut c = c.spawn().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
@@ -95,15 +112,18 @@ fn every_cxx_flag_is_built_or_refused_by_name() {
 }
 
 #[test]
-fn every_cxx_variable_is_refused_by_name() {
+fn every_cxx_variable_is_read_or_refused_by_name() {
     let name = |v: &String| v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase()) && !v.starts_with("SNC_DEBUG_");
     let vars: Vec<String> = literals("", "SNC_").into_iter().filter(name).collect();
     assert!(vars.len() >= 9, "{vars:?}");
     let args = ["--shards", "1", "--data-dir", "d", "--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
     for var in vars {
         let (code, err) = run(&args, Some(&var));
-        let named = err.starts_with(&format!("snc_rs_server: {var} is not built yet: needs "));
-        assert!(code == Some(3) && named, "{var}: {code:?} {err}");
+        let (want, says) = match BUILT_VARS.iter().find(|v| v.0 == var) {
+            Some((_, why)) => (2, format!("snc_server: refused: {why}")),
+            None => (3, format!("snc_rs_server: {var} is not built yet: needs ")),
+        };
+        assert!(code == Some(want) && err.starts_with(&says), "{var}: {code:?} {err}");
     }
 }
 

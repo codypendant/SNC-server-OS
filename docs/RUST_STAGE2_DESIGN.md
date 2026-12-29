@@ -278,6 +278,8 @@ built, Rust renames a spare before it writes its header, as it does for every ne
 the header, and the header before any record, so a crash leaves at worst an all-zero newest segment, which both engines
 accept. C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
 after each deleted segment: a power cut then leaves no gap, which rule L would refuse if the stream is ever a leftover.
+The walk, its pacing and the tokens are C++'s; one thread writes a shard's part, so the window bounds what waits for it
+and not how many writes the disk has at once. Latency on both engines: `experiments/rust_ckpt_latency/`.
 
 **Order inside B (CC-5).** Parts synced after the log is durable to their highest LSN; the checkpoint's directory
 synced; manifest to a temporary name, synced, renamed; that directory and `ckpt/` synced; superblock; only then

@@ -344,8 +344,9 @@ fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
             assert!(s.checkpointing());
         }
         s.commit();
-        s.step_checkpoint();
-        assert!(!s.checkpointing());
+        while s.checkpointing() {
+            s.step_checkpoint();
+        }
     });
     assert_eq!(objects, (1, 0));
     waiting.into_iter().for_each(|p| assert_eq!(s.ready(p).unwrap().status, Status::Ok));
