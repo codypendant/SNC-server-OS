@@ -1360,6 +1360,12 @@ fn a_damaged_checkpoint_is_refused_by_both() {
         let whole = Some(wp.clone());
         let mut more = m.clone();
         more.parts[1].objects += 1;
+        // The manifest names another start than the part: writes acknowledged in between would be missing.
+        let started = |start: &dyn Fn(u64) -> u64| {
+            let mut m = m.clone();
+            m.start_lsn[1] = start(m.start_lsn[1]);
+            (Some(m.encode(&uuid)), whole.clone())
+        };
         // The type's number, its schema version, the length of its name, its name.
         let of = wm.windows(7).position(|w| w == b"Account").unwrap();
         let typed = |at: usize| {
@@ -1379,6 +1385,8 @@ fn a_damaged_checkpoint_is_refused_by_both() {
             (typed(of - 4), "type catalog mismatch for type 256 (Account): refusing to start"),
             (typed(of - 8), "type catalog mismatch for type 288 (Account): refusing to start"),
             ((Some(more.encode(&uuid)), whole.clone()), DIFFERS),
+            (started(&|l| l + 1), DIFFERS),
+            (started(&|l| l - 1), DIFFERS),
             ((Some(wm.clone()), None), "missing checkpoint part"),
             (own(wp[..BLOCK - 1].to_vec()), "short checkpoint part"),
             (own(changed(&wp, 0)), "bad checkpoint part header"),
