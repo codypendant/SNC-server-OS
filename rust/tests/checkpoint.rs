@@ -6,13 +6,14 @@ mod common;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::Duration;
 
 use common::{Rng, account_records, copy, crc32c, leftover, log, seed, segment, state};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
-use snc_core::wal::{BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
+use snc_core::wal::{self, BLOCK, RecType, Record, encode, record_size, segments, stream_dir};
 use snc_core::{Checkpointer, ExecOptions, Manifest, ObjectId, OpenError, Shard, Status, owner, recover};
 
 type State = HashMap<ObjectId, (u64, Vec<u8>)>;
@@ -107,13 +108,79 @@ fn images_and_the_log_behind_them_give_the_last_state() {
         work(&mut shards, 50, &mut rng);
         want = all(&shards);
         drop((ckpt, shards));
-        // The checkpoint began in the newest segment, so nothing before that is needed.
-        for s in 0..2 {
-            let all = segments(d.path(), s).unwrap();
-            all[..all.len() - 1].iter().for_each(|&f| fs::remove_file(segment(d.path(), s, f)).unwrap());
+        // Nothing before the segment the checkpoint begins in is needed.
+        let (_, _, sb) = recover(d.path()).unwrap();
+        let m = Manifest::read(d.path(), sb.active_ckpt, &sb.uuid).unwrap();
+        for (s, &from) in (0..).zip(&m.start_lsn) {
+            let covered = |p: &&[u64]| p[1] <= from;
+            for p in segments(d.path(), s).unwrap().windows(2).filter(covered) {
+                fs::remove_file(segment(d.path(), s, p[0])).unwrap();
+            }
         }
     }
     assert!(all(&start(d.path(), 2).unwrap().1) == want);
+}
+
+#[test]
+fn another_number_of_shards_moves_the_objects_to_their_owners() {
+    let mut rng = Rng(seed());
+    let d = TestDir::new("reshard");
+    let (mut want, mut was, mut epoch) = (State::new(), 1, 1);
+    for shards in [1, 2, 4, 4, 1, 3, 2, 1, 4] {
+        let (mut ckpt, mut all_shards) = start(d.path(), shards).unwrap();
+        epoch += u32::from(shards != was);
+        assert!(all(&all_shards) == want, "{was} to {shards}");
+        assert_eq!((ckpt.remapped, all_shards[0].map_epoch()), (shards != was, epoch));
+        assert_eq!(wal::streams(d.path()).unwrap(), (0..shards).collect::<Vec<_>>());
+        for (s, shard) in (0..).zip(&all_shards) {
+            assert!(shard.objects().all(|(id, _)| owner(*id, shards) == s));
+        }
+        if was == 1 {
+            take(&mut ckpt, &mut all_shards, &mut rng);
+        }
+        work(&mut all_shards, 500, &mut rng);
+        (want, was) = (all(&all_shards), shards);
+    }
+    // The epoch ends before it wraps.
+    let sb = recover(d.path()).unwrap().2;
+    let manifest = d.path().join(format!("ckpt/{:016x}/manifest", sb.active_ckpt));
+    let mut b = fs::read(&manifest).unwrap();
+    b[36..40].fill(0xff);
+    let end = b.len() - 4;
+    let crc = crc32c(&b[..end]).to_le_bytes();
+    b[end..].copy_from_slice(&crc);
+    fs::write(&manifest, b).unwrap();
+    refused(d.path(), 2, "changed too often");
+    assert!(all(&start(d.path(), 4).unwrap().1) == want);
+}
+
+#[test]
+fn a_stream_that_goes_leaves_its_torn_tail_counted_and_a_new_history() {
+    let d = TestDir::new("reshard-end");
+    let (_, mut shards) = start(d.path(), 2).unwrap();
+    work(&mut shards, 5, &mut Rng(seed()));
+    drop(shards);
+    let first = *segments(d.path(), 1).unwrap().last().unwrap();
+    let mut log = fs::read(segment(d.path(), 1, first)).unwrap();
+    let end = log.iter().rposition(|&b| b != 0).unwrap().next_multiple_of(BLOCK);
+    log[end..end + 100].fill(7);
+    fs::write(segment(d.path(), 1, first), log).unwrap();
+    // Its LSN 1 was the last of a group that recovery dropped.
+    let file = d.path().join("history");
+    let mut b = fs::read(&file).unwrap();
+    b.truncate(24);
+    b.extend([2u64, 0, 1].iter().flat_map(|n| n.to_le_bytes()));
+    let crc = crc32c(&b);
+    b.extend(crc.to_le_bytes());
+    fs::write(&file, &b).unwrap();
+
+    let entered = Mutex::new(Vec::new());
+    let enter = |s| entered.lock().unwrap().push(s);
+    let (_, shards) = Shard::start(d.path(), &leases(), &seg(4 << 20), 1, enter, |_| Box::new(|| {})).unwrap();
+    assert_eq!(*entered.lock().unwrap(), [0]);
+    assert_eq!(shards[0].torn_tails(), 1);
+    let now = fs::read(&file).unwrap();
+    assert!(now[8..24] != b[8..24] && now[32..48] == [0; 16]);
 }
 
 #[test]
@@ -143,7 +210,8 @@ fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
         copy(base.path(), d);
         fs::remove_dir_all(stream_dir(d, s)).unwrap();
         refused(d, 2, &no_segment);
-        refused(d, 1, "was written with 2 shards");
+        refused(d, 1, &no_segment); // no way round it
+        refused(d, 4, &no_segment);
         // The oldest is there, but its records end before the checkpoint begins.
         gone(&all_of_it[1..]);
         refused(d, 2, "WAL records missing from LSN");
@@ -415,50 +483,54 @@ fn a_type_this_build_does_not_know_and_an_object_of_another_shard_are_refused() 
     refused(d.path(), 2, "record in the wrong shard's stream");
 }
 
-/// The checkpoint begins at LSN 51, and its walk comes to an object after its change of LSN 60: the log was on disk up to
-/// there, so what is left of a flush before that is no torn tail.
+/// A checkpoint that begins at LSN 51 and holds a change of LSN 60, which its walk came to after that. And one that begins
+/// at 52 behind a delete, so nothing in it is as new. The log was on disk up to there both times: what is left of a flush
+/// before that is no torn tail.
 #[test]
 fn a_log_that_ends_before_what_the_checkpoint_holds_is_refused() {
-    let d = TestDir::new("before-start");
-    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
-    let s = &mut shards[0];
-    let create = create_args(0, 1, b"a@b", b"n");
-    let first = s.create(TYPE_ID, &create);
-    let id = s.wait(first).id;
-    let mut waiting: Vec<_> = (0..49).map(|_| s.create(TYPE_ID, &create)).collect();
-    ckpt.take(|at, done| {
-        s.begin_checkpoint(at, done);
-        waiting.extend((0..10).map(|_| s.execute(id, OP_DEPOSIT, &amount_args(1, 1), ExecOptions::default())));
-        waiting.extend((0..40).map(|_| s.create(TYPE_ID, &create)));
-        s.commit();
-        while s.checkpointing() {
-            s.step_checkpoint();
+    let during = (true, 60, &[(20, false), (50, false), (51, false), (60, false), (61, true), (80, true)][..]);
+    for (during, reaches, cuts) in [during, (false, 51, &[(20, false), (51, false), (52, true)])] {
+        let d = TestDir::new("before-start");
+        let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+        let s = &mut shards[0];
+        let (create, opts) = (create_args(0, 1, b"a@b", b"n"), ExecOptions::default());
+        let first = s.create(TYPE_ID, &create);
+        let id = s.wait(first).id;
+        let mut waiting: Vec<_> = (0..49).map(|_| s.create(TYPE_ID, &create)).collect();
+        if !during {
+            waiting.push(s.delete(id, opts));
         }
-    });
-    waiting.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
-    drop((ckpt, shards));
-    let seg = segment(d.path(), 0, 1);
-    let whole = fs::read(&seg).unwrap();
-    let record = |lsn: u64| {
-        let at = (BLOCK..)
-            .step_by(8)
-            .find(|&at| whole[at + 8..at + 16] == lsn.to_le_bytes() && matches!(whole[at + 16], 1 | 2));
-        at.unwrap()
-    };
-    for (lsn, starts) in [(20, false), (50, false), (51, false), (60, false), (61, true), (80, true)] {
-        let mut b = whole.clone();
-        b[record(lsn) + 60] ^= 1;
-        fs::write(&seg, b).unwrap();
-        if starts {
-            let c = TestDir::new("before-start-ok");
-            copy(d.path(), c.path());
-            assert!(all(&start(c.path(), 1).unwrap().1).len() >= 50); // S2-5
-        } else {
-            refused(
-                d.path(),
-                1,
-                &format!("missing from LSN {lsn}: the checkpoint was taken with the log up to LSN 60"),
-            );
+        ckpt.take(|at, done| {
+            s.begin_checkpoint(at, done);
+            if during {
+                waiting.extend((0..10).map(|_| s.execute(id, OP_DEPOSIT, &amount_args(1, 1), opts)));
+            }
+            waiting.extend((0..40).map(|_| s.create(TYPE_ID, &create)));
+            s.commit();
+            while s.checkpointing() {
+                s.step_checkpoint();
+            }
+        });
+        waiting.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
+        drop((ckpt, shards));
+        let seg = segment(d.path(), 0, 1);
+        let whole = fs::read(&seg).unwrap();
+        let record = |lsn: u64| {
+            let is = |at: &usize| whole[at + 8..at + 16] == lsn.to_le_bytes() && matches!(whole[at + 16], 1..=3);
+            (BLOCK..).step_by(8).find(is).unwrap()
+        };
+        for &(lsn, starts) in cuts {
+            let mut b = whole.clone();
+            b[record(lsn) + 24] ^= 1;
+            fs::write(&seg, b).unwrap();
+            if starts {
+                let c = TestDir::new("before-start-ok");
+                copy(d.path(), c.path());
+                assert!(all(&start(c.path(), 1).unwrap().1).len() >= 49); // S2-5
+            } else {
+                let why = format!("missing from LSN {lsn}: the checkpoint was taken with the log up to LSN {reaches}");
+                refused(d.path(), 1, &why);
+            }
         }
     }
 }

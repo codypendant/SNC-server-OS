@@ -202,6 +202,7 @@ pub fn open_history(
     dir: &Path,
     found: Result<History, &'static str>,
     fresh: bool,
+    remapped: bool,
     ends: &[(u64, u64)],
 ) -> io::Result<()> {
     let lost = found.as_ref().err().copied();
@@ -214,7 +215,7 @@ pub fn open_history(
         }
     }
     let dropped = (0..ends.len()).rfind(|&s| ends[s].0 > forked.get(s).copied().unwrap_or(0));
-    if lost.is_some() || dropped.is_some() {
+    if lost.is_some() || dropped.is_some() || remapped {
         id = random_uuid()?;
         forked.resize(forked.len().max(ends.iter().rposition(|e| e.0 != 0).map_or(0, |s| s + 1)), 0);
         forked.iter_mut().zip(ends).for_each(|(through, e)| *through = e.0.max(*through));
@@ -229,6 +230,8 @@ pub fn open_history(
              reseeded (AFR-R-33)",
             ends[s].0
         );
+    } else if remapped {
+        eprintln!("snc: the shard count changed: new history; its standbys must be reseeded");
     } else if let Some(what) = lost.filter(|_| !fresh) {
         eprintln!("snc: {what} history file: new history; its standbys must be reseeded (AFR-R-33)");
     }

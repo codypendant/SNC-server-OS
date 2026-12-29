@@ -298,7 +298,7 @@ fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
         }
     }
     sync_dir(&all)?;
-    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn)).sum()
+    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, false)).sum()
 }
 
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.
@@ -320,6 +320,8 @@ pub struct Checkpointer {
     progress: Arc<Progress>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
+    /// Whether the start changed the number of shards.
+    pub remapped: bool,
 }
 
 impl Checkpointer {
@@ -330,7 +332,7 @@ impl Checkpointer {
         lock: Arc<File>,
         progress: Arc<Progress>,
     ) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None }
+        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None, remapped: false }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with

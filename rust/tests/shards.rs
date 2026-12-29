@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use snc_core::account::{TYPE_ID, create_args};
 use snc_core::lease::{Block, FIRST_BLOCK_LEASE, Leases};
-use snc_core::testdir::{TestDir, leases, snapshot};
+use snc_core::testdir::{TestDir, leases};
 use snc_core::{Config, ObjectId, OpenError, SLOTS, Shard, Status, owner, recover, wal};
 
 fn start(dir: &Path, shards: u16) -> Result<Vec<Shard>, OpenError> {
@@ -27,13 +27,6 @@ fn create(s: &mut Shard) -> ObjectId {
     let r = s.wait(p);
     assert_eq!(r.status, Status::Ok);
     r.id
-}
-
-fn refused(dir: &Path, shards: u16, why: &str) {
-    match start(dir, shards).err() {
-        Some(OpenError::Unsupported(m)) if m.contains(why) => {}
-        e => panic!("{shards} shards: {e:?}"),
-    }
 }
 
 #[test]
@@ -73,20 +66,12 @@ fn the_directory_is_locked_until_the_last_shard_is_gone() {
     start(dir.path(), 2).unwrap();
 }
 
+/// As C++ writes it.
 #[test]
-fn another_number_of_shards_is_refused() {
-    let dir = TestDir::new("shardcount");
+fn the_superblock_says_which_lease_is_next() {
+    let dir = TestDir::new("nextlease");
     let lo = start(dir.path(), 3).unwrap()[0].lease_block().0;
-    assert_eq!(recover(dir.path()).unwrap().2.next_lease, lo + 3); // as C++ writes it
-    let mut all = start(dir.path(), 3).unwrap();
-    fill(&mut all, 20);
-    drop(all);
-    let before = snapshot(dir.path());
-    for shards in [1, 2, 4, 6] {
-        refused(dir.path(), shards, "was written with 3 shards");
-    }
-    assert!(before == snapshot(dir.path()));
-    assert_eq!(start(dir.path(), 3).unwrap().iter().map(|s| s.objects().count()).sum::<usize>(), 60);
+    assert_eq!(recover(dir.path()).unwrap().2.next_lease, lo + 3);
 }
 
 #[test]
