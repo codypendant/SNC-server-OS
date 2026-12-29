@@ -1213,37 +1213,46 @@ void x28_barrier() {
   {
     Load ab(net, L, 0, 1, 256), ab2(net, L, 0, 1, 256);
     sleep_ms(300);
-    const EntryView v0 = entry(B, 0, 0);
-    net.px(1, 0).set(LinkProxy::STALL, LinkProxy::PASS);  // p -> o: the proxy stops reading
-    stalled_conn = v0.out.conn;
-    for (const auto& c : net.px(1, 0).conns()) {
-      if (c.conn == stalled_conn) order0 = c.order.size();
-    }
-    // Wait until p's kernel buffers are full and frames encoded after that
+    // Stall until p's kernel buffers are full and frames encoded after that
     // (counted replies and ENDs among them) sit in Out::buf. Counted from the
-    // stall: frames encoded before it may already be delivered.
-    const EntryView vs = entry(B, 0, 0);
-    u64 rp = vs.c.replies_pushed, es = vs.c.ends_sent;
-    EntryView v;
+    // stall: frames encoded before it may already be delivered. o's budget
+    // ends the flow within milliseconds; a thread that looks later than that
+    // has missed it, so after 1 s (T_dead is 4) it lets p -> o drain and
+    // stalls again.
     const auto t0 = Clock::now();
     while (true) {
-      v = entry(B, 0, 0);
-      if (v.out.queued < 64 * 64) {
-        rp = v.c.replies_pushed;
-        es = v.c.ends_sent;
-      } else if (v.c.replies_pushed > rp && v.c.ends_sent > es && v.out.conn == v0.out.conn) {
-        break;
+      net.px(1, 0).set(LinkProxy::STALL, LinkProxy::PASS);  // p -> o: the proxy stops reading
+      const EntryView v0 = entry(B, 0, 0);
+      stalled_conn = v0.out.conn;
+      for (const auto& c : net.px(1, 0).conns()) {
+        if (c.conn == stalled_conn) order0 = c.order.size();
       }
+      u64 rp = v0.c.replies_pushed, es = v0.c.ends_sent;
+      EntryView v;
+      const auto t = Clock::now();
+      bool ready = false;
+      while (!ready && since(t) < 1) {
+        v = entry(B, 0, 0);
+        if (v.out.queued < 64 * 64) {
+          rp = v.c.replies_pushed;
+          es = v.c.ends_sent;
+        }
+        ready = v.c.replies_pushed > rp && v.c.ends_sent > es && v.out.conn == stalled_conn;
+        if (!ready) sleep_ms(2);
+      }
+      if (ready) break;
       CHECK_MSG(since(t0) < 60,
                 "timed out: counted replies and ENDs encoded into p's Out::buf behind full kernel buffers "
                 "(out: up %d bound %d conn %llu, stalled %llu, queued %llu; replies %llu since %llu, ends %llu "
                 "since %llu; entry state %d count %llu; ins %u debt %llu blocked_since %llu)",
-                v.out.up, v.out.bound, (unsigned long long)v.out.conn, (unsigned long long)v0.out.conn,
+                v.out.up, v.out.bound, (unsigned long long)v.out.conn, (unsigned long long)stalled_conn,
                 (unsigned long long)v.out.queued, (unsigned long long)v.c.replies_pushed,
                 (unsigned long long)rp, (unsigned long long)v.c.ends_sent, (unsigned long long)es,
                 static_cast<int>(v.e.state), (unsigned long long)v.e.count, v.ins,
                 (unsigned long long)v.debt, (unsigned long long)v.blocked_since);
-      sleep_ms(2);
+      net.px(1, 0).set(LinkProxy::PASS, LinkProxy::PASS);
+      wait_until([&] { return bound_to(A, 1, 0) && bound_to(B, 0, 0) && entry(B, 0, 0).out.queued < 64 * 64; },
+                 "p -> o drained", 30);
     }
     queued = entry(B, 0, 0).out.queued;
     ab.stop();
