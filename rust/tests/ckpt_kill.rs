@@ -112,7 +112,7 @@ fn ended(mut c: Command) -> (String, Option<String>) {
     let (said, log) = (String::from_utf8(out.stdout).unwrap(), String::from_utf8_lossy(&out.stderr).into_owned());
     let point = log.split("fault injected: ").nth(1).map(|r| r.split(' ').next().unwrap().into());
     // A failed step ends the process as a kill does, but an old checkpoint that stays harms nobody.
-    let fine = out.status.success() == point.is_none() || point.as_deref() == Some("ckpt-remove");
+    let fine = out.status.success() == point.is_none() || matches!(point.as_deref(), Some("ckpt-remove" | "reclaim"));
     assert!(fine, "{c:?}: {log}");
     (said, point)
 }
@@ -178,9 +178,17 @@ fn a_kill_or_an_error_at_any_step_of_a_checkpoint_loses_nothing() {
             };
         }
     }
-    for p in
-        ["part-create", "part-write", "part-sync", "file-write", "file-rename", "sync-dir", "sb-write", "ckpt-remove"]
-    {
+    for p in [
+        "part-create",
+        "part-write",
+        "part-sync",
+        "file-write",
+        "file-rename",
+        "sync-dir",
+        "sb-write",
+        "ckpt-remove",
+        "reclaim",
+    ] {
         assert!(points.contains(p), "{p} not among {points:?}");
     }
     assert_eq!(std::fs::read_dir(d.path().join("ckpt")).unwrap().count(), 1);

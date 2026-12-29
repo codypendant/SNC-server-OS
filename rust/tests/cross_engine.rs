@@ -55,7 +55,7 @@ fn rust_view(dir: &Path) -> String {
         let forked = h[32..h.len() - 4].as_chunks().0.iter().map(|l| format!(" {}", u64::from_le_bytes(*l)));
         s += &format!("history {}{}\n", hex(&h[8..24]), forked.collect::<String>());
     }
-    let end = wal::scan(dir, 0, &sb.uuid, 1, |r| {
+    let end = wal::scan(dir, 0, &sb.uuid, wal::segments(dir, 0).unwrap()[0], |r| {
         let id = r.id.to_bytes();
         let (hi, lo) =
             (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));

@@ -296,8 +296,8 @@ fn place(dir: &Path, sb: &Superblock, lock: &Arc<File>) -> io::Result<Place> {
 }
 
 /// Makes the parts the space's checkpoint (C6): its files durable under their names, then the manifest, then the
-/// superblock, and only then is an older one removed (C10).
-fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, mut parts: Vec<Done>) -> io::Result<()> {
+/// superblock, and only then go the older one and the log segments below this one's start (C10), which are counted.
+fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, mut parts: Vec<Done>) -> io::Result<u64> {
     parts.sort_unstable_by_key(|d| d.stream);
     sync_dir(&at.path)?;
     let start_lsn = parts.iter().map(|d| d.start_lsn).collect();
@@ -315,7 +315,8 @@ fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, mut parts: Ve
             let _ = fault("ckpt-remove").and_then(|_| fs::remove_dir_all(all.join(name)));
         }
     }
-    sync_dir(&all)
+    sync_dir(&all)?;
+    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn)).sum()
 }
 
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.
@@ -326,7 +327,7 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
         PartFile::new(&at, s, 1, done.clone()).finish();
     }
     drop(done);
-    commit(dir, sb, 1, &at, parts.iter().collect())
+    commit(dir, sb, 1, &at, parts.iter().collect()).map(drop)
 }
 
 /// Takes the checkpoints of a space that is open: the one writer of its superblock.
@@ -346,23 +347,22 @@ impl Checkpointer {
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with
-    /// the number of objects in it.
-    pub fn take(&mut self, begin: impl FnOnce(&Place, Sender<Done>)) -> u64 {
+    /// the number of objects in it and of log segments it let go.
+    pub fn take(&mut self, begin: impl FnOnce(&Place, Sender<Done>)) -> (u64, u64) {
         let at = place(&self.dir, &self.sb, &self.lock).unwrap_or_else(|e| fatal("starting a checkpoint", e));
         let (done, parts) = channel();
         begin(&at, done);
         let parts: Vec<Done> = parts.iter().take(self.shards.into()).collect();
         if parts.len() < self.shards.into() {
-            return 0; // a shard is gone
+            return (0, 0); // a shard is gone
         }
         let objects = parts.iter().map(|d| d.part.objects).sum();
         let r = commit(&self.dir, &mut self.sb, self.epoch, &at, parts);
-        r.unwrap_or_else(|e| fatal("checkpoint", e));
-        objects
+        (objects, r.unwrap_or_else(|e| fatal("checkpoint", e)))
     }
 
     /// `take`, with shards no thread serves yet.
-    pub fn take_from(&mut self, shards: &mut [Shard]) -> u64 {
+    pub fn take_from(&mut self, shards: &mut [Shard]) -> (u64, u64) {
         self.take(|at, done| {
             shards.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
             drop(done);
