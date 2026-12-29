@@ -21,7 +21,7 @@ pub const BLOCK: usize = 4096;
 pub const FORMAT: u16 = 3;
 pub const MAX_SHARDS: u16 = 256;
 const MAGIC: &[u8; 8] = b"SNCWAL01";
-const FILE_HEADER: usize = 48;
+pub(crate) const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
 const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
@@ -36,6 +36,8 @@ pub enum RecType {
     Create = 1,
     Update = 2,
     Delete = 3,
+    /// An object in a checkpoint part, never in a log.
+    Image = 5,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,6 +110,7 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
         1 => RecType::Create,
         2 => RecType::Update,
         3 => RecType::Delete,
+        5 => RecType::Image,
         _ => return None,
     };
     let flags = u16_at(b, 18);
@@ -127,9 +130,16 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     Some((r, total))
 }
 
-fn file_header(stream: u16, first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
+/// `nonce`: a checkpoint part has its sequence there.
+pub(crate) fn file_header(
+    magic: &[u8; 8],
+    stream: u16,
+    first_lsn: u64,
+    uuid: &[u8; 16],
+    nonce: u64,
+) -> [u8; FILE_HEADER] {
     let mut h = [0u8; FILE_HEADER];
-    h[..8].copy_from_slice(MAGIC);
+    h[..8].copy_from_slice(magic);
     h[8..10].copy_from_slice(&FORMAT.to_le_bytes());
     h[10..12].copy_from_slice(&stream.to_le_bytes());
     h[16..24].copy_from_slice(&nonce.to_le_bytes());
@@ -141,11 +151,11 @@ fn file_header(stream: u16, first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8;
 }
 
 /// (first LSN, nonce) of a valid header.
-fn header_ok(b: &[u8], stream: u16, uuid: &[u8; 16]) -> Option<(u64, u64)> {
+pub(crate) fn header_ok(magic: &[u8; 8], b: &[u8], stream: u16, uuid: &[u8; 16]) -> Option<(u64, u64)> {
     let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
     let crc = u32_at(&h, 12);
     h[12..16].fill(0);
-    let ok = &h[..8] == MAGIC
+    let ok = &h[..8] == magic
         && u16_at(&h, 8) == FORMAT
         && u16_at(&h, 10) == stream
         && &h[32..48] == uuid
@@ -266,8 +276,24 @@ pub fn sync_segments(dir: &Path, stream: u16) {
     }
 }
 
+/// Removes a stream no checkpoint needs. A power cut may keep any directory change not yet synced, so each removal is
+/// durable before the next: what is left is always a log without a gap (rule L).
+pub(crate) fn remove_stream(dir: &Path, stream: u16) -> io::Result<()> {
+    let sdir = stream_dir(dir, stream);
+    let files = segments(dir, stream)?.into_iter().map(|first| segment_path(dir, stream, first));
+    for path in files.chain([sdir.join("spare.tmp")]) {
+        match fault("stream-remove").and_then(|_| fs::remove_file(path)) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            r => r.and_then(|_| sync_dir(&sdir))?,
+        }
+    }
+    fault("stream-remove").and_then(|_| fs::remove_dir(&sdir))?;
+    sync_dir(&dir.join("wal"))
+}
+
 /// "" is the parent of a relative name.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
+    fault("sync-dir")?;
     File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
@@ -301,23 +327,44 @@ impl ScanEnd {
     }
 }
 
-/// Delivers the stream's records in LSN order, an atomic group only once its last record is read: one cut off is
+/// The first segment recovery reads, as an index into `segs`: those before a later real one that begins at or before
+/// `from` are covered by the checkpoint. A stray under a segment's name covers nothing (AFR-R-48).
+fn first_needed(dir: &Path, stream: u16, uuid: &[u8; 16], segs: &[u64], from: u64) -> io::Result<usize> {
+    for i in (1..segs.len()).rev().filter(|&i| segs[i] <= from) {
+        let mut h = Vec::new();
+        File::open(segment_path(dir, stream, segs[i]))?.take(FILE_HEADER as u64).read_to_end(&mut h)?;
+        if header_ok(MAGIC, &h, stream, uuid).is_some_and(|(first, _)| first == segs[i]) {
+            return Ok(i);
+        }
+    }
+    Ok(0)
+}
+
+/// Delivers the stream's records from LSN `from` on (1 without a checkpoint) in LSN order, an atomic group only once its last record is read: one cut off is
 /// dropped, and its LSNs are not given out again. A segment ends at its first record that is invalid, out of sequence,
 /// or a zero block (spec "End of log"). What follows that end must be what one flush can leave behind; a gap between
 /// segments is refused too. A read error is an I/O error, never an end of log.
-pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
+pub fn scan(
+    dir: &Path,
+    stream: u16,
+    uuid: &[u8; 16],
+    from: u64,
+    mut f: impl FnMut(&Record),
+) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Storage(m));
-    let segs = segments(dir, stream)?;
-    let mut expected = 1;
+    let mut segs = segments(dir, stream)?;
+    segs.drain(..first_needed(dir, stream, uuid, &segs, from)?);
+    let mut expected = segs.first().map_or(from, |&first| first.min(from));
     let mut torn_tails = 0;
     let mut max_lease = 0;
     let mut hole = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, stream, first);
         let buf = fs::read(&path).map_err(context(&format!("cannot read WAL segment {}", path.display())))?;
-        let Some((first_lsn, nonce)) = header_ok(&buf, stream, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK)
+        let Some((first_lsn, nonce)) =
+            header_ok(MAGIC, &buf, stream, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK)
         else {
-            if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
+            if i + 1 == segs.len() && first == expected && first >= from && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
             }
             if let Some(v) = other_format(&buf) {
@@ -343,7 +390,7 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
                     torn_tails += 1;
                     break;
                 }
-                let Some((r, _)) = decode(b) else {
+                let Some((r, _)) = decode(b).filter(|(r, _)| r.rec_type != RecType::Image) else {
                     return Err(OpenError::Unsupported(format!(
                         "{}: the record for LSN {expected} at offset {off} has a type or flags this build does not read",
                         path.display()
@@ -354,7 +401,7 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
                 let last = !r.group_next;
                 group.push(r);
                 if last {
-                    for r in group.drain(..) {
+                    for r in group.drain(..).filter(|r| r.lsn >= from) {
                         max_lease = max_lease.max(r.id.lease());
                         f(&r);
                     }
@@ -404,7 +451,7 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
             }
         }
     }
-    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole })
+    Ok(ScanEnd { next_lsn: expected.max(from), torn_tails, max_lease, hole })
 }
 
 /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
@@ -737,32 +784,39 @@ impl Drop for Writer {
     }
 }
 
-/// Creates a segment: sized, header written and synced, directory synced (C8), before any
-/// record goes in. A leftover segment of the same name holds no valid record (the scan ended
-/// at its start), so it is replaced.
-fn new_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
-    let path = segment_path(dir, stream, first_lsn);
+/// Creates a segment: sized and synced under another name, renamed, the directory synced (C8), header written and
+/// synced, before any record goes in. A leftover of the same name holds no valid record (the scan ended at its start)
+/// and is replaced; the stream is at no moment without the name (rule E, docs/RUST_STAGE2_DESIGN.md).
+pub(crate) fn new_segment(
+    dir: &Path,
+    stream: u16,
+    uuid: &[u8; 16],
+    first_lsn: u64,
+    bytes: u64,
+) -> io::Result<(File, bool, u64)> {
     let sdir = stream_dir(dir, stream);
-    if path.exists() {
-        fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
-        fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
-    }
-    let open = |flags| OpenOptions::new().read(true).write(true).create_new(true).custom_flags(flags).open(&path);
+    let spare = sdir.join("spare.tmp");
+    let open =
+        |flags| OpenOptions::new().read(true).write(true).create(true).truncate(true).custom_flags(flags).open(&spare);
     let (file, direct) = match open(O_DIRECT) {
         Ok(f) => (f, true),
         Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
         Err(e) => return Err(e),
     };
     fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
+    fault("spare-sync").and_then(|_| file.sync_all()).map_err(context("segment sizing"))?;
+    fault("rename")
+        .and_then(|_| fs::rename(&spare, segment_path(dir, stream, first_lsn)))
+        .map_err(context("segment rename"))?;
+    fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     let nonce = new_nonce()?;
-    block[at..at + FILE_HEADER].copy_from_slice(&file_header(stream, first_lsn, uuid, nonce));
+    block[at..at + FILE_HEADER].copy_from_slice(&file_header(MAGIC, stream, first_lsn, uuid, nonce));
     fault("header-write")
         .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
         .map_err(context("segment header write"))?;
     fault("header-sync").and_then(|_| file.sync_all()).map_err(context("segment header sync"))?;
-    fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
     Ok((file, direct, nonce))
 }
 
@@ -775,18 +829,18 @@ fn new_nonce() -> io::Result<u64> {
     }
 }
 
-fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
+pub(crate) fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
     move |e| io::Error::new(e.kind(), format!("{what}: {e}"))
 }
 
 /// Test builds only (`--features faults`): SNC_FAULT=POINT:N fails the N-th pass through POINT with EIO;
-/// POINT:N:kill aborts the process there instead.
+/// POINT:N:kill aborts the process there instead. `any` stands for every point.
 #[cfg(feature = "faults")]
 pub(crate) fn fault(point: &str) -> io::Result<()> {
     use std::sync::atomic::AtomicU64;
     static PASSES: AtomicU64 = AtomicU64::new(0);
     let spec = std::env::var("SNC_FAULT").unwrap_or_default();
-    let Some((p, n)) = spec.split_once(':').filter(|(p, _)| *p == point) else { return Ok(()) };
+    let Some((p, n)) = spec.split_once(':').filter(|(p, _)| *p == point || *p == "any") else { return Ok(()) };
     let (n, kill) = n.split_once(':').map_or((n, false), |(n, k)| (n, k == "kill"));
     if PASSES.fetch_add(1, Ordering::Relaxed) + 1 != n.parse::<u64>().unwrap_or(0) {
         return Ok(());

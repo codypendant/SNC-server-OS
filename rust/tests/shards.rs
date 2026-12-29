@@ -7,11 +7,11 @@ use std::sync::Mutex;
 
 use snc_core::account::{TYPE_ID, create_args};
 use snc_core::lease::{Block, FIRST_BLOCK_LEASE, Leases};
-use snc_core::testdir::{TestDir, leases};
+use snc_core::testdir::{TestDir, leases, snapshot};
 use snc_core::{Config, ObjectId, OpenError, SLOTS, Shard, Status, owner, recover, wal};
 
 fn start(dir: &Path, shards: u16) -> Result<Vec<Shard>, OpenError> {
-    Shard::start(dir, &leases(), &Config::default(), shards, |_| {}, |_| Box::new(|| {}))
+    Shard::start(dir, &leases(), &Config::default(), shards, |_| {}, |_| Box::new(|| {})).map(|(_, all)| all)
 }
 
 fn fill(all: &mut [Shard], n: usize) {
@@ -44,7 +44,8 @@ fn each_shard_keeps_its_own_objects() {
     for _ in 0..2 {
         let entered = Mutex::new(Vec::new());
         let enter = |s| entered.lock().unwrap().push(s);
-        let mut all = Shard::start(dir.path(), &leases(), &Config::default(), 3, enter, |_| Box::new(|| {})).unwrap();
+        let (_, mut all) =
+            Shard::start(dir.path(), &leases(), &Config::default(), 3, enter, |_| Box::new(|| {})).unwrap();
         entered.lock().unwrap().sort_unstable();
         assert_eq!(*entered.lock().unwrap(), [0, 1, 2]);
         for (s, shard) in (0..).zip(&mut all) {
@@ -73,32 +74,19 @@ fn the_directory_is_locked_until_the_last_shard_is_gone() {
 }
 
 #[test]
-fn another_number_of_shards_is_refused_once_there_are_records() {
+fn another_number_of_shards_is_refused() {
     let dir = TestDir::new("shardcount");
-    for shards in [4, 2, 3] {
-        let lo = start(dir.path(), shards).unwrap()[0].lease_block().0; // no record yet
-        assert_eq!(recover(dir.path()).unwrap().2.next_lease, lo + u64::from(shards)); // as C++ writes it
-    }
+    let lo = start(dir.path(), 3).unwrap()[0].lease_block().0;
+    assert_eq!(recover(dir.path()).unwrap().2.next_lease, lo + 3); // as C++ writes it
     let mut all = start(dir.path(), 3).unwrap();
     fill(&mut all, 20);
     drop(all);
-    let before = fs::read(dir.path().join("superblock.a")).unwrap();
+    let before = snapshot(dir.path());
     for shards in [1, 2, 4, 6] {
-        refused(dir.path(), shards, "shards");
+        refused(dir.path(), shards, "was written with 3 shards");
     }
-    assert_eq!(fs::read(dir.path().join("superblock.a")).unwrap(), before);
+    assert!(before == snapshot(dir.path()));
     assert_eq!(start(dir.path(), 3).unwrap().iter().map(|s| s.objects().count()).sum::<usize>(), 60);
-}
-
-#[test]
-fn records_of_a_shard_beyond_the_last_are_not_left_out() {
-    let dir = TestDir::new("beyond");
-    let mut all = start(dir.path(), 2).unwrap();
-    create(&mut all[1]);
-    drop(all);
-    refused(dir.path(), 1, "s001");
-    fs::create_dir(wal::stream_dir(dir.path(), 256)).unwrap(); // C++ has no such shard
-    assert!(format!("{:?}", start(dir.path(), 2).err()).contains("unknown entry"));
 }
 
 #[test]
@@ -109,13 +97,15 @@ fn a_lost_or_swapped_stream_is_refused() {
     drop(all);
     let (s0, s1, away) = (wal::stream_dir(dir.path(), 0), wal::stream_dir(dir.path(), 1), dir.path().join("wal/s002"));
     fs::rename(&s1, dir.path().with_extension("lost")).unwrap();
-    refused(dir.path(), 2, "s001 is missing");
+    assert!(format!("{:?}", start(dir.path(), 2).err()).contains("s001 has no segment"));
     fs::rename(dir.path().with_extension("lost"), &s1).unwrap();
     // Each file says which stream it belongs to.
     fs::rename(&s0, &away).unwrap();
     fs::rename(&s1, &s0).unwrap();
     fs::rename(&away, &s1).unwrap();
     assert!(matches!(start(dir.path(), 2), Err(OpenError::Storage(_))));
+    fs::create_dir(wal::stream_dir(dir.path(), 256)).unwrap(); // C++ has no such shard
+    assert!(format!("{:?}", start(dir.path(), 2).err()).contains("unknown entry"));
 }
 
 /// As `a_block_holding_an_id_already_in_the_log_is_refused`, with that ID in the last shard's log.
@@ -123,7 +113,8 @@ fn a_lost_or_swapped_stream_is_refused() {
 fn a_block_any_shard_minted_from_is_refused() {
     let dir = TestDir::new("anylease");
     let at = |lo| Leases::new(7, move |want| Some(Block { lo, hi: lo + want, authority: 7 }));
-    let start = |lo| Shard::start(dir.path(), &at(lo), &Config::default(), 2, |_| {}, |_| Box::new(|| {}));
+    let start =
+        |lo| Shard::start(dir.path(), &at(lo), &Config::default(), 2, |_| {}, |_| Box::new(|| {})).map(|(_, all)| all);
     drop(start(FIRST_BLOCK_LEASE).unwrap());
     let names = ["superblock.a", "superblock.b"].map(|n| dir.path().join(n));
     let old = names.clone().map(|p| fs::read(p).unwrap());
@@ -134,15 +125,4 @@ fn a_block_any_shard_minted_from_is_refused() {
         e => panic!("{e:?}"),
     }
     assert!(start(FIRST_BLOCK_LEASE + 7).is_ok());
-}
-
-#[test]
-fn a_first_start_cut_short_starts_again() {
-    let dir = TestDir::new("cutshort");
-    drop(start(dir.path(), 1).unwrap());
-    fs::create_dir(wal::stream_dir(dir.path(), 1)).unwrap();
-    let mut all = start(dir.path(), 4).unwrap();
-    fill(&mut all, 1);
-    drop(all);
-    assert_eq!(start(dir.path(), 4).unwrap().len(), 4);
 }

@@ -16,10 +16,11 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 22] = [
+const BUILT: [(&str, Option<&str>); 23] = [
     ("--shards", Some("1")),
     ("--cpus", Some("0")),
     ("--group-commit-us", Some("50")),
+    ("--checkpoint-s", Some("1")),
     ("--spin", None),
     ("--host", Some("127.0.0.1")),
     ("--port", Some("0")),

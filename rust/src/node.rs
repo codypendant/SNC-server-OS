@@ -11,7 +11,7 @@ use crate::crc32c::crc32c;
 use crate::id::le64;
 use crate::shard::OpenError;
 use crate::space::random_uuid;
-use crate::wal::{not_a, sync_dir};
+use crate::wal::{fault, not_a, sync_dir};
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const HISTORY_MAGIC: &[u8; 8] = b"SNCHIST1";
@@ -34,21 +34,22 @@ fn fence(dir: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// `e` as C++ reports it: what failed, and the number alone.
-fn failed(what: &str, path: &Path) -> impl Fn(io::Error) -> io::Error {
+pub(crate) fn failed(what: &str, path: &Path) -> impl Fn(io::Error) -> io::Error {
     let what = format!("{what} {}", path.display());
     move |e| io::Error::new(e.kind(), format!("{what} (os error {})", e.raw_os_error().unwrap_or(0)))
 }
 
 /// Written whole and synced, then renamed into place.
-fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
     let write = || -> io::Result<()> {
+        fault("file-write")?;
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()
     };
     write().map_err(failed("cannot write", &tmp))?;
-    fs::rename(&tmp, dir.join(name)).map_err(failed("cannot rename", &tmp))?;
+    fault("file-rename").and_then(|_| fs::rename(&tmp, dir.join(name))).map_err(failed("cannot rename", &tmp))?;
     sync_dir(dir)
 }
 

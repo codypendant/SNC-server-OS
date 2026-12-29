@@ -20,7 +20,7 @@ pub const NOT_BUILT: i32 = 3;
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
-    ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
+    ("--ckpt-pacing", true, "checkpoints"),
     ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
     ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
     ("--ckpt-walk-max-us", true, "checkpoints"), ("--ckpt-walk-ceiling-us", true, "checkpoints"),
@@ -82,6 +82,8 @@ pub struct Flags {
     pub group_commit: Duration,
     /// Never sleep.
     pub spin: bool,
+    /// The time from one checkpoint to the next. None: none are taken.
+    pub checkpoint: Option<Duration>,
     pub admission: Admission,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
@@ -117,6 +119,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
+        checkpoint: None,
         admission: Admission::default(),
         pending_budget: 131_072,
         leases: Vec::new(),
@@ -140,6 +143,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
+            "--checkpoint-s" => {
+                let s = leading_float(&val());
+                f.checkpoint = (s > 0.0).then(|| Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX));
+            }
             "--spin" => f.spin = true,
             "--admission" => match val().as_str() {
                 "s1" => {}
@@ -252,6 +259,12 @@ fn leading_number(v: &str) -> i64 {
     let n = digits.bytes().take_while(u8::is_ascii_digit);
     let n = n.fold(0i64, |n, d| n.saturating_mul(10).saturating_add(i64::from(d - b'0')));
     if neg { -n } else { n }
+}
+
+/// atof's reading: as much of the front as is a number, else 0.
+fn leading_float(v: &str) -> f64 {
+    let v = v.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    v.char_indices().rev().find_map(|(i, c)| v[..i + c.len_utf8()].parse().ok()).unwrap_or(0.0)
 }
 
 fn positive(flag: &str, v: &str) -> u64 {

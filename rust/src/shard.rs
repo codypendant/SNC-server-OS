@@ -4,14 +4,16 @@ use std::hint::black_box;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use crate::ckpt::{self, CHUNK, Checkpointer, Done, Manifest, PartFile, Place};
 use crate::id::{IdMap, Minter, ObjectId};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
-use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
+use crate::types::{Apply, CATALOG, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -68,6 +70,19 @@ pub struct Object {
     deleted: bool,
 }
 
+impl From<&Record<'_>> for Object {
+    fn from(r: &Record) -> Object {
+        Object {
+            type_id: r.type_id,
+            schema_ver: r.schema_ver,
+            version: r.version,
+            payload: r.payload.to_vec(),
+            last_lsn: r.lsn,
+            deleted: r.rec_type == RecType::Delete,
+        }
+    }
+}
+
 impl Object {
     /// The record's LSN; 1 in memory.
     fn log(&mut self, wal: &mut Option<Writer>, rec_type: RecType, id: ObjectId) -> u64 {
@@ -120,8 +135,25 @@ pub struct Shard {
     admission: Admission,
     stats: Stats,
     torn_tails: u64,
+    walk: Option<Walk>,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
     _lock: Option<Arc<fs::File>>,
+}
+
+/// Objects a shard puts into its part before it does other work (C++'s kCheckpointSlice).
+const WALK: usize = 256;
+
+/// A shard's part of a checkpoint on its way to the file: the objects there were when it began, each as it is when the
+/// walk comes to it. What changed since is in the log from the part's start LSN on (CC-1).
+struct Walk {
+    ids: Vec<ObjectId>,
+    at: usize,
+    chunk: Vec<u8>,
+    /// In `chunk`.
+    objects: u64,
+    file: PartFile,
+    /// Once all is written: the log must be durable up to here.
+    wait: Option<u64>,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -187,11 +219,17 @@ pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
 /// `init`; `allow_unchecked` as in `Config`.
 pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
     wal::make_dirs(dir)?;
-    let _lock = lock(dir)?;
-    create(dir, leases, 1, &Config { allow_unchecked, ..Config::default() }).map(drop)
+    let lock = Arc::new(lock(dir)?);
+    let cfg = Config { allow_unchecked, ..Config::default() };
+    let block = create(dir, leases, 1, &cfg)?;
+    let mut sb = superblock(dir)?;
+    first_checkpoint(dir, &mut sb, 1, &cfg, &lock)?;
+    sb.hold(block, 1);
+    Ok(space::write(dir, &mut sb)?)
 }
 
-/// The new space holds the block returned. The caller holds the directory's lock.
+/// Makes a space of generation 1, without a checkpoint and without a lease (rule N, docs/RUST_STAGE2_DESIGN.md), and
+/// takes the block it will hold. The caller holds the directory's lock.
 fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Block, OpenError> {
     let leftover = fs::read_dir(dir)?.next().is_some();
     if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
@@ -199,7 +237,6 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
     }
     let mut sb = Superblock::new(space::random_uuid()?);
     let block = leases.take(shards.into(), &sb)?;
-    sb.hold(block, shards);
     if leftover {
         space::remove_files(dir);
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
@@ -227,8 +264,40 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
         return Err(e);
     }
     space::write(dir, &mut sb)?;
-    space::write(dir, &mut sb)?; // all four slots hold a copy from init on
     Ok(block)
+}
+
+/// Finishes what `create` began: every stream's empty first segment, then checkpoint 1, in generation 2. A crash
+/// anywhere before leaves a space that `never_served` still knows.
+fn first_checkpoint(
+    dir: &Path,
+    sb: &mut Superblock,
+    shards: u16,
+    cfg: &Config,
+    lock: &Arc<fs::File>,
+) -> Result<(), OpenError> {
+    space::restore(dir)?;
+    for s in 0..shards {
+        fs::create_dir_all(wal::stream_dir(dir, s))?;
+        wal::new_segment(dir, s, &sb.uuid, 1, cfg.segment_bytes)?;
+    }
+    wal::sync_dir(&dir.join("wal"))?;
+    Ok(ckpt::first(dir, sb, shards, lock)?)
+}
+
+/// Of a space without a lease: whether that proves that nobody was ever served from it (rule N), and nothing newer was
+/// lost. Read before anything is repaired.
+fn never_served(dir: &Path, sb: &Superblock) -> Result<bool, OpenError> {
+    let new = matches!((sb.generation, sb.active_ckpt), (1, 0) | (2, 1));
+    if !new || !space::never_leased(dir, sb.active_ckpt != 0).map_err(OpenError::Corrupt)? {
+        return Ok(false);
+    }
+    for s in wal::streams(dir)? {
+        if wal::scan(dir, s, &sb.uuid, 1, |_| {})?.next_lsn > 1 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
@@ -283,59 +352,83 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         && only(&wal::stream_dir(dir, 0), &[])?)
 }
 
-/// What a stream's log says: its objects by the version rule (section 12), and where it ends.
+/// What a stream's files say: its objects by the version rule (section 12), and where its log ends.
 type Recovered = (IdMap<Object>, wal::ScanEnd);
 
-/// `shards`: how many this space is opened with; every object must be in its owner's stream.
-fn recover_stream(dir: &Path, uuid: &[u8; 16], stream: u16, shards: Option<u16>) -> Result<Recovered, OpenError> {
-    let mut objects = IdMap::default();
-    let mut bad = None;
-    let end = wal::scan(dir, stream, uuid, |r| {
-        if bad.is_none() {
-            bad = match shards {
-                Some(n) if owner(r.id, n) != stream => Some(other_shards(stream, n)),
-                _ => replay(&mut objects, r).err().map(OpenError::Storage),
-            };
-        }
-    })?;
-    bad.map_or(Ok((objects, end)), Err)
+fn known(r: &Record) -> Result<(), OpenError> {
+    match CATALOG.iter().find(|t| t.0 == r.type_id && type_desc(r.type_id).is_none()) {
+        Some((id, _, name)) => Err(OpenError::Unsupported(format!(
+            "{} is of type {id} ({name}), which this build does not have yet: start it with the C++ snc_server",
+            r.id
+        ))),
+        None => Ok(()),
+    }
 }
 
-fn other_shards(stream: u16, shards: u16) -> OpenError {
-    OpenError::Unsupported(format!(
-        "WAL stream s{stream:03} holds objects that belong elsewhere with {shards} shards: start with the number that \
-         wrote them (changing it needs checkpoints, a later slice)"
-    ))
+/// `m`: the space's checkpoint, whose images come first. Without one the whole log is read.
+fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> Result<Recovered, OpenError> {
+    let mut objects = IdMap::default();
+    let mut bad = None;
+    let mut max_lease = 0;
+    let mut from = 1;
+    let mut take = |r: &Record| {
+        max_lease = max_lease.max(r.id.lease());
+        if bad.is_none() {
+            let owned = m.map_or(Ok(()), |m| ckpt::check_owner(r.id, s, m.shards()));
+            bad =
+                owned.and_then(|()| known(r)).and_then(|()| replay(&mut objects, r).map_err(OpenError::Storage)).err();
+        }
+    };
+    if let Some(m) = m {
+        from = m.start_lsn[usize::from(s)];
+        // Rule E (docs/RUST_STAGE2_DESIGN.md): reclaim never deletes the segment the replay begins in.
+        let first = match wal::segments(dir, s) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            r => r?.first().copied(),
+        };
+        if first.is_none_or(|f| f > from) {
+            return Err(OpenError::Storage(format!(
+                "WAL stream s{s:03} has no segment that begins at or before LSN {from}, where checkpoint {} needs it: \
+                 acknowledged records may be lost",
+                m.seq
+            )));
+        }
+        m.load(dir, s, uuid, &mut take)?;
+    }
+    let end = wal::scan(dir, s, uuid, from, &mut take)?;
+    bad.map_or(Ok((objects, wal::ScanEnd { max_lease, ..end })), Err)
 }
 
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
-    let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
-        Some(sb) => sb,
+    match space::read(dir).map_err(OpenError::Corrupt)? {
+        Some(sb) => Ok(sb),
         None if !unfinished_init(dir)? => {
             if fs::symlink_metadata(dir.join("wal")).is_ok() {
                 wal::streams(dir)?; // says more exactly what is wrong
             }
-            return Err(OpenError::Corrupt(format!(
+            Err(OpenError::Corrupt(format!(
                 "no valid SNC superblock in {} (data present: refusing to initialize, spec C13)",
                 dir.display()
-            )));
+            )))
         }
-        None => return Err(OpenError::NotInitialized),
-    };
-    if sb.active_ckpt != 0 {
-        return Err(OpenError::Unsupported(format!("checkpoint {} (checkpoints are a later slice)", sb.active_ckpt)));
+        None => Err(OpenError::NotInitialized),
     }
-    Ok(sb)
+}
+
+fn manifest(dir: &Path, sb: &Superblock) -> Result<Option<Manifest>, OpenError> {
+    (sb.active_ckpt != 0).then(|| Manifest::read(dir, sb.active_ckpt, &sb.uuid)).transpose()
 }
 
 /// Recovery of the whole space, read only: its objects, and the end of each stream.
 #[allow(clippy::type_complexity)]
 pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblock), OpenError> {
     let sb = superblock(dir)?;
+    let m = manifest(dir, &sb)?;
     let mut objects = IdMap::default();
     let mut ends = Vec::new();
-    for s in wal::streams(dir)? {
-        let (o, end) = recover_stream(dir, &sb.uuid, s, None)?;
+    let found = wal::streams(dir)?;
+    for s in m.as_ref().map_or(found, |m| (0..m.shards()).collect()) {
+        let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref())?;
         objects.extend(o);
         ends.push(end);
     }
@@ -347,43 +440,55 @@ pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblo
 fn recover_shards(
     dir: &Path,
     uuid: &[u8; 16],
-    shards: u16,
+    m: &Manifest,
     enter: impl Fn(u16) + Sync,
 ) -> Result<Vec<Recovered>, OpenError> {
-    let found = wal::streams(dir)?;
-    if !found.contains(&0) {
-        return Err(OpenError::Storage("WAL stream s000 is missing: init makes it before the first superblock".into()));
-    }
-    let all = thread::scope(|t| {
-        let started: Vec<_> = (0..shards)
+    thread::scope(|t| {
+        let started: Vec<_> = (0..m.shards())
             .map(|s| {
-                let (found, enter) = (&found, &enter);
+                let enter = &enter;
                 t.spawn(move || {
                     enter(s);
-                    if !found.contains(&s) {
-                        return Ok((IdMap::default(), wal::ScanEnd::empty()));
-                    }
-                    recover_stream(dir, uuid, s, Some(shards))
+                    recover_stream(dir, uuid, s, Some(m))
                 })
             })
             .collect();
-        started.into_iter().map(|t| t.join().expect("recovery")).collect::<Result<Vec<_>, _>>()
-    })?;
-    // Every stream's directory is made before the first record, so one that is missing was lost.
-    if all.iter().any(|(_, end)| end.next_lsn > 1)
-        && let Some(s) = (0..shards).find(|s| !found.contains(s))
-    {
-        return Err(OpenError::Unsupported(format!(
-            "WAL stream s{s:03} is missing: lost, or this space was written with fewer than {shards} shards (changing \
-             that needs checkpoints, a later slice)"
-        )));
+        started.into_iter().map(|t| t.join().expect("recovery")).collect()
+    })
+}
+
+/// Rule L (docs/RUST_STAGE2_DESIGN.md): the streams the checkpoint does not name. Its writer had read all of them, or
+/// they never held anything, so the last record of each object must agree with what was recovered.
+fn leftovers(dir: &Path, uuid: &[u8; 16], recovered: &[Recovered]) -> Result<Vec<u16>, OpenError> {
+    let shards = recovered.len() as u16;
+    let left: Vec<u16> = wal::streams(dir)?.into_iter().filter(|&s| s >= shards).collect();
+    let mut last: IdMap<(u16, Object)> = IdMap::default();
+    for &s in &left {
+        let first = wal::segments(dir, s)?.first().copied().unwrap_or(1); // what came before is removed
+        wal::scan(dir, s, uuid, first, |r| {
+            if last.get(&r.id).is_none_or(|(_, o)| o.version < r.version) {
+                last.insert(r.id, (s, Object::from(r)));
+            }
+        })?;
     }
-    for &s in found.iter().filter(|&&s| s >= shards) {
-        if recover_stream(dir, uuid, s, None)?.1.next_lsn > 1 {
-            return Err(other_shards(s, shards));
+    for (id, (s, o)) in last {
+        let now = recovered[usize::from(owner(id, shards))].0.get(&id);
+        let agrees = match now {
+            None => o.deleted,
+            Some(n) => {
+                let same = (n.type_id, n.schema_ver, &n.payload) == (o.type_id, o.schema_ver, &o.payload);
+                !o.deleted && (n.version > o.version || n.version == o.version && same)
+            }
+        };
+        if !agrees {
+            return Err(OpenError::Storage(format!(
+                "WAL stream s{s:03} is not one of the checkpoint's, and its last record of {id} (version {}) does not \
+                 agree with it: nothing was removed",
+                o.version
+            )));
         }
     }
-    Ok(all)
+    Ok(left)
 }
 
 /// The shard that owns `id` in a space of `shards` (include/snc/slot_map.h's default assignment).
@@ -391,8 +496,8 @@ pub fn owner(id: ObjectId, shards: u16) -> u16 {
     id.slot() % shards
 }
 
-/// Version-gated redo (C11), idempotent in LSN order. A delete forgets the object, so an older
-/// record replayed after it would bring it back: out-of-order install (checkpoints) needs more.
+/// Version-gated redo (C11), idempotent in LSN order: a stream's images, then its log. A delete forgets the object, so
+/// an older record replayed after it would bring it back.
 pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
     let newer = objects.get(&r.id).is_none_or(|o| o.version < r.version);
     match r.rec_type {
@@ -401,21 +506,13 @@ pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
                 objects.remove(&r.id);
             }
         }
-        RecType::Create | RecType::Update => {
+        RecType::Create | RecType::Update | RecType::Image => {
             let t = type_desc(r.type_id).ok_or_else(|| format!("LSN {}: unknown type {}", r.lsn, r.type_id))?;
             if r.schema_ver != t.schema_ver || !(t.check)(r.payload) {
                 return Err(format!("LSN {}: payload fails type {} check", r.lsn, r.type_id));
             }
             if newer {
-                let o = Object {
-                    type_id: r.type_id,
-                    schema_ver: r.schema_ver,
-                    version: r.version,
-                    payload: r.payload.to_vec(),
-                    last_lsn: r.lsn,
-                    deleted: false,
-                };
-                objects.insert(r.id, o);
+                objects.insert(r.id, Object::from(r));
             }
         }
     }
@@ -430,7 +527,7 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        let mut one = Self::recovered(lock(dir)?, dir, leases, cfg, 1, None, |_| {}, |_| None)?;
+        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, None, |_| {}, |_| None)?;
         Ok(one.pop().unwrap())
     }
 
@@ -444,7 +541,7 @@ impl Shard {
         shards: u16,
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Notify,
-    ) -> Result<Vec<Shard>, OpenError> {
+    ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
@@ -455,7 +552,7 @@ impl Shard {
         Self::recovered(lock, dir, leases, cfg, shards, block, enter, |s| Some(notify(s)))
     }
 
-    /// `block`: the one a space just created holds, else a fresh one is taken.
+    /// `block`: the one taken for a space just created, else a fresh one is taken.
     #[allow(clippy::too_many_arguments)]
     fn recovered(
         lock: fs::File,
@@ -466,45 +563,73 @@ impl Shard {
         block: Option<Block>,
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Option<Notify>,
-    ) -> Result<Vec<Shard>, OpenError> {
+    ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
+        let lock = Arc::new(lock);
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
         let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
-        if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
-            if sb.term == u64::MAX {
-                return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
-            }
-            wal::streams(dir)?;
-            if sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease) {
-                return Err(OpenError::Lease(
-                    "this data directory minted IDs from its own counter (no lease blocks), so it never joins a \
-                     lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks"
-                        .into(),
-                ));
-            }
-            if !node::is_primary(dir) {
-                return Err(OpenError::Unsupported(
-                    "this data directory may hold a standby's records and never verified its lease authority with a \
-                     primary: it does not start as a primary"
-                        .into(),
-                ));
-            }
-            if sb.lease_hi == 0 || sb.lease_authority == 0 {
-                return Err(OpenError::Lease(
-                    "this data directory has no lease authority on record but held a lease block (N2): it never \
-                     adopts one; reseed it from a verified peer"
-                        .into(),
-                ));
-            }
-        }
         let mut sb = superblock(dir)?;
+        if sb.term == u64::MAX {
+            return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
+        }
+        wal::streams(dir)?;
+        if sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease) {
+            return Err(OpenError::Lease(
+                "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease \
+                 authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks"
+                    .into(),
+            ));
+        }
+        if !node::is_primary(dir) {
+            return Err(OpenError::Unsupported(
+                "this data directory may hold a standby's records and never verified its lease authority with a \
+                 primary: it does not start as a primary"
+                    .into(),
+            ));
+        }
+        let fresh = sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1;
+        if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
+            return Err(OpenError::Lease(
+                "this data directory has no lease authority on record but held a lease block (N2): it never adopts \
+                 one; reseed it from a verified peer"
+                    .into(),
+            ));
+        }
+        if fresh && !never_served(dir, &sb)? {
+            return Err(OpenError::Lease(format!(
+                "{} has no lease on record, and nothing proves that nobody was ever served from it (rule N): a later \
+                 superblock copy may be lost, and records with it",
+                dir.display()
+            )));
+        }
+        if !fresh && sb.active_ckpt == 0 {
+            return Err(OpenError::Unsupported(format!(
+                "{} has no checkpoint on record, so nothing shows whether a part of its log is missing (rule N): start \
+                 it with the C++ snc_server and --checkpoint-s until a checkpoint is taken",
+                dir.display()
+            )));
+        }
         let history = node::read_history(dir)?;
-        let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
         if block.is_none() {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
-        let fresh = block.is_some();
+        let mut before_serving = None;
+        if sb.active_ckpt == 0 {
+            let from = Instant::now();
+            first_checkpoint(dir, &mut sb, shards, cfg, &lock)?;
+            before_serving = Some(from.elapsed());
+        }
+        let m = Manifest::read(dir, sb.active_ckpt, &sb.uuid)?;
+        if m.shards() != shards {
+            return Err(OpenError::Unsupported(format!(
+                "{} was written with {} shards: start with that number (changing it is a later slice)",
+                dir.display(),
+                m.shards()
+            )));
+        }
+        let recovered = recover_shards(dir, &sb.uuid, &m, enter)?;
+        let left = leftovers(dir, &sb.uuid, &recovered)?;
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
@@ -512,17 +637,16 @@ impl Shard {
         if !fenced {
             node::write_fence(dir, cfg.io_fence_adopt)?;
         }
-        wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
+        (0..shards).for_each(|s| wal::sync_segments(dir, s));
         let ends: Vec<_> = recovered.iter().map(|(_, end)| (end.hole, end.next_lsn)).collect();
         node::open_history(dir, history, fresh, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        for s in 0..shards {
-            fs::create_dir_all(wal::stream_dir(dir, s))?;
-        }
-        wal::sync_dir(&dir.join("wal"))?;
-        let lock = Arc::new(lock);
+        // Only now is the superblock that names the checkpoint surely on disk.
+        left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;
+        // A dropped group above the checkpoint: no copy made from here may need the log across it (AFR-R-33).
+        let hole = ends.iter().zip(&m.start_lsn).any(|(end, start)| end.0 >= *start);
         let shard = |(s, (objects, end)): (u16, Recovered)| {
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             Ok(Shard {
@@ -537,10 +661,19 @@ impl Shard {
                 admission: cfg.admission,
                 stats: Stats { payload_bytes, ..Stats::default() },
                 torn_tails: end.torn_tails,
+                walk: None,
                 _lock: Some(lock.clone()),
             })
         };
-        (0..).zip(recovered).map(shard).collect()
+        let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
+        let mut checkpointer = Checkpointer::new(dir, sb, shards, m.epoch, lock);
+        if hole {
+            let from = Instant::now();
+            checkpointer.take_from(&mut all);
+            before_serving = Some(from.elapsed());
+        }
+        checkpointer.first = before_serving;
+        Ok((checkpointer, all))
     }
 
     /// Shards that keep nothing on disk. Each start takes a fresh block, so an ID from an earlier one is not found.
@@ -558,6 +691,7 @@ impl Shard {
             admission: Admission::default(), // nothing ever waits
             stats: Stats::default(),
             torn_tails: 0,
+            walk: None,
             _lock: None,
         };
         Ok((0..shards).map(shard).collect())
@@ -616,6 +750,53 @@ impl Shard {
             w.poll(group);
         }
         self.drop_tombstones();
+    }
+
+    /// Begins this shard's part of a checkpoint; `step_checkpoint` writes it, and `done` gets it once it is on disk.
+    pub fn begin_checkpoint(&mut self, at: &Place, done: Sender<Done>) {
+        let start = self.wal.as_ref().expect("a space on disk").next_lsn();
+        let ids = self.objects.iter().filter(|(_, o)| !o.deleted).map(|(id, _)| *id).collect();
+        let file = PartFile::new(at, self.id, start, done);
+        self.walk = Some(Walk { ids, at: 0, chunk: Vec::new(), objects: 0, file, wait: None });
+    }
+
+    pub fn checkpointing(&self) -> bool {
+        self.walk.is_some()
+    }
+
+    /// Does a little of the checkpoint under way, never waiting for the disk. Whether there was anything to do.
+    pub fn step_checkpoint(&mut self) -> bool {
+        let Some(mut w) = self.walk.take() else { return false };
+        let from = w.at;
+        while w.at < w.ids.len() && w.at - from < WALK && w.chunk.len() < CHUNK {
+            let id = w.ids[w.at];
+            w.at += 1;
+            // Deleted since: the log from the start LSN on says so too.
+            if let Some(o) = self.objects.get(&id).filter(|o| !o.deleted) {
+                let (lsn, version, payload) = (o.last_lsn, o.version, &o.payload[..]);
+                let (rec_type, type_id, schema_ver) = (RecType::Image, o.type_id, o.schema_ver);
+                let r = Record { lsn, rec_type, type_id, id, version, schema_ver, group_next: false, payload };
+                ckpt::image(&mut w.chunk, &r);
+                w.objects += 1;
+            }
+        }
+        let walked = w.at == w.ids.len();
+        let mut did = w.at > from;
+        if !w.chunk.is_empty() && (walked || w.chunk.len() >= CHUNK) {
+            match w.file.write(w.chunk, w.objects) {
+                Ok(empty) => (w.chunk, w.objects, did) = (empty, 0, true),
+                Err(full) => w.chunk = full,
+            }
+        }
+        if walked && w.chunk.is_empty() {
+            let last = self.wal.as_ref().map_or(0, |l| l.next_lsn() - 1);
+            if self.durable(*w.wait.get_or_insert(last)) {
+                w.file.finish();
+                return true;
+            }
+        }
+        self.walk = Some(w);
+        did
     }
 
     /// `poll_commit` has a flush to start, and `notify` will not say when.

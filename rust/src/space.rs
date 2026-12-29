@@ -174,10 +174,26 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
     }
 }
 
+/// Whether no lease can have been recorded and lost again, asked of a space without one before anything is repaired
+/// (rule N, docs/RUST_STAGE2_DESIGN.md). Slot 0 of the second file is the last write of generation 2, and every later
+/// one waits for it. Once it is written, `copies` settles it: generation 2 is there twice (AD-2).
+pub fn never_leased(dir: &Path, copies: bool) -> Result<bool, String> {
+    let path = dir.join(FILES[1]);
+    let mut slot = vec![0u8; SLOT];
+    let read = File::open(&path).and_then(|f| f.read_exact_at(&mut slot, 0));
+    read.map_err(|e| format!("cannot read superblock copy {}: {}", path.display(), strerror(&e)))?;
+    if slot.iter().all(|&b| b == 0) {
+        return Ok(true);
+    }
+    let (slots, _) = read_slots(dir)?;
+    let generation = |f: usize| slots[f].iter().flatten().map(|c| c.0.generation).max();
+    Ok(copies && generation(0) == generation(1))
+}
+
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ckpt", "ha-hold", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["ha-hold", "lease_authority", "links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -500,7 +516,7 @@ mod tests {
         let (slots, bad) = read_slots(dir.path()).unwrap();
         assert_eq!(bad, None);
         let gens: Vec<_> = slots.iter().flatten().map(|s| s.as_ref().map(|c| c.0.generation)).collect();
-        assert_eq!(gens, [Some(2), Some(1), Some(2), Some(1)]);
+        assert_eq!(gens, [Some(2), Some(3), Some(2), Some(3)]);
     }
 
     #[test]

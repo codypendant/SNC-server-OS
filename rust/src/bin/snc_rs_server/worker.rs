@@ -98,7 +98,7 @@ pub struct Config {
 }
 
 /// Runs on the shard's thread, between two turns.
-type Task = Box<dyn FnOnce(&State) + Send>;
+type Task = Box<dyn FnOnce(&mut State) + Send>;
 
 /// How another thread reaches a shard.
 pub struct Desk {
@@ -108,7 +108,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn post(&self, f: impl FnOnce(&State) + Send + 'static) {
+    pub fn post(&self, f: impl FnOnce(&mut State) + Send + 'static) {
         self.tasks.send(Box::new(f)).expect("a shard thread");
         self.waker.wake();
     }
@@ -220,6 +220,7 @@ impl Worker<'_> {
             let sleep = !cfg.spin
                 && !queued
                 && !s.shard.gathering()
+                && !s.shard.checkpointing()
                 && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
                 && inbox.going_to_sleep();
             let now = Instant::now();
@@ -247,7 +248,7 @@ impl Worker<'_> {
                 board.awake(gauges::now_ns());
             }
             while let Ok(task) = tasks.try_recv() {
-                task(&s);
+                task(&mut s);
                 did = true;
             }
             did |= inbox.drain(TURN, |m| match m {
@@ -269,6 +270,7 @@ impl Worker<'_> {
                 }
             });
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
+            did |= s.shard.step_checkpoint();
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
@@ -536,7 +538,7 @@ mod tests {
     impl Two {
         fn start(tag: &str, pending_budget: u64) -> Two {
             let dir = TestDir::new(tag);
-            let mut shards =
+            let (_, mut shards) =
                 Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
             let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
             let id = shards[0].wait(made).id;

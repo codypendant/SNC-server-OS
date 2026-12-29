@@ -24,8 +24,8 @@ struct Held {
 
 fn start(dir: &Path, notify: impl Fn() + Send + 'static) -> Shard {
     let notify = Cell::new(Some(Box::new(notify) as Box<dyn Fn() + Send>));
-    let one = Shard::start(dir, &leases(), &Config::default(), 1, |_| {}, |_| notify.take().unwrap());
-    one.unwrap().pop().unwrap()
+    let (_, mut one) = Shard::start(dir, &leases(), &Config::default(), 1, |_| {}, |_| notify.take().unwrap()).unwrap();
+    one.pop().unwrap()
 }
 
 impl Held {

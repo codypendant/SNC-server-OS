@@ -469,7 +469,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
     let mut objects = IdMap::default();
     let mut bad = None;
-    wal::scan(copy.path(), 0, &uuid, |r: &Record| {
+    wal::scan(copy.path(), 0, &uuid, 1, |r: &Record| {
         if let Err(e) = replay(&mut objects, r) {
             bad.get_or_insert(e);
         }
@@ -518,8 +518,12 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
         }
         s.commit();
         *large.entry(id).or_insert(0) += 24_000;
-        std::fs::create_dir_all(d.path().join("wal/s001")).unwrap(); // stops neither engine from starting
+        if ids.len() == 50 {
+            // C++ refuses such a leftover; the next start of this engine removes it.
+            std::fs::create_dir_all(d.path().join("wal/s001")).unwrap();
+        }
     }
+    assert!(!d.path().join("wal/s001").exists());
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
     match Shard::open(d.path(), &other.leases()) {
