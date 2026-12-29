@@ -1214,7 +1214,7 @@ impl Shard {
         let Some(obj) = self.objects.get_mut(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
-        let (lsn, version) = (obj.last_lsn, obj.version);
+        let (mut lsn, mut version) = (obj.last_lsn, obj.version);
         let (t, op) = match desc {
             Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
             _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
@@ -1240,13 +1240,16 @@ impl Shard {
             Apply::Mutate(apply) => {
                 apply(&mut obj.payload, args, &mut result);
                 debug_assert!((t.check)(&obj.payload));
-                obj.version += 1;
-                if let Some((seq, request)) = seq {
-                    let (version, size) = (obj.version, wal::record_size(obj.payload.len()));
+                version += 1;
+                obj.version = version;
+                let obj = if let Some((seq, request)) = seq {
+                    let size = wal::record_size(obj.payload.len());
                     self.remember(seq, request, id, version, size);
-                }
-                let obj = self.objects.get_mut(&id).unwrap();
-                let lsn = obj.log(&mut self.wal, RecType::Update, id, 0);
+                    self.objects.get_mut(&id).unwrap()
+                } else {
+                    obj
+                };
+                lsn = obj.log(&mut self.wal, RecType::Update, id, 0);
                 if let Some((seq, _)) = seq {
                     self.objects.get_mut(&seq.session).unwrap().last_lsn = lsn; // durable with the group
                 }
@@ -1258,7 +1261,6 @@ impl Shard {
             eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
             std::process::abort();
         }
-        let (version, lsn) = self.objects.get(&id).map(|o| (o.version, o.last_lsn)).unwrap();
         let mut p = self.reply(Status::Ok, id, version, wait);
         p.reply.durable = self.durable(lsn);
         p.reply.result = result;
