@@ -10,7 +10,7 @@ use snc_core::testdir::{TestDir, leases};
 use snc_core::{CkptConfig, Durability, ExecOptions, ObjectId, Shard, Status, init};
 
 fn ids(result: &[u8]) -> BTreeSet<ObjectId> {
-    let all: BTreeSet<_> = result.chunks_exact(16).map(ObjectId::from_bytes).collect();
+    let all: BTreeSet<_> = result.as_chunks::<16>().0.iter().map(|id| ObjectId::from_bytes(id)).collect();
     assert_eq!(all.len() * 16, result.len(), "an object twice");
     all
 }

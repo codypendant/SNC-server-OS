@@ -674,8 +674,10 @@ fn find(e: &mut Client, ids: &[ObjectId], key: &[u8], max: u32) -> Vec<usize> {
     assert_eq!((r.status, r.version, r.durable, r.replayed), (Status::Ok, 0, false, false));
     let mut named: Vec<usize> = r
         .result
-        .chunks_exact(16)
-        .map(|id| ids.iter().position(|i| i.to_bytes() == id).expect("not one of ours"))
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|id| ids.iter().position(|i| i.to_bytes() == *id).expect("not one of ours"))
         .collect();
     named.sort();
     named.dedup();

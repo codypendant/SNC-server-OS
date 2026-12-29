@@ -42,6 +42,8 @@ pub struct OpDesc {
     pub apply: Apply,
 }
 
+type KeyOf = fn(payload: &[u8]) -> &[u8];
+
 pub struct TypeDesc {
     pub type_id: u32,
     pub schema_ver: u16,
@@ -53,7 +55,7 @@ pub struct TypeDesc {
     pub delete_op: Option<u32>,
     pub ops: &'static [OpDesc],
     /// Its index, at most one type's yet: the index's ID, and an object's key in it.
-    pub index: Option<(u32, fn(&[u8]) -> &[u8])>,
+    pub index: Option<(u32, KeyOf)>,
 }
 
 impl TypeDesc {
