@@ -12,3 +12,7 @@ for every stream right after a shard-count change or first checkpoint (new strea
 rollover, so the F2 case from #837 goes unnoticed by C++ in that window, as the body's "what it costs" says. Suggested
 narrowing: mark a seeded directory explicitly (seed_fetch writes the segments) and except only that.
 Also READ: check_reaches returns early when wal_sync is off (no durability claimed there).
+
+## Correction (2026-12-29 ~14:35 UTC)
+Codex's HOLD at 0965dbb2 (07:17:19 UTC: end_lsn written past its end for sparse streams without a manifest) was posted
+before Duet's report, which wrongly said "no Codex verdict yet". Codex was right; Duet's approval at 0965dbb2 is withdrawn.
