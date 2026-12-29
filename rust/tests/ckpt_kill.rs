@@ -40,7 +40,7 @@ fn child() {
     }
     println!("S");
     if std::env::var("SNC_KILL_OPS").is_ok_and(|s| s == "delete") {
-        for s in &mut all {
+        for (_, s) in all.iter_mut().enumerate().filter(|(i, _)| *i != 2) {
             let ids: Vec<_> = s.objects().map(|(id, _)| *id).collect();
             let gone: Vec<_> = ids.iter().map(|id| s.delete(*id, ExecOptions::default())).collect();
             s.commit();
@@ -269,27 +269,44 @@ fn a_change_of_the_shard_count_killed_at_any_step_loses_nothing() {
     });
 }
 
-/// An object that moved is deleted in another stream than the one that made it, whose old segments a cut had kept.
+/// Objects that left stream 2 are deleted in others, while a cut has kept that stream's old segments. A start cut short
+/// may put an all-zero file in place of its newest segment. Then it goes, cut short as well: nothing comes back.
 #[test]
 fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
-    let (base, d) = (TestDir::new("movedel-base"), TestDir::new("movedel"));
+    let objects = |said: &str| said.lines().filter(|l| l.starts_with("O ")).map(object).collect::<State>();
+    let (base, d, then) = (TestDir::new("movedel-base"), TestDir::new("movedel"), TestDir::new("movedel-then"));
+    let (d, then) = (d.path(), then.path());
     on(base.path(), 3, "", "0");
     assert!(on(base.path(), 4, "reclaim:3:kill", "").1.is_some());
     on(base.path(), 4, "", "delete");
+    copy(base.path(), then);
+    let want = objects(&on(then, 4, "", "").0);
+    assert!(!want.is_empty());
+    let cut = |plain: &str, to: u16, fault: &str| {
+        copy(base.path(), d);
+        if !plain.is_empty() {
+            assert!(on(d, 4, plain, "").1.is_some(), "{plain}");
+        }
+        let (said, point) = on(d, to, fault, "");
+        for shards in point.iter().flat_map(|_| [1 + to % 4, 4, to]) {
+            copy(d, then);
+            assert_eq!(objects(&on(then, shards, "", "").0), want, "{plain}, {to}, {fault}, then {shards}");
+        }
+        (said, point)
+    };
     let mut points = BTreeSet::new();
     for n in 1.. {
-        copy(base.path(), d.path());
-        let Some(point) = on(d.path(), 1, &format!("any:{n}:kill"), "").1 else { break };
+        let Some(point) = cut("", 1, &format!("any:{n}:kill")).1 else { break };
         points.insert(point);
-        for shards in [1 + n as u16 % 4, 4] {
-            let (said, _) = on(d.path(), shards, "", "");
-            assert!(said.lines().any(|l| l == "S") && !said.contains("\nO "), "{n}, {shards} shards: {said}");
-        }
     }
     assert!(points.contains("reclaim") && points.contains("stream-remove"), "{points:?}");
+    for plain in ["rename:3:kill", "dir-sync:3:kill", "header-write:3:kill", "header-write:3", "header-sync:3:kill"] {
+        for to in [1, 2] {
+            cut(plain, to, "stream-remove:1:kill");
+        }
+    }
     // Nothing of it may stay unseen.
-    copy(base.path(), d.path());
-    assert!(on(d.path(), 1, "reclaim:1", "").0.lines().all(|l| l != "S"));
+    assert!(!cut("", 1, "reclaim:1").0.lines().any(|l| l == "S"));
 }
 
 /// All steps of the second start for one of the first in `SNC_KILL_STRIDE` (default 5).

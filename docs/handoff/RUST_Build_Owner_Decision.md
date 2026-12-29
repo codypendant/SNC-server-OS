@@ -116,3 +116,11 @@ acknowledged (`docs/RUST_STAGE2_DESIGN.md` section 2, "Second part"). Codex appr
 Duet (`9074419e`; 342 of 342 damaged logs refused, 0 of 545 healthy ones). The coordinator put it to cody at 01:41:59
 UTC as one more kind of damaged log end that Rust refuses to start on, and recommended yes. cody, 01:42:30 UTC,
 verbatim: "Going with your recommendations."
+
+**A log that ends before what its checkpoint shows was on disk, 2026-12-29.** PR 837 brought two rules that were not in
+the accepted design. Rust refuses to start if a stream's log ends before the checkpoint's start, or before the newest
+change in one of its images (design, section 3, "Added with slice B"). And a first start cut short goes on from
+generation 2 only if a valid generation 1 is still in `superblock.b`. Codex (comment 8173072284) and Duet
+(`REVIEW_PR837_a450e861.md`) approved both in the code. The coordinator put them to cody at 04:09:12 UTC, with the cost:
+Rust can refuse a healthy C++ directory after a crash, seen only with a much longer commit delay than the default, and
+one C++ start cures it. It recommended yes. cody, 04:09:42 UTC, verbatim: "Yes."
