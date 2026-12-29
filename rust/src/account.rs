@@ -4,6 +4,7 @@
 use crate::types::{Apply, OpDesc, Reject, TypeDesc};
 
 pub const TYPE_ID: u32 = 256;
+pub const EMAIL_INDEX: u32 = 1;
 pub const OP_CREATE: u32 = 1001;
 pub const OP_GET: u32 = 1002;
 pub const OP_DEPOSIT: u32 = 1003;
@@ -51,6 +52,7 @@ pub static TYPE: TypeDesc = TypeDesc {
     check,
     create_op: OP_CREATE,
     delete_op: Some(OP_DELETE),
+    index: Some((EMAIL_INDEX, |p| &p[EMAIL..EMAIL + usize::from(p[EMAIL_LEN])])),
     ops: &[
         OpDesc {
             op_id: OP_CREATE,

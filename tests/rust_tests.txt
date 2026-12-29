@@ -30,9 +30,9 @@ test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : needs debug hooks, transfers
-test_net_bench_rate.py : needs transfers, index
+test_net_bench_rate.py : needs transfers
 test_net_bench_verify.py : needs transfers
-test_index_wire.py : needs index, replication, debug hooks
+test_index_wire.py : needs replication, debug hooks
 
 test_snc_bench_cli.py : needs replication
 test_lease_witness.py : needs replication, clusters

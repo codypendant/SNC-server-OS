@@ -34,6 +34,9 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   sent. The session is an ordinary object of type 1, logged in one group with the change. A number sent again with another
   request is refused (S3-1), and a connection that sends in a session after a newer one has is closed (AFR-R-62).
   Sessions unused for `--session-ttl-s` go before a checkpoint, not before the server has run that long.
+- **The index** (`src/index.rs`) finds accounts by email. Each shard keeps its part in memory and makes it again at start.
+  The shard asked gathers all parts; a part waits until every change it reflects is durable, a removal too (AFR-R-36). With
+  one part refused the lookup is refused, never answered in part.
 - **Checkpoints** (`src/ckpt.rs`, `src/part.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so
   often. Each shard walks its objects between requests, and a thread per part writes, digests (our own XXH3-64,
   `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
@@ -97,8 +100,8 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
-| D-5 | No transfers, no index | accepted behavioral difference | later slices |
-| D-6 | `snc_rs_server` refuses `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
+| D-5 | No transfers | accepted behavioral difference | later slices |
+| D-6 | `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
@@ -112,7 +115,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 ## Server
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`, `OPEN`. An empty or missing
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`, `OPEN`, `INDEX`. An empty or missing
 directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
 is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
 (`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.

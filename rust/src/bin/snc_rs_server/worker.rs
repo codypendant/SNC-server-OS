@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use snc_core::clock;
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Ran, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
-use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Seq, Shard, Status, owner};
+use snc_core::{Durability, ExecOptions, MAX_KEY, ObjectId, Pending, SLOTS, Seq, Shard, Status, is_index, owner};
 
 use crate::gauges::{self, Board, Live};
 
@@ -41,14 +41,39 @@ const REPLAYED: u8 = 4;
 /// Before the arguments of a sequenced request: the session and the number.
 const SEQ_PREFIX: usize = 24;
 
+/// `kMaxIndexResults`, and what precedes the key of a lookup: that number and 4 bytes of 0.
+const MAX_FOUND: u32 = 4096;
+const LOOKUP_PREFIX: usize = 8;
+/// What a lookup counts for among the waiting bytes, as C++ counts it.
+const LOOKUP: u64 = 64;
+
 /// Where an answer goes.
 #[derive(Clone, Copy)]
 struct Asker {
     shard: u16,
-    conn: ConnId,
+    to: To,
     req_id: u64,
     /// The client could have asked the owner itself.
     forwarded: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    Client(ConnId),
+    /// A part of that lookup in `State::lookups`.
+    Lookup(usize),
+}
+
+/// A lookup every shard answers a part of.
+struct Lookup {
+    client: Asker,
+    max: usize,
+    /// Shards that have not answered.
+    left: u16,
+    status: Status,
+    found: Vec<u8>,
+    /// What it counts for in the shard's waiter bytes.
+    kept: u64,
 }
 
 struct Call<A> {
@@ -69,12 +94,12 @@ enum Msg {
 /// Finished frames, one after another, for the receiver's clients.
 #[derive(Default)]
 struct Answers {
-    to: Vec<ConnId>,
+    to: Vec<To>,
     frames: Vec<u8>,
 }
 
 impl Answers {
-    fn each(&self) -> impl Iterator<Item = (ConnId, &[u8])> {
+    fn each(&self) -> impl Iterator<Item = (To, &[u8])> {
         self.to.iter().copied().zip(Frames(&self.frames))
     }
 }
@@ -167,6 +192,10 @@ pub struct State {
     pending_peak: u64,
     refused_pending: u64,
     refused_ring: u64,
+    /// Lookups under way, and the places free for the next.
+    lookups: Vec<Option<Lookup>>,
+    free: Vec<usize>,
+    lookup_overloaded: u64,
     requests: Requests<Request, Msg>,
     /// Answers waiting for the WAL, in log order; admission bounds them.
     waiting: VecDeque<(Asker, Pending)>,
@@ -195,6 +224,9 @@ pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Co
                 pending_peak: 0,
                 refused_pending: 0,
                 refused_ring: 0,
+                lookups: Vec::new(),
+                free: Vec::new(),
+                lookup_overloaded: 0,
                 requests: Requests::new(port.outbox),
                 waiting: VecDeque::new(),
                 answers: (0..n).map(|_| Answers::default()).collect(),
@@ -268,8 +300,8 @@ impl Worker<'_> {
                     s.requests.outbox.publish(from);
                 }
                 Msg::Answers(all) => {
-                    s.pending -= all.to.len() as u64;
-                    all.each().for_each(|(c, f)| conns.respond(c, f));
+                    s.pending -= all.to.iter().filter(|t| matches!(t, To::Client(_))).count() as u64;
+                    all.each().for_each(|(to, f)| s.deliver(to, f, &mut conns));
                     s.reuse(all);
                 }
             });
@@ -282,14 +314,17 @@ impl Worker<'_> {
                     let (to, p) = s.waiting.pop_front().unwrap();
                     s.collect(to, |s, out| s.settle(to, p, out));
                 }
-                take(&mut s.answers[usize::from(s.id)]).each().for_each(|(c, f)| conns.respond(c, f));
+                let mine = take(&mut s.answers[usize::from(s.id)]);
+                mine.each().for_each(|(to, f)| s.deliver(to, f, &mut conns));
             }
             for (to, call) in s.requests.end_turn() {
-                s.pending -= 1;
-                s.refused_ring += 1;
+                match to.to {
+                    To::Client(_) => (s.pending, s.refused_ring) = (s.pending - 1, s.refused_ring + 1),
+                    To::Lookup(_) => s.lookup_overloaded += 1,
+                }
                 let mut f = Vec::new();
                 s.overloaded(to, call.kind, call.id, &mut f);
-                conns.respond(to.conn, &f);
+                s.deliver(to.to, &f, &mut conns);
                 did = true;
             }
             (0..wakers.len()).for_each(|dst| s.send_answers(dst));
@@ -297,7 +332,7 @@ impl Worker<'_> {
             // After the rings: the other shards work while this one is in the kernel.
             did |= conns.flush(&mut s);
             if closed {
-                if !settled && s.pending == 0 {
+                if !settled && s.pending == 0 && s.free.len() == s.lookups.len() {
                     settled = true;
                     stop.settled.fetch_add(1, AcqRel);
                     wakers.iter().for_each(Waker::wake);
@@ -364,7 +399,7 @@ impl State {
     fn collect(&mut self, to: Asker, answer: impl FnOnce(&mut State, &mut Vec<u8>) -> bool) {
         let mut a = take(&mut self.answers[usize::from(to.shard)]);
         if answer(self, &mut a.frames) {
-            a.to.push(to.conn);
+            a.to.push(to.to);
         }
         self.answers[usize::from(to.shard)] = a;
     }
@@ -372,16 +407,19 @@ impl State {
     /// A client's request: appends its answer, or false when that comes later. None: the connection has to go.
     fn frame(&mut self, conn: ConnId, f: &[u8], out: &mut Vec<u8>) -> Option<bool> {
         let (kind, flags, target) = (f[4], f[5], ObjectId::from_bytes(&f[24..40]));
-        let mut to = Asker { shard: self.id, conn, req_id: u64_at(f, 16), forwarded: false };
+        let mut to = Asker { shard: self.id, to: To::Client(conn), req_id: u64_at(f, 16), forwarded: false };
         let mut args = &f[HEADER..];
         let mut session = None;
         let whole = match kind {
             TOPOLOGY => return Some(self.frame_of(to, Status::Ok, &self.topology(), out)),
             CLUSTER => return Some(self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out)),
-            INDEX => false,
+            INDEX => flags & SEQUENCED == 0,
             OPEN => flags == 0 && args.is_empty(),
             _ => true,
         };
+        if whole && kind == INDEX {
+            return Some(self.look_up(to, u32_at(f, 8), args, out));
+        }
         if whole && flags & SEQUENCED != 0 {
             let prefix = args.split_at_checked(SEQ_PREFIX);
             session = prefix.map(|(p, _)| Seq { session: ObjectId::from_bytes(&p[..16]), n: u64_at(p, 16) });
@@ -441,12 +479,92 @@ impl State {
         Some(false)
     }
 
+    /// Sends an answer on its way: to its client, or into the lookup it is a part of.
+    fn deliver(&mut self, to: To, frame: &[u8], conns: &mut Conns) {
+        let (to, whole) = match to {
+            To::Client(c) => return conns.respond(c, frame),
+            To::Lookup(i) => match self.part(i, frame) {
+                Some(l) => l,
+                None => return,
+            },
+        };
+        let To::Client(c) = to.to else { unreachable!("lookups are clients'") };
+        conns.respond(c, &whole);
+    }
+
+    /// A client's lookup: asks every shard. True once it is answered into `out`.
+    fn look_up(&mut self, client: Asker, index: u32, args: &[u8], out: &mut Vec<u8>) -> bool {
+        let sound = args.len() >= LOOKUP_PREFIX
+            && (1..=MAX_FOUND).contains(&u32_at(args, 0))
+            && u32_at(args, 4) == 0
+            && args.len() - LOOKUP_PREFIX <= MAX_KEY
+            && is_index(index);
+        if !sound {
+            return self.refusal(client, Status::BadArgs, ObjectId::NULL, out);
+        }
+        let kept = if self.shards > 1 { LOOKUP } else { 0 };
+        if kept != 0 && !self.shard.keep(kept) {
+            return self.refusal(client, Status::Overloaded, ObjectId::NULL, out);
+        }
+        let max = u32_at(args, 0) as usize;
+        let i = self.free.pop().unwrap_or_else(|| {
+            self.lookups.push(None);
+            self.lookups.len() - 1
+        });
+        self.lookups[i] = Some(Lookup { client, max, left: self.shards, status: Status::Ok, found: Vec::new(), kept });
+        let to = Asker { shard: self.id, to: To::Lookup(i), req_id: 0, forwarded: false };
+        let call = |args| Call { kind: INDEX, id: ObjectId::NULL, op: index, opts: ExecOptions::default(), args };
+        for s in (0..self.shards).filter(|&s| s != self.id) {
+            self.requests.batch(s.into(), (to, call(args.to_vec())));
+        }
+        let mut mine = Vec::new();
+        if self.call(to, &call(args.to_vec()), &mut mine)
+            && let Some((_, whole)) = self.part(i, &mine)
+        {
+            out.extend(whole);
+            return true;
+        }
+        false
+    }
+
+    /// One shard's part of a lookup. Some: it was the last one, and this is the client's answer. A lookup one shard
+    /// could not answer is refused, never answered in part.
+    fn part(&mut self, i: usize, frame: &[u8]) -> Option<(Asker, Vec<u8>)> {
+        let l = self.lookups[i].as_mut().expect("a lookup under way");
+        let (status, ids) = (u16::from_le_bytes([frame[6], frame[7]]), &frame[HEADER..]);
+        l.left -= 1;
+        if status != Status::Ok as u16 {
+            l.status = Status::Overloaded; // the only refusal of a part
+        } else if l.status == Status::Ok && !ids.is_empty() {
+            if l.left == 0 || self.shard.keep(ids.len() as u64) {
+                l.kept += if l.left == 0 { 0 } else { ids.len() as u64 };
+                l.found.extend_from_slice(ids);
+            } else {
+                l.status = Status::Overloaded;
+            }
+        }
+        if l.left != 0 {
+            return None;
+        }
+        let mut l = self.lookups[i].take().unwrap();
+        self.free.push(i);
+        self.shard.let_go(l.kept);
+        l.found.truncate(if l.status == Status::Ok { l.max * 16 } else { 0 });
+        let mut out = Vec::new();
+        self.frame_of(l.client, l.status, &l.found, &mut out);
+        Some((l.client, out))
+    }
+
     /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),
             DELETE => self.shard.delete(c.id, c.opts),
+            INDEX => {
+                let (max, key) = c.args.as_ref().split_at(LOOKUP_PREFIX);
+                self.shard.lookup(c.op, key, u32_at(max, 0) as usize)
+            }
             _ => unreachable!("checked where it arrived"),
         };
         self.settle(to, p, out)
@@ -484,6 +602,8 @@ impl State {
             waiter_bytes_now: s.waiter_bytes,
             waiter_bytes_peak: s.waiter_bytes_peak,
             refused_pending: self.refused_pending,
+            gather_overloaded: self.lookup_overloaded,
+            index_pending: self.shard.index_pending() as u64,
             pending_now: self.pending,
             pending_peak: self.pending_peak,
             published_ns: clock::at_ns(now),
@@ -616,7 +736,7 @@ mod tests {
         let mut two = Two::start("ringfull", 1 << 20);
         let sent = RING + 10;
         for req_id in 0..sent as u64 {
-            let to = Asker { shard: 1, conn: ConnId::default(), req_id, forwarded: true };
+            let to = Asker { shard: 1, to: To::Client(ConnId::default()), req_id, forwarded: true };
             let call =
                 Call { kind: EXEC, id: two.id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
             let outbox = &mut two.other.state.requests.outbox;
@@ -665,6 +785,14 @@ mod tests {
             two.client.write_all(&get).unwrap();
             assert_eq!(status(&mut two.client), overloaded);
         }
+        // Nor is a lookup answered from this shard alone.
+        let mut find = get.clone();
+        find[0] += LOOKUP_PREFIX as u8;
+        find[4] = INDEX;
+        find[8..12].copy_from_slice(&snc_core::account::EMAIL_INDEX.to_le_bytes());
+        find.extend([1, 0, 0, 0, 0, 0, 0, 0]);
+        two.client.write_all(&find).unwrap();
+        assert_eq!(status(&mut two.client), overloaded);
         let answer = |two: &mut Two, n: usize| {
             let (mut left, mut queued) = (n, false);
             while left > 0 || queued {
@@ -675,7 +803,7 @@ mod tests {
                     let mut a = Answers::default();
                     for (to, c) in all {
                         state.refusal(to, Status::NotFound, c.id, &mut a.frames);
-                        a.to.push(to.conn);
+                        a.to.push(to.to);
                     }
                     state.requests.outbox.deliver(0, Msg::Answers(a));
                 });

@@ -10,6 +10,7 @@ pub mod clock;
 pub mod conn;
 mod crc32c;
 mod id;
+mod index;
 pub mod lease;
 mod node;
 pub mod pacer;
@@ -31,6 +32,7 @@ pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
 pub use id::{IdMap, ObjectId, SLOTS};
+pub use index::MAX_KEY;
 #[doc(hidden)]
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
@@ -49,5 +51,6 @@ pub use space::{Placement, check_placement};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
+pub use types::is_index;
 #[doc(hidden)]
 pub use xxh3::hash;
