@@ -2222,6 +2222,52 @@ fn a_refund_still_fits_in_rust() {
     }
 }
 
+/// The same account, left by a C++ server killed before the refund. Rust keeps the refund open, over starts, until there
+/// is room for it. An account with room gets it at once, also one that had none for a while.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_refund_without_room_from_cxx_is_neither_lost_nor_wrapped() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("full-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let nobody = (0..).map(|n| ObjectId::new(3, n)).find(|&id| owner(id, 2) == 1).unwrap();
+    for (case, (start, withdrawn, open)) in
+        [(i64::MAX, false, 1), (i64::MAX - 100, false, 0), (i64::MAX, true, 0)].into_iter().enumerate()
+    {
+        let dir = w.path().join(case.to_string());
+        let mut e = Client::start_with(&cxx, &dir, &auth, 2, &["--debug-admin"]);
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(start, 1, b"", b"")).id;
+        let ok = |e: &mut Client, op, args: &[u8]| assert_eq!(e.call(EXEC, 0, op, id, 0, args).status, Status::Ok);
+        assert_eq!(e.admin("DEBUG STALL 1 20000"), "OK");
+        ok(&mut e, OP_TRANSFER, &transfer_args(nobody, 100, 1));
+        ok(&mut e, OP_DEPOSIT, &amount_args(100, 1));
+        if withdrawn {
+            ok(&mut e, OP_WITHDRAW, &amount_args(100, 1));
+        }
+        e.kill();
+        let restart = || {
+            let mut e = Client::start(Path::new(RUST), &dir, &auth, 2);
+            std::thread::sleep(Duration::from_millis(300));
+            let r = e.call(EXEC, 0, OP_GET, id, 0, &[]).result;
+            (e, (balance(&r).0, r[36]))
+        };
+        let (mut e, found) = restart();
+        assert_eq!(found, (i64::MAX, open));
+        if open == 1 {
+            let r = e.call(EXEC, 0, OP_DEPOSIT, id, 0, &amount_args(1, 1));
+            assert_eq!((r.status, r.app_code), (Status::App, APP_OVERFLOW));
+            e.kill();
+            let (mut e, found) = restart();
+            assert_eq!(found, (i64::MAX, 1));
+            ok(&mut e, OP_WITHDRAW, &amount_args(100, 1));
+            e.kill();
+            assert_eq!(restart().1, (i64::MAX, 0));
+        }
+    }
+}
+
 /// AUDIT counts a transfer as open until it is settled.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]

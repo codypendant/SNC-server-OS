@@ -412,6 +412,50 @@ fn an_entry_ends_with_its_source() {
     assert_eq!((n.balance(a), n.balance(b)), (None, Some(5)));
 }
 
+/// The source is deleted as early as it can be, and both shards lose what is not durable after any step, twice. It is
+/// never gone while its transfer can still be refused or lost.
+#[test]
+fn a_source_is_not_deleted_before_its_transfer_is_settled() {
+    let step = |n: &mut Node, a: ObjectId, k: usize| {
+        match k % 8 {
+            0 => _ = n.shards[0].commit(),
+            1 | 5 => n.send(0),
+            2 | 6 => _ = n.arrive(0, 1, 1),
+            3 => _ = n.shards[1].commit(),
+            4 => n.send(1),
+            _ => _ = n.arrive(1, 0, 1),
+        }
+        n.shards.iter_mut().for_each(|s| _ = s.run_follow_ups());
+        let open = n.shards[0].objects().any(|(id, o)| *id == a && o.payload.len() > PAYLOAD_LEN);
+        let p = n.shards[0].delete(a, APPLIED);
+        let deleted = n.shards[0].ready(p).unwrap().status == Status::Ok;
+        assert!(!(open && deleted));
+    };
+    let mut ends = [0; 3];
+    for exists in [true, false] {
+        for first in 0..12 {
+            for second in 0..12 {
+                let d = TestDir::new("transfer-delete");
+                let mut n = Node::start(&d, 2);
+                let (a, b) = (n.create(5, 0), n.create(0, 1));
+                let nobody = (0..).map(|i| ObjectId::new(3, i)).find(|&id| owner(id, 2) == 1).unwrap();
+                assert_eq!(n.transfer(a, if exists { b } else { nobody }, 5), Status::Ok);
+                for steps in [first, second] {
+                    (0..steps).for_each(|k| step(&mut n, a, k));
+                    n.crash(2);
+                }
+                n.settle();
+                assert_eq!(n.open(), 0);
+                let left = (n.balance(a), n.balance(b));
+                let end = [(Some(5), Some(0)), (Some(0), Some(5)), (None, Some(5))].iter().position(|&e| e == left);
+                ends[end.unwrap_or_else(|| panic!("{exists} {first} {second}: {left:?}"))] += 1;
+                assert!(exists || end == Some(0));
+            }
+        }
+    }
+    assert!(ends.iter().all(|&n| n > 0), "{ends:?}");
+}
+
 /// Two accounts of one shard, and a session as the source's: the last write is cut off at every 56th byte. The transfer
 /// shows on both or on neither.
 #[test]
