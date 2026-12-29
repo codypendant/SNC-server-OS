@@ -112,6 +112,7 @@ It ships with S2-3 and S2-4 in the C++ repair pull request, which needs both rev
 
 Slice A (PR 834) added a case to rule C that the accepted design did not have: a start is also refused if both frames of
 the flush in which the log ends are left behind the end, because reading then stopped in the flush before, which was
-acknowledged (`docs/RUST_STAGE2_DESIGN.md` section 2, "Second part"). Codex approved it (comment 8170326161) and so did Duet (`9074419e`; 342 of 342 damaged logs
-refused, 0 of 545 healthy ones). The coordinator put it to cody at 01:41:59 UTC as one more kind of damaged log end that
-Rust refuses to start on, and recommended yes. cody, 01:42:30 UTC, verbatim: "Going with your recommendations."
+acknowledged (`docs/RUST_STAGE2_DESIGN.md` section 2, "Second part"). Codex approved it (comment 8170326161) and so did
+Duet (`9074419e`; 342 of 342 damaged logs refused, 0 of 545 healthy ones). The coordinator put it to cody at 01:41:59
+UTC as one more kind of damaged log end that Rust refuses to start on, and recommended yes. cody, 01:42:30 UTC,
+verbatim: "Going with your recommendations."

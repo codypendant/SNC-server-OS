@@ -372,9 +372,12 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
     let mut objects = IdMap::default();
     let mut bad = None;
     let mut max_lease = 0;
-    let mut from = 1;
+    let (mut from, mut reaches) = (1, 0);
     let mut take = |r: &Record| {
         max_lease = max_lease.max(r.id.lease());
+        if r.rec_type == RecType::Image {
+            reaches = reaches.max(r.lsn);
+        }
         if bad.is_none() {
             let owned = m.map_or(Ok(()), |m| ckpt::check_owner(r.id, s, m.shards()));
             bad =
@@ -401,7 +404,20 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
         m.load(dir, s, uuid, &mut take)?;
     }
     let end = wal::scan(dir, s, uuid, from, &mut take)?;
-    bad.map_or(Ok((objects, wal::ScanEnd { max_lease, ..end })), Err)
+    if let Some(e) = bad {
+        return Err(e);
+    }
+    // A checkpoint counts only once the log is durable up to all it holds (CC-3), which is what was before its start
+    // and every image.
+    let reaches = reaches.max(from - 1);
+    if end.next_lsn <= reaches {
+        return Err(OpenError::Storage(format!(
+            "WAL records missing from LSN {}: the checkpoint was taken with the log up to LSN {reaches}: {}",
+            end.next_lsn,
+            wal::stream_dir(dir, s).display()
+        )));
+    }
+    Ok((objects, wal::ScanEnd { max_lease, ..end }))
 }
 
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {

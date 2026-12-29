@@ -527,13 +527,6 @@ pub fn scan(
             }
         }
     }
-    // A checkpoint counts only once the log before its start LSN is durable.
-    if expected < from {
-        return corrupt(format!(
-            "WAL records missing from LSN {expected}: the checkpoint begins at LSN {from}: {}",
-            stream_dir(dir, stream).display()
-        ));
-    }
     Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole })
 }
 
