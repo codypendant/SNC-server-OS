@@ -137,17 +137,20 @@ impl Client {
 
     /// One deposit to each target in one write; each request's number and status, in order.
     fn burst(&mut self, targets: &[ObjectId]) -> Vec<(u64, u16)> {
-        let args = amount_args(1, 1);
+        self.pipeline(EXEC, OP_DEPOSIT, targets, &amount_args(1, 1))
+    }
+
+    fn pipeline(&mut self, kind: u8, op: u32, targets: &[ObjectId], args: &[u8]) -> Vec<(u64, u16)> {
         let mut f = Vec::new();
         for (i, id) in (0u64..).zip(targets) {
             f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
-            f.extend_from_slice(&[EXEC, 0, 0, 0]);
-            f.extend_from_slice(&OP_DEPOSIT.to_le_bytes());
+            f.extend_from_slice(&[kind, 0, 0, 0]);
+            f.extend_from_slice(&op.to_le_bytes());
             f.extend_from_slice(&0u32.to_le_bytes());
             f.extend_from_slice(&i.to_le_bytes());
             f.extend_from_slice(&id.to_bytes());
             f.extend_from_slice(&0u64.to_le_bytes());
-            f.extend_from_slice(&args);
+            f.extend_from_slice(args);
         }
         let conn = &mut self.conns[self.entry];
         conn.write_all(&f).unwrap();
@@ -803,6 +806,38 @@ fn a_checkpoint_is_reported_as_the_cxx_engine_reports_it() {
     assert_eq!(c, r);
 }
 
+/// A checkpoint past its target and its maximum age, unpaced.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_late_checkpoint_is_counted_as_the_cxx_engine_counts_it() {
+    const OBJECTS: usize = 5_000;
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("late");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let flags = "--checkpoint-s 0.2 --ckpt-pacing off --ckpt-target-ms 1 --ckpt-max-age-ms 1";
+    let flags: Vec<&str> = flags.split(' ').collect();
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 1, &flags);
+        for _ in 0..OBJECTS / 500 {
+            let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 500], &create_args(1, 1, b"a@b", b"n"));
+            assert!(made.iter().all(|m| m.1 == 0), "{made:?}");
+        }
+        let begun = Instant::now();
+        let mut seen = [0; 3];
+        // Long enough to look into some checkpoints: a budget that is not applied is not shown.
+        while seen[0].min(seen[1]) == 0 || seen[2] != OBJECTS as u64 || begun.elapsed() < Duration::from_secs(1) {
+            let g: HashMap<_, _> = e.facts("GAUGES").into_iter().collect();
+            let ckpt = |n: &str| g[&format!("s0.ckpt_{n}")].parse::<u64>().unwrap();
+            assert_eq!(["pacing", "walk_budget_ns", "mode"].map(ckpt), [0; 3], "{name}");
+            let late = ["past_target_count", "degraded_count", "objects"].map(ckpt);
+            seen.iter_mut().zip(late).for_each(|(s, n)| *s = n.max(*s));
+            assert!(begun.elapsed() < Duration::from_secs(30), "{name}: {seen:?}");
+        }
+    }
+}
+
 /// One burst over each budget: the same requests are refused, and the gauges count the same.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
@@ -1086,8 +1121,15 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     init(d.path(), &auth.leases()).unwrap();
     for (first, second) in [(&rust, &cxx), (&cxx, &rust)] {
         let mut running = Client::start(first, d.path(), &auth, 1);
-        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
-        let before = (first == &rust).then(|| snapshot(d.path()));
+        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still, once its thread
+        // has made the next segment.
+        let before = (first == &rust).then(|| {
+            let len = |name: &str| std::fs::metadata(d.path().join("wal/s000").join(name)).map_or(0, |m| m.len());
+            while len("spare.tmp") == 0 || len("spare.tmp") != len("0000000000000001.wal") {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            snapshot(d.path())
+        });
         let log = std::fs::File::create(w.path().join("log")).unwrap();
         let port = free_ports(1);
         let mut c = Command::new(second);
@@ -1190,6 +1232,44 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
     assert!(want.iter().any(|a| a.0 == Status::NotFound) && want.iter().any(|a| a.0 == Status::Ok));
 }
 
+/// What a server says that refuses this directory, and changes nothing in it.
+fn refused_start(bin: &Path, dir: &Path, auth: &Authority, shards: u16) -> String {
+    // C++ has written a new lease block by then, and a new history if the number of shards changes.
+    let files = || {
+        let mut all = snapshot(dir);
+        let early =
+            |p: &Path| matches!(p.file_name().unwrap().to_str(), Some("superblock.a" | "superblock.b" | "history"));
+        all.retain(|p, _| bin != cxx_bin() || !early(p));
+        all
+    };
+    let before = files();
+    let mut e = Command::new(bin)
+        .args([
+            "--shards",
+            &shards.to_string(),
+            "--port",
+            &free_ports(2).to_string(),
+            "--leases",
+            &format!("127.0.0.1:{}", auth.port),
+        ])
+        .args(["--lease-authority", &auth.id, "--data-dir"])
+        .arg(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let begun = Instant::now();
+    while e.try_wait().unwrap().is_none() && begun.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = e.kill(); // one that started
+    let out = e.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(matches!(out.status.signal(), None | Some(6)) && !out.status.success(), "{}: {said}", bin.display());
+    assert!(before == files(), "{} changed something: {said}", bin.display());
+    said
+}
+
 /// One damage at a time to the files of a checkpoint that each engine took: both refuse the start, and say what is wrong
 /// with the same words.
 #[test]
@@ -1239,21 +1319,27 @@ fn a_damaged_checkpoint_is_refused_by_both() {
             (Some(m.encode(&uuid)), Some(b))
         };
         let own = |b: Vec<u8>| (Some(wm.clone()), Some(b));
+        let whole = Some(wp.clone());
         let mut more = m.clone();
         more.parts[1].objects += 1;
-        let mut renamed = wm[..wm.len() - 4].to_vec();
-        let of = renamed.windows(7).position(|w| w == b"Account").unwrap();
-        renamed[of] = b'a';
-        renamed.extend(crc32c(&renamed).to_le_bytes());
+        // The type's number, its schema version, the length of its name, its name.
+        let of = wm.windows(7).position(|w| w == b"Account").unwrap();
+        let typed = |at: usize| {
+            let mut b = wm[..wm.len() - 4].to_vec();
+            b[at] ^= 32;
+            b.extend(crc32c(&b).to_le_bytes());
+            (Some(b), whole.clone())
+        };
         let len = wal::decode(&wp[BLOCK..]).unwrap().1;
         let elsewhere = (1..).map(|n| ObjectId::new(n, 1)).find(|&id| owner(id, 2) == 0).unwrap();
-        let whole = Some(wp.clone());
         let damages = [
             ((None, whole.clone()), MANIFEST),
             ((Some(Vec::new()), whole.clone()), MANIFEST),
             ((Some(changed(&wm, 40)), whole.clone()), MANIFEST),
             ((Some(wm[..wm.len() - 1].to_vec()), whole.clone()), MANIFEST),
-            ((Some(renamed), whole.clone()), "type catalog mismatch for type 256 (account): refusing to start"),
+            (typed(of), "type catalog mismatch for type 256 (account): refusing to start"),
+            (typed(of - 4), "type catalog mismatch for type 256 (Account): refusing to start"),
+            (typed(of - 8), "type catalog mismatch for type 288 (Account): refusing to start"),
             ((Some(more.encode(&uuid)), whole.clone()), DIFFERS),
             ((Some(wm.clone()), None), "missing checkpoint part"),
             (own(wp[..BLOCK - 1].to_vec()), "short checkpoint part"),
@@ -1273,38 +1359,12 @@ fn a_damaged_checkpoint_is_refused_by_both() {
                     None => std::fs::remove_file(path).unwrap(),
                 }
             }
-            for bin in [&rust, &cxx] {
-                // C++ has put a new lease block in the superblock by then.
-                let files = || {
-                    let mut all = snapshot(d.path());
-                    all.retain(|p, _| {
-                        bin == &rust || !p.file_name().unwrap().to_str().unwrap().starts_with("superblock.")
-                    });
-                    all
-                };
-                let before = files();
-                let port = free_ports(2).to_string();
-                let mut e = Command::new(bin)
-                    .args(["--shards", "2", "--port", &port, "--leases", &format!("127.0.0.1:{}", auth.port)])
-                    .args(["--lease-authority", &auth.id, "--data-dir"])
-                    .arg(d.path())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap();
-                let begun = Instant::now();
-                while e.try_wait().unwrap().is_none() && begun.elapsed() < Duration::from_secs(10) {
-                    std::thread::sleep(Duration::from_millis(5));
+            for (bin, shards) in [(&rust, 2), (&cxx, 2), (&rust, 1), (&cxx, 1)] {
+                if bin == &cxx && shards == 1 && why.starts_with("record in the wrong") {
+                    continue; // C++ asks for the owner only if the number of shards stays: it would move the object
                 }
-                let _ = e.kill(); // one that started
-                let out = e.wait_with_output().unwrap();
-                let said = String::from_utf8_lossy(&out.stderr);
-                assert!(
-                    matches!(out.status.signal(), None | Some(6)) && !out.status.success() && said.contains(why),
-                    "{name}'s, {i}, {why}, {}: {said}",
-                    bin.display()
-                );
-                assert!(before == files(), "{i}, {why}: {} changed something", bin.display());
+                let said = refused_start(bin, d.path(), &auth, shards);
+                assert!(said.contains(why), "{name}'s, {i}, {why}, {}, {shards}: {said}", bin.display());
             }
         }
         std::fs::write(&manifest, &wm).unwrap();
@@ -1312,6 +1372,81 @@ fn a_damaged_checkpoint_is_refused_by_both() {
         for bin in [&rust, &cxx] {
             drop(Client::start(bin, d.path(), &auth, 2));
         }
+    }
+}
+
+/// A segment that the checkpoint covers is not read: a damaged one, left where a crash may leave it, hurts nobody.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_covered_segment_is_not_read_by_either() {
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    let (w, d) = (TestDir::new("covered-w"), TestDir::new("covered"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let mut c = Client::start(&cxx, d.path(), &auth, 1);
+    let args = create_args(7, 1, b"a@b", b"n");
+    let ids = [(); 20].map(|()| c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id);
+    c.kill();
+    let first = d.path().join("wal/s000/0000000000000001.wal");
+    let mut damaged = std::fs::read(&first).unwrap();
+    damaged[BLOCK..3 * BLOCK].fill(0xa5);
+    let c = Client::start_with(&cxx, d.path(), &auth, 1, &["--checkpoint-s", "0.2"]);
+    let begun = Instant::now();
+    while first.exists() {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    c.kill();
+    for bin in [&rust, &cxx] {
+        std::fs::write(&first, &damaged).unwrap();
+        let mut c = Client::start(bin, d.path(), &auth, 1);
+        for id in ids {
+            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{}", bin.display());
+        }
+    }
+}
+
+/// What `spare.tmp` may not be: both refuse the start, and leave it.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_bad_spare_is_refused_by_both() {
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    let (w, d) = (TestDir::new("spare-w"), TestDir::new("spare"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let mut c = Client::start(&cxx, d.path(), &auth, 2);
+    c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"a@b", b"n"));
+    c.kill();
+    let [own, other] = [0, 1].map(|s| {
+        let mut all = std::fs::read_dir(d.path().join(format!("wal/s00{s}"))).unwrap().map(|e| e.unwrap().path());
+        let mut b = std::fs::read(all.find(|p| p.extension().unwrap() == "wal").unwrap()).unwrap();
+        b.truncate(2 * BLOCK);
+        b
+    });
+    let spare = d.path().join("wal/s000/spare.tmp");
+    let data = [vec![0; BLOCK], vec![1; BLOCK]].concat();
+    for (bytes, why) in [
+        (own, "WAL spare names an existing segment: "),
+        (other, "WAL spare has a header for another stream, space or format: "),
+        (data, "WAL spare holds data but no valid header: "),
+    ] {
+        std::fs::write(&spare, bytes).unwrap();
+        for bin in [&rust, &cxx] {
+            let said = refused_start(bin, d.path(), &auth, 2);
+            assert!(said.contains(why), "{why}, {}: {said}", bin.display());
+        }
+    }
+    std::fs::remove_file(&spare).unwrap();
+    std::fs::create_dir(&spare).unwrap();
+    for bin in [&rust, &cxx] {
+        let said = refused_start(bin, d.path(), &auth, 2);
+        assert!(said.contains("not a regular file: ") && said.contains("spare.tmp"), "{}: {said}", bin.display());
+    }
+    std::fs::remove_dir(&spare).unwrap();
+    for bin in [&rust, &cxx] {
+        Client::start(bin, d.path(), &auth, 2).kill();
     }
 }
 
