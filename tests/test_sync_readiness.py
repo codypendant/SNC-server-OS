@@ -75,6 +75,7 @@ SCENARIOS = ARGS[1:]
 sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
+from witness_state import GRANTED, only_grants  # noqa: E402
 
 WINDOW = 2 * 64 * 2  # the client's requests in flight, as records per shard pair
 # Catch-up from WAL files: little kept in memory, and slowly, so that the
@@ -99,7 +100,6 @@ def witness_states(pr):
     return out
 
 
-GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 SETUP_TRIES = 3
 
 
@@ -227,7 +227,7 @@ def stop_ready_primary(pr, res, k=0, term=0, at_ready=None, client=None):
             raise AssertionError(f"node {1 - k} not promoted: READY {ready}, now {witness_states(pr)}, "
                                  f"node {k} {pr.nodes[k].lines[-4:]}, node {1 - k} {pr.nodes[1 - k].lines[-4:]}")
         said = since_ready(pr.nodes[k], st[0])
-        if not said or any(l != GRANTED for l in said):
+        if not said or not only_grants(said):
             raise AssertionError(f"NOT READY at term {term} after READY {ready} ({st}), node {k} between its READYs: "
                                  f"{said}")
         res.setdefault("grants_at_kill", []).append(st)
@@ -588,7 +588,19 @@ SCEN = {
 }
 
 
+def only_grants_self_test():
+    refused = "witness: READY after v=9 refused (NO not ready since v=10); NOT READY again first"
+    started = "witness: recorded NOT READY (this primary started) at v=11"
+    lost = "witness: recorded NOT READY (the standby lost acknowledged records) at v=8"
+    for said in ([GRANTED], [GRANTED, GRANTED, refused, started], [GRANTED, refused, GRANTED, refused, started]):
+        assert only_grants(said), said
+    for said in ([], [started], [refused, started], [GRANTED, started], [GRANTED, refused], [lost], [GRANTED, lost],
+                 [GRANTED, refused, lost], [GRANTED, refused, started, started]):
+        assert not only_grants(said), said
+
+
 def main():
+    only_grants_self_test()
     names = SCENARIOS or list(SCEN)
     failed, invalid = [], []
     for name in names:
