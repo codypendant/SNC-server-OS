@@ -194,7 +194,8 @@ def c2_restart_held(pr):
     restarts (the standby frozen, so it starts as primary with
     --resume-single-copy and runs alone under a new grant); the old process's READY, released, is refused.
     The standby resumes, the new process proves it and says READY after its
-    own NOT READY; then a failover is exact."""
+    own NOT READY; then a failover is exact. A NOT READY in flight at a stop: see
+    sr.stop_ready_primary."""
     res = {}
     assert pr.wait_ready(30, term=0)
     b = sr.Bench(pr, 60)
@@ -232,8 +233,8 @@ def c2_restart_held(pr):
     res["new_ready_line"] = ready_line
     res["grounded"] = after >= base  # the new process's READY names its own NOT READY
     time.sleep(1)
+    res["promoted"] = sr.stop_ready_primary(pr, res)
     pr.nodes[0].signal(signal.SIGKILL)
-    res["promoted"] = sr.wait_state(pr, 1, 20)
     pr.rejoin(0)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["refused"] and bool(st) and res["grounded"] and bool(res["promoted"]) and sr.exact(r))
@@ -266,9 +267,8 @@ def c3_two_failovers(pr):
     res["ready_term_1"] = st
     time.sleep(1)
     assert b.running(), "the client finished before the second failure"
+    res["second_promoted"] = st2 = sr.stop_ready_primary(pr, res, k=1, term=1)
     pr.nodes[1].signal(signal.SIGKILL)
-    st2 = sr.wait_state(pr, 0, 20)
-    res["second_promoted"] = st2
     pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["promotion_not_ready"] and res["refused"] and bool(st) and bool(st2) and st2[1] == 2 and
