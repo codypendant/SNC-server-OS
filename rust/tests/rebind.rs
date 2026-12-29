@@ -122,22 +122,20 @@ fn an_id_only_a_checkpoint_or_a_covered_segment_shows_counts() {
     let _one = ONE.lock();
     let dir = TestDir::new("rebind-ckpt");
     let d = dir.path();
-    let (mut c, mut shards) = {
-        let notify = |_| Box::new(|| {}) as Box<dyn Fn() + Send>;
-        Shard::start(d, &leases_of(OLD), &Config::default(), 2, |_| {}, notify).unwrap()
-    };
-    let kept = create(&mut shards[1]);
+    let notify = |_| Box::new(|| {}) as Box<dyn Fn() + Send>;
+    let go = || Shard::start(d, &leases_of(OLD), &Config::default(), 2, |_| {}, notify).unwrap();
+    let kept = create(&mut go().1[1]);
+    let (mut c, mut shards) = go();
     let gone = create(&mut shards[1]);
     let p = shards[1].delete(gone, Default::default());
     assert_eq!(shards[1].wait(p).status, Status::Ok);
     c.take_from(&mut shards);
     drop((c, shards));
-    let highest = |ids: &[ObjectId]| ids.iter().map(ObjectId::lease).max().unwrap();
-    assert!(gone.lease() >= kept.lease());
+    assert!(gone.lease() > kept.lease());
     // As if both came from another node, whose blocks this superblock does not know.
     forget_blocks(d);
-    refused(d, NEW, &config(OLD, NEW, highest(&[kept, gone])), ABOVE);
-    start(d, NEW, &config(OLD, NEW, highest(&[kept, gone]) + 1)).unwrap();
+    refused(d, NEW, &config(OLD, NEW, gone.lease()), ABOVE);
+    start(d, NEW, &config(OLD, NEW, gone.lease() + 1)).unwrap();
 }
 
 /// The only record of it is in the checkpoint: its segment is gone, and the log shows older leases only.
