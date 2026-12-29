@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    name: rust core + differential test
+    name: rust core
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -71,6 +71,25 @@ jobs:
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
             cargo test --release --features faults --test ckpt_kill -- --ignored
+
+  differential:
+    name: rust and C++ side by side
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the C++ reference server
+        working-directory: .
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
       - name: Differential test against the C++ engine (3 seeds)
         run: |
           for seed in 1 2 3; do
