@@ -1,0 +1,296 @@
+//! Starts from a checkpoint: what it holds, and what a directory with parts of its log gone is taken for
+//! (docs/RUST_STAGE2_DESIGN.md section 3, rules E and L).
+
+mod common;
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+use common::{Rng, account_records, copy, crc32c, leftover, log, seed, segment, state};
+use snc_core::account::*;
+use snc_core::testdir::{TestDir, leases, seg, snapshot};
+use snc_core::wal::{BLOCK, segments, stream_dir};
+use snc_core::{Checkpointer, ExecOptions, Manifest, ObjectId, OpenError, Shard, Status, owner, recover};
+
+type State = HashMap<ObjectId, (u64, Vec<u8>)>;
+
+fn start(dir: &Path, shards: u16) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
+    Shard::start(dir, &leases(), &seg(4 << 20), shards, |_| {}, |_| Box::new(|| {}))
+}
+
+fn all(shards: &[Shard]) -> State {
+    shards.iter().flat_map(state).collect()
+}
+
+/// Creates, deposits and deletes, `n` on each shard, all acknowledged.
+fn work(shards: &mut [Shard], n: usize, rng: &mut Rng) {
+    for s in shards {
+        let mut ids: Vec<ObjectId> = s.objects().map(|(id, _)| *id).collect();
+        let mut waiting = Vec::new();
+        for _ in 0..n {
+            let at = rng.below(ids.len().max(1) as u64) as usize;
+            let opts = ExecOptions::default();
+            waiting.push(match rng.below(4) {
+                _ if ids.is_empty() => s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n")),
+                0 => s.delete(ids.swap_remove(at), opts), // refused if a balance is left
+                1 => s.execute(ids[at], OP_DEPOSIT, &amount_args(1, 1), opts),
+                _ => s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n")),
+            });
+        }
+        s.commit();
+        for p in waiting {
+            assert!(matches!(s.wait(p).status, Status::Ok | Status::App));
+        }
+    }
+}
+
+/// One checkpoint, with work between the turns of its walks.
+fn take(ckpt: &mut Checkpointer, shards: &mut [Shard], rng: &mut Rng) {
+    ckpt.take(|at, done| {
+        shards.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
+        drop(done);
+        while shards.iter().any(Shard::checkpointing) {
+            for s in 0..shards.len() {
+                work(&mut shards[s..=s], 20, rng);
+                shards[s].step_checkpoint();
+            }
+        }
+    });
+}
+
+/// Two shards with four segments each: the checkpoint begins in the second, and records follow it in the second and the
+/// third. The fourth is empty.
+fn space(d: &Path) -> State {
+    let mut rng = Rng(seed());
+    let (_, mut shards) = start(d, 2).unwrap();
+    work(&mut shards, 1500, &mut rng);
+    drop(shards);
+    let (mut ckpt, mut shards) = start(d, 2).unwrap();
+    work(&mut shards, 100, &mut rng);
+    take(&mut ckpt, &mut shards, &mut rng);
+    work(&mut shards, 100, &mut rng);
+    drop((ckpt, shards));
+    let (_, mut shards) = start(d, 2).unwrap();
+    work(&mut shards, 100, &mut rng);
+    drop(shards);
+    let (_, shards) = start(d, 2).unwrap();
+    all(&shards)
+}
+
+fn refused(dir: &Path, shards: u16, why: &str) {
+    let before = snapshot(dir);
+    let e = format!("{:?}", start(dir, shards).err().unwrap_or_else(|| panic!("started, expected {why}")));
+    assert!(e.contains(why), "{e}, expected {why}");
+    assert!(before == snapshot(dir), "{why}: something changed");
+}
+
+#[test]
+fn images_and_the_log_behind_them_give_the_last_state() {
+    let mut rng = Rng(seed());
+    let d = TestDir::new("ckpt");
+    let mut want = State::new();
+    for round in 0..4 {
+        let (mut ckpt, mut shards) = start(d.path(), 2).unwrap();
+        assert!(all(&shards) == want, "round {round}");
+        for _ in 0..2 {
+            work(&mut shards, 1000, &mut rng);
+            take(&mut ckpt, &mut shards, &mut rng);
+        }
+        work(&mut shards, 50, &mut rng);
+        want = all(&shards);
+        drop((ckpt, shards));
+        // The checkpoint began in the newest segment, so nothing before that is needed.
+        for s in 0..2 {
+            let all = segments(d.path(), s).unwrap();
+            all[..all.len() - 1].iter().for_each(|&f| fs::remove_file(segment(d.path(), s, f)).unwrap());
+        }
+    }
+    assert!(all(&start(d.path(), 2).unwrap().1) == want);
+}
+
+#[test]
+fn a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them() {
+    let (base, d) = (TestDir::new("gone-base"), TestDir::new("gone"));
+    let want = space(base.path());
+    let d = d.path();
+    for s in 0..2 {
+        let [covered, needed, _, newest] = segments(base.path(), s).unwrap()[..] else { panic!() };
+        let gone = |which: &[u64]| {
+            copy(base.path(), d);
+            which.iter().for_each(|&f| fs::remove_file(segment(d, s, f)).unwrap());
+        };
+        gone(&[covered]);
+        assert!(all(&start(d, 2).unwrap().1) == want);
+        let no_segment = format!("s{s:03} has no segment that begins at or before");
+        let all_of_it = segments(base.path(), s).unwrap();
+        gone(&[covered, needed]);
+        refused(d, 2, &no_segment);
+        gone(&all_of_it);
+        refused(d, 2, &no_segment);
+        gone(&all_of_it[..3]);
+        refused(d, 2, &no_segment);
+        gone(&[needed]);
+        refused(d, 2, &format!("s{s:03}"));
+        copy(base.path(), d);
+        fs::remove_dir_all(stream_dir(d, s)).unwrap();
+        refused(d, 2, &no_segment);
+        refused(d, 1, "was written with 2 shards");
+        // S2-5, a stated limit: one copy does not show that its newest segments are gone.
+        gone(&[newest]);
+        assert!(all(&start(d, 2).unwrap().1) == want);
+        gone(&all_of_it[2..]);
+        assert!(all(&start(d, 2).unwrap().1) != want);
+    }
+    copy(base.path(), d);
+    fs::remove_dir_all(d.join("wal")).unwrap();
+    refused(d, 2, "missing: ");
+}
+
+#[test]
+fn a_leftover_stream_is_removed_only_if_the_checkpoint_agrees_with_all_of_them() {
+    let (base, d, later) = (TestDir::new("left-base"), TestDir::new("left"), TestDir::new("left-later"));
+    let want = space(base.path());
+    let d = d.path();
+    let streams = || fs::read_dir(d.join("wal")).unwrap().count();
+    let segs = segments(base.path(), 0).unwrap();
+
+    // As it was written, and with its removal begun.
+    for begun in 0..=segs.len() {
+        copy(base.path(), d);
+        leftover(base.path(), d, 2);
+        leftover(base.path(), d, 3);
+        segs[..begun].iter().for_each(|&f| fs::remove_file(segment(d, 2, f)).unwrap());
+        assert!(all(&start(d, 2).unwrap().1) == want);
+        assert_eq!(streams(), 2, "{begun}");
+    }
+    // One of them knows more than the checkpoint and its log.
+    let opts = ExecOptions::default();
+    let (create, deposit) = (create_args(0, 1, b"a@b", b"n"), amount_args(1, 1));
+    for (newer, what) in [2, 3].into_iter().flat_map(|n| ["create", "update", "delete"].map(|w| (n, w))) {
+        copy(base.path(), later.path());
+        let (_, mut shards) = start(later.path(), 2).unwrap();
+        let s = &mut shards[0];
+        let empty = s.objects().find(|(_, o)| balance(&o.payload).0 == 0).map(|(id, _)| *id).unwrap();
+        let p = match what {
+            "create" => s.create(TYPE_ID, &create),
+            "update" => s.execute(empty, OP_DEPOSIT, &deposit, opts),
+            _ => s.delete(empty, opts),
+        };
+        assert_eq!(s.wait(p).status, Status::Ok);
+        drop(shards);
+        copy(base.path(), d);
+        leftover(base.path(), d, 5 - newer);
+        leftover(later.path(), d, newer);
+        refused(d, 2, &format!("WAL stream s{newer:03} is not one of the checkpoint's"));
+    }
+    // The same version of an object with other contents.
+    for same in [true, false] {
+        let _ = fs::remove_dir_all(d);
+        drop(start(d, 2).unwrap());
+        let mut records = account_records(1..4, false, |_| false);
+        let write = |stream, records: &[Vec<u8>]| {
+            let seg = segment(d, stream, 1);
+            let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
+            fs::write(seg, log(&head, &[records])).unwrap();
+        };
+        write(owner(ObjectId::new(1, 1), 2), &records);
+        if !same {
+            let last = &mut records[2];
+            last[56] ^= 8; // the balance
+            let crc = crc32c(&last[4..]);
+            last[..4].copy_from_slice(&crc.to_le_bytes());
+        }
+        leftover(d, d, 2);
+        write(2, &records);
+        if same {
+            drop(start(d, 2).unwrap());
+            assert_eq!(streams(), 2);
+        } else {
+            refused(d, 2, "WAL stream s002 is not one of the checkpoint's");
+        }
+    }
+    // A gap no removal leaves.
+    copy(base.path(), d);
+    leftover(base.path(), d, 2);
+    fs::remove_file(segment(d, 2, segs[1])).unwrap();
+    refused(d, 2, "s002");
+}
+
+#[test]
+fn a_part_ends_only_once_everything_it_may_hold_is_in_the_log() {
+    let d = TestDir::new("part-wait");
+    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+    let s = &mut shards[0];
+    let mut waiting = vec![s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"))];
+    let objects = ckpt.take(|at, done| {
+        s.begin_checkpoint(at, done);
+        waiting.push(s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n")));
+        for _ in 0..100 {
+            s.step_checkpoint();
+            assert!(s.checkpointing());
+        }
+        s.commit();
+        s.step_checkpoint();
+        assert!(!s.checkpointing());
+    });
+    assert_eq!(objects, 1);
+    waiting.into_iter().for_each(|p| assert_eq!(s.ready(p).unwrap().status, Status::Ok));
+}
+
+/// Each file by itself is sound.
+#[test]
+fn a_part_that_is_not_the_one_the_manifest_names_is_refused() {
+    let d = TestDir::new("part-other");
+    let (mut ckpt, mut shards) = start(d.path(), 1).unwrap();
+    for _ in 0..2 {
+        let p = shards[0].create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
+        shards[0].wait(p);
+    }
+    ckpt.take_from(&mut shards);
+    let dir = |seq| d.path().join(format!("ckpt/{seq:016x}"));
+    let older = fs::read(dir(2).join("part-000.ckpt")).unwrap();
+    ckpt.take_from(&mut shards);
+    drop((ckpt, shards));
+    let (part, manifest) = (dir(3).join("part-000.ckpt"), dir(3).join("manifest"));
+    let whole = fs::read(&part).unwrap();
+    assert!(whole[BLOCK..] == older[BLOCK..]);
+    fs::write(&part, &older).unwrap();
+    refused(d.path(), 1, "bad checkpoint part header");
+
+    let mut twice = whole.clone();
+    let one = (whole.len() - BLOCK) / 2;
+    twice.copy_within(BLOCK..BLOCK + one, BLOCK + one);
+    fs::write(&part, twice).unwrap();
+    refused(d.path(), 1, "checkpoint part differs from its manifest");
+
+    fs::write(&part, whole).unwrap();
+    let sb = recover(d.path()).unwrap().2;
+    let mut m = Manifest::read(d.path(), 3, &sb.uuid).unwrap();
+    m.parts[0].objects += 1;
+    fs::write(manifest, m.encode(&sb.uuid)).unwrap();
+    refused(d.path(), 1, "checkpoint part differs from its manifest");
+}
+
+#[test]
+fn a_type_this_build_does_not_know_and_an_object_of_another_shard_are_refused() {
+    let d = TestDir::new("foreign");
+    drop(start(d.path(), 2).unwrap());
+    let sb = recover(d.path()).unwrap().2;
+    let path = d.path().join("ckpt/0000000000000001/manifest");
+    let whole = fs::read(&path).unwrap();
+    let mut other = whole[..whole.len() - 4].to_vec();
+    let at = other.windows(7).position(|w| w == b"Account").unwrap();
+    other[at] = b'a';
+    other.extend(crc32c(&other).to_le_bytes());
+    assert!(Manifest::read(d.path(), 1, &sb.uuid).is_ok());
+    fs::write(&path, other).unwrap();
+    refused(d.path(), 2, "type catalog mismatch for type 256 (account): refusing to start");
+    fs::write(&path, whole).unwrap();
+
+    let stream = 1 - owner(ObjectId::new(1, 1), 2);
+    let seg = segment(d.path(), stream, 1);
+    let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
+    fs::write(seg, log(&head, &[&account_records(1..2, false, |_| false)])).unwrap();
+    refused(d.path(), 2, "record in the wrong shard's stream");
+}

@@ -79,7 +79,8 @@ reading had passed the opening one. RUN, one bit flipped before the last flush o
 acknowledged records silently in 3,735, rule C in 1,858, with this part 0. Of 30,000 healthy torn logs it refused none.
 
 **What rule C misses:** the closing frame of the damaged flush is gone too, or nothing at all of a later flush reached
-the disk. Then one copy holds no evidence (D02-2, D02-3).
+the disk, or the damage reaches the last flush's opening frame; that looks like a tear. Then one copy holds no evidence
+(D02-2, D02-3).
 
 **Proposed (S2-1).** Replace the 2 MiB check by rule C in Rust's recovery. Rust's own 2 MiB flush limit stays. C++ is
 silent in the 36 control cases today, so S2-3 brings rule C to C++ too. The code of the experiment is
@@ -150,13 +151,21 @@ So Rust must never take its first checkpoint over a log it cannot judge. Two rul
    generation 1 (no checkpoint, no lease) in slot 1 of `superblock.a`, then of `superblock.b`; the empty first segments
    and the empty checkpoint 1; generation 2 (names checkpoint 1, no lease) in slot 0 of `a`, then of `b`; generation 3
    (the first lease block). Only then clients. C++ takes the lease first. The bytes of each structure are the same, only
-   the order differs. Slice B tests that C++ starts from each state in between.
+   the order differs. **Tested with slice B:** the process killed at each of the 63 steps, then a real C++ server on what
+   is left. C++ starts from 27 of these states and refuses 36: those without a complete superblock and those with
+   generation 1 alone, because it wants all four copies before a first lease block (AD-2). In every one of them nobody was
+   served, and starting Rust again finishes the first start. So a first start that was cut short is finished by the engine
+   that began it, on both sides.
 2. **Without a checkpoint, Rust starts only on proof that its first start never got further.** The proof is read from the
    bytes as they are, before anything is written or repaired, and needs all of these:
    - the newest valid copy is generation 1, without a checkpoint and without a lease. One valid copy is enough;
    - **slot 0 of `superblock.b` is all zero**, as it was allocated. This slot is the last write of generation 2, and every
      later step waits for it. If it was never written, no lease was taken and no client was served;
    - no stream holds a record, and both superblock files have their full size.
+
+**Added with slice B: generation 2 as the newest copy.** It names checkpoint 1 and has no lease, and a crash can leave it
+in one file only. The proof is then that slot 1 of `superblock.b` still holds a valid generation 1: generation 3, the
+first with a lease, is written there last, and clients wait for it. Without that proof Rust refuses.
 
 Then the normal repair (crash design rule 4) copies generation 1 to the file that lacks it, and the first start goes on
 under the same generation. The repair writes only slot 1, so a crash inside it leaves the proof as it was. Without the

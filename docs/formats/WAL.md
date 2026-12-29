@@ -94,6 +94,10 @@ after the block in which the first one ends is not zero, a later flush had begun
 
 - Read segments in order of first LSN. Each must start at the LSN after the previous one's last record; a gap refuses.
   The first record must not be above `start_lsn`.
+- With a checkpoint, every stream its manifest lists has a segment that begins at or before `start_lsn`: else refuse
+  (rule E, [RUST_STAGE2_DESIGN.md](../RUST_STAGE2_DESIGN.md) section 3; Rust, and C++ once S2-3 is built). A stream it
+  does not list is removed at start, after a check that the checkpoint and its log know all of it (rule L, section 4;
+  Rust, and C++ once S2-4 is built; until then C++ refuses such a stream).
 - Records below the checkpoint's `start_lsn` are skipped. A segment is not read at all if a later one starts at or
   below `start_lsn`.
 - The newest segment may be empty or all zero (a crash while making it): ignore it. Any other bad header refuses, and

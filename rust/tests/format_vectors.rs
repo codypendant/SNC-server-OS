@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::crc32c;
 use snc_core::testdir::{TestDir, free_ports, lease_flags, leases, snapshot};
 use snc_core::wal::{self, BLOCK, RecType};
-use snc_core::{Manifest, ObjectId, OpenError, Part, init_with, open_history, read_history, recover};
+use snc_core::{Manifest, ObjectId, OpenError, Part, Shard, init_with, open_history, read_history, recover};
 
 const SLOT_1: u64 = 4_202_496;
 const FILE: u64 = 2 * SLOT_1;
@@ -258,6 +258,31 @@ fn any_damaged_byte_is_noticed() {
     }
 }
 
+/// The vector with the lease block [2^32, 2^32 + 1), and checkpoint `ckpt` or none.
+fn leased(authority: u64, ckpt: u64) -> Vec<u8> {
+    let mut sb = plain_superblock();
+    for (at, v) in [(40, (1u64 << 32) + 1), (48, ckpt), (64, 1 << 32), (72, (1 << 32) + 1), (80, authority)] {
+        sb[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    seal(&mut sb);
+    sb
+}
+
+/// As Rust builds of Stage 1 left theirs (rule N): nothing shows whether its log is whole.
+#[test]
+fn a_served_directory_without_a_checkpoint_is_refused_unchanged() {
+    let dir = TestDir::new("vec-stage1");
+    init_with(dir.path(), &leases(), true).unwrap();
+    fs::remove_dir_all(dir.path().join("ckpt")).unwrap();
+    fill(&dir, &leased(1, 0), &vector("wal_plain", ""));
+    let before = snapshot(dir.path());
+    match Shard::open(dir.path(), &leases()).err() {
+        Some(OpenError::Unsupported(m)) => assert!(m.contains("no checkpoint on record"), "{m}"),
+        e => panic!("{e:?}"),
+    }
+    assert!(before == snapshot(dir.path()));
+}
+
 /// Requests whose answers do not depend on the shard count or on what ran before, sent to
 /// `snc_rs_server` on the same space: byte for byte what `snc_server` answered.
 #[test]
@@ -265,14 +290,9 @@ fn client_answers() {
     let dir = TestDir::new("vec-client");
     init_with(dir.path(), &leases(), true).unwrap(); // superblock files with their blocks allocated
     let flags = lease_flags();
-    // The vector has no checkpoint, and a lease from a counter, which AD-1 refuses: give it an empty checkpoint and the
-    // lease block [2^32, 2^32 + 1) of this authority.
-    let mut sb = plain_superblock();
-    let authority = u64::from_str_radix(&flags[3], 16).unwrap();
-    for (at, v) in [(40, (1u64 << 32) + 1), (48, 1), (64, 1 << 32), (72, (1 << 32) + 1), (80, authority)] {
-        sb[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    }
-    seal(&mut sb);
+    // The vector has no checkpoint, and a lease from a counter, which AD-1 refuses: give it an empty checkpoint and a
+    // lease block of this authority.
+    let sb = leased(u64::from_str_radix(&flags[3], 16).unwrap(), 1);
     let part = Part { digest: 0x2d06_8005_38d3_94c2, ..Part::default() };
     let m = Manifest { seq: 1, epoch: 1, start_lsn: vec![1], parts: vec![part] };
     let ckpt = dir.path().join("ckpt/0000000000000001");

@@ -30,6 +30,16 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   zero behind the block of the closing frame (rule C of `docs/RUST_STAGE2_DESIGN.md`; C++ does not check these two yet). A damaged older segment or a gap between segments refuses too.
 - **Atomic groups** are flushed and read whole. One cut off at the end of the log is dropped, its LSNs stay unused, and
   the directory takes a new history (`history`, AFR-R-33), as in C++. No operation logs a group yet.
+- **Checkpoints** (`src/ckpt.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so often. Each shard
+  walks its objects 256 at a time between requests, and a thread per part writes, digests (our own XXH3-64, `src/xxh3.rs`)
+  and syncs them. Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and
+  only then the older checkpoint goes. An error on the way ends the process, with the older one still in force.
+  Nothing removes log segments yet (slice C).
+- **A start needs a checkpoint** (rules E, L and N of `docs/RUST_STAGE2_DESIGN.md`). A new space gets its first, empty
+  one before its first lease and its first client. Then the manifest says which streams there must be and from where, so
+  a lost stream or a lost old segment refuses. A directory without one is refused, unless it proves that its first
+  start never finished. A stream the manifest does not list is removed only if its last record of every object agrees
+  with what was recovered.
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
@@ -37,7 +47,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   second stream, a spare that holds data, or a whole record of a type or with flags this build does not read
   refuses recovery.
   An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
-  checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
+  standby role, an operator hold, sessions, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
@@ -77,12 +87,14 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
-| D-5 | No transfers, index, checkpoints, sessions | accepted behavioral difference | later slices |
+| D-5 | No transfers, index, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
-| D-10 | A directory with records is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | the move needs checkpoints (Stage 2) |
+| D-10 | A directory is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | Stage 2, slice D |
+| D-12 | C++ starts without a listed stream, and with a directory that has no checkpoint; Rust refuses both (rules E, N). C++ refuses an unlisted stream; Rust checks and removes it (rule L) | C++ defect, open | S2-3 and S2-4: the same rules E and L come to C++ in a pull request of its own |
+| D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
@@ -237,6 +249,11 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   version of a live object.
 - `tests/crash.rs`: a child process runs Account ops and is SIGKILLed at random points, 12 rounds on one directory;
   every acknowledged create, write and delete survives, and nothing goes beyond what was issued.
+- `tests/ckpt_kill.rs` (`--features faults`): a process killed at each step of a first start, and again at each step of the
+  start after it; killed, and given an I/O error, at each step of checkpoints under writes. Nothing acknowledged is lost.
+- `tests/checkpoint.rs`: checkpoints taken under writes against the state in memory, with the log before them removed; the
+  table of design section 3 (what is gone, what must happen); leftover streams, good and bad, with their removal begun.
+- `tests/format_vectors.rs`: one bit flipped at every byte of a checkpoint refuses.
 - `tests/differential.rs`: one random sequence (default 3,000 steps: creates with good and bad arguments, reads,
   deposits and withdrawals including overflow and insufficient funds, email changes, deletes, unknown and wrong-kind
   ops, version checks, `APPLIED` and `allow_undurable`) goes to `snc_server --shards 1` and to the Rust shard; every
@@ -257,7 +274,7 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   - `sync`: ext4 `data=journal` lets the write land in the page cache. Then the `error` target makes the flush's sync
     fail, and strace shows the full `pwrite64` followed by the failing `fdatasync` on the same segment.
   - Segment creation at rollover and at the first open (`header-write`, `header-sync`, `dir-sync`, `set-len`,
-    `leftover-remove`, `leftover-sync`): a test-only failpoint (`--features faults`, `SNC_FAULT=POINT:N`). Rollover
+    `rename`): a test-only failpoint (`--features faults`, `SNC_FAULT=POINT:N`). Rollover
     aborts, and open exits 1 before listening.
   - `recovered-sync`: dm-flakey fails every write and flush and lets reads pass. The `fsync` of a recovered segment
     returns EIO and the server aborts before serving, with the data files unchanged.
@@ -293,7 +310,7 @@ lost nothing acknowledged.
   pipelines flushes, this loop is lock step); recovery per record 3-7% slower on the hosted VM. Counted comparisons
   wait for the Rust/C++ comparison plan.
 - U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
-  but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
+  but cost 32-164 ms each to prepare (not adopted); nothing is deleted before slice C.
 - U-5. Settled by lease blocks: every open takes a new block above everything the directory used, and refuses one that
   holds an ID already in the log (`tests/lease_blocks.rs`, `tests/lease_reuse.rs`). What is left is the authority's own
   limit: a witness majority restored from old state can give a block twice (AFR-R-19).
@@ -314,8 +331,8 @@ lost nothing acknowledged.
   has the same rule since PR 268. UNRESOLVED: an `EXEC` naming the create or delete op id (or
   an unknown op) at APPLIED is treated as not a mutation, so its error waits; the contract does not decide it.
 
-Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
-checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).
+`replay` is idempotent only in LSN order: a delete forgets the object. That holds with checkpoints, because all images of
+a stream are installed before its log, and no image is newer than a delete that the log from the start LSN on holds.
 
 ## Next slices
 

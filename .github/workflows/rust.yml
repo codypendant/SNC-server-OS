@@ -34,7 +34,7 @@ jobs:
       - name: Tests
         run: |
           SNC_REQUIRE_DIRECT=1 cargo test --release
-          cargo test --release --features faults --test placement --test init_crash --test server
+          cargo test --release --features faults --test placement --test init_crash --test ckpt_kill --test server
       - name: Build the C++ reference server
         working-directory: .
         run: |
@@ -67,6 +67,10 @@ jobs:
         run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
       - name: Ring calls answered as by the C++ ring
         run: SNC_CXX_RING="$GITHUB_WORKSPACE/build/ring_script" cargo test --release --test ring -- --ignored
+      - name: The C++ engine on what a killed first start leaves
+        run: |
+          SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
+            cargo test --release --features faults --test ckpt_kill -- --ignored
       - name: Differential test against the C++ engine (3 seeds)
         run: |
           for seed in 1 2 3; do
@@ -111,7 +115,7 @@ jobs:
       - name: Acknowledged writes survive every mark
         run: |
           R="$PWD/rust/target/release/snc_rs_server"; S=rust/durability/rs.py; A=/var/tmp/dlw/acks
-          sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+          sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
             --check "python3 $S check $R $A 1000000000" -- \
             python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
             --transfer 0 --reads 20 --start-balance 1000000000
