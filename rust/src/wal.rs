@@ -401,7 +401,7 @@ fn is_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first: u64) -> io::Resul
 
 /// Deletes the segments whose records are all below `start`, where the replay begins, and counts them. Only a real
 /// segment ends the one before it (AFR-R-48). Each removal is durable before the next, so what a power cut leaves has
-/// no gap that rule L would refuse. One that cannot be removed waits for the next checkpoint, with those behind it.
+/// no gap that rule L would refuse; only a stray does, as in C++. One that cannot be removed waits for the next checkpoint, with those behind it.
 pub(crate) fn reclaim(dir: &Path, stream: u16, uuid: &[u8; 16], start: u64) -> io::Result<u64> {
     let mut deleted = 0;
     for pair in segments(dir, stream)?.windows(2).filter(|p| p[1] <= start) {
