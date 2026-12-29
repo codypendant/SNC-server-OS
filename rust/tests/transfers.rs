@@ -11,13 +11,18 @@ use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK};
-use snc_core::{Config, Durability, ExecOptions, ObjectId, Parcel, Reply, Seq, Shard, Status, owner, recover};
+use snc_core::{
+    Admission, Config, Durability, ExecOptions, Intake, IntakeGauges, ObjectId, Parcel, Reply, Seq, Shard, Status,
+    owner, recover,
+};
 
 const APPLIED: ExecOptions =
     ExecOptions { expected_version: 0, durability: Durability::Applied, allow_undurable: true, session: None };
 
 struct Node<'a> {
     dir: &'a TestDir,
+    intake: Intake,
+    admission: Admission,
     shards: Vec<Shard>,
     /// Under way from one shard to another.
     rings: BTreeMap<(usize, usize), Vec<Parcel>>,
@@ -25,9 +30,17 @@ struct Node<'a> {
 
 impl<'a> Node<'a> {
     fn start(dir: &'a TestDir, shards: u16) -> Node<'a> {
-        let cfg = Config { segment_bytes: 5 << 20, ..Config::default() };
+        Self::start_with(dir, shards, Intake::default())
+    }
+
+    fn start_with(dir: &'a TestDir, shards: u16, intake: Intake) -> Node<'a> {
+        Self::start_as(dir, shards, intake, Admission::default())
+    }
+
+    fn start_as(dir: &'a TestDir, shards: u16, intake: Intake, admission: Admission) -> Node<'a> {
+        let cfg = Config { segment_bytes: 5 << 20, intake, admission, ..Config::default() };
         let (_, shards) = Shard::start(dir.path(), &leases(), &cfg, shards, |_| {}, |_| Box::new(|| {})).unwrap();
-        Node { dir, shards, rings: BTreeMap::new() }
+        Node { dir, intake, admission, shards, rings: BTreeMap::new() }
     }
 
     /// What is not durable is gone, and what was under way. How far each log reached.
@@ -36,7 +49,7 @@ impl<'a> Node<'a> {
         self.shards.clear();
         let (_, ends, sb) = recover(self.dir.path()).unwrap();
         assert_eq!(sb.uuid, uuid);
-        *self = Node::start(self.dir, shards);
+        *self = Node::start_as(self.dir, shards, self.intake, self.admission);
         ends.iter().map(|e| e.next_lsn - 1).collect()
     }
 
@@ -93,6 +106,7 @@ impl<'a> Node<'a> {
                 self.shards[s].commit();
                 self.send(s);
                 did |= self.rings.values().any(|r| !r.is_empty());
+                did |= self.shards[s].intake_gauges().intake_staged_now != 0; // the log was full, and is not now
                 for to in 0..self.shards.len() {
                     self.arrive(s, to, usize::MAX);
                 }
@@ -110,6 +124,28 @@ impl<'a> Node<'a> {
             assert_eq!(r.result[36..40], [0; 4], "{id} has something unfinished");
             balance(&r.result).0
         })
+    }
+
+    /// How many follow-ups there are stays within the limits, and nobody's log is filled by them.
+    fn check_limits(&self) {
+        let others = self.shards.len() as u64 - 1;
+        for s in &self.shards {
+            let g = s.intake_gauges();
+            assert!(self.intake.window == 0 || g.intake_window_outstanding <= self.intake.window * others, "{g:?}");
+            assert!(s.wal().unwrap().active_bytes() as u64 <= g.intake_wal_cap_bytes, "{g:?}");
+            // An account has 64 debits and, here, never as many credits open: what a start sends at once for one.
+            assert!(g.intake_exchanges_live < self.intake.budget + 200, "{g:?}");
+        }
+    }
+
+    /// Nothing is under way, and every shard knows.
+    fn check_quiet(&self) {
+        let sum = |f: fn(&IntakeGauges) -> u64| self.shards.iter().map(|s| f(&s.intake_gauges())).sum::<u64>();
+        let under_way = |g: &IntakeGauges| {
+            g.emits_now + g.intake_exchanges_live + g.intake_window_outstanding + g.intake_staged_now
+        };
+        assert_eq!(sum(under_way), 0);
+        assert_eq!(sum(|g| g.intake_exchanges_started), sum(|g| g.intake_exchanges_ended));
     }
 
     fn open(&self) -> usize {
@@ -192,9 +228,14 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
                     n.shards[a].commit();
                 }
             }
+            n.check_limits();
         }
         if rng.below(4) != 0 {
             let now = [shards, shards, 1 + rng.below(4) as usize][rng.below(3) as usize];
+            // At the least room a log has for one request or follow-up at a time.
+            let one_of = |rng: &mut Rng, all: [u64; 4]| all[rng.below(4) as usize];
+            n.intake = Intake { on: true, window: one_of(rng, [0, 1, 3, 64]), budget: one_of(rng, [1, 5, 40, 1024]) };
+            n.admission.wal_buffer_bytes = one_of(rng, [1, 1 << 20, 1 << 20, 1 << 20]);
             let ends = n.crash(now as u16);
             crashes += 1;
             let before = done.len();
@@ -224,6 +265,7 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
             }
         }
         n.settle();
+        n.check_quiet();
         for id in ids {
             assert_eq!(n.balance(id), accounts.get(&id).copied(), "{id} after {done:?}");
         }
@@ -303,7 +345,7 @@ fn what_is_sent_again_waits_for_newer_transfers() {
 #[test]
 fn a_full_account_refuses_or_asks_again() {
     let d = TestDir::new("transfer-limits");
-    let mut n = Node::start(&d, 2);
+    let mut n = Node::start_with(&d, 2, Intake { on: false, window: 0, budget: 0 });
     let to = n.create(1000, 1);
     let from: Vec<_> = (0..17).map(|_| n.create(1000, 0)).collect();
     for (i, &a) in from.iter().enumerate() {
@@ -453,23 +495,64 @@ fn only_an_account_can_be_paid() {
     }
 }
 
-/// More accounts than one turn takes up again after a start.
+/// More accounts than one turn takes up again after a start, and more than the budget has room for.
 #[test]
 fn every_open_transfer_is_taken_up_after_a_start() {
-    let d = TestDir::new("transfer-pages");
-    let mut n = Node::start(&d, 2);
-    let to = n.create(0, 1);
-    let from: Vec<_> = (0..600).map(|_| n.create(1, 0)).collect();
-    for &a in &from {
-        assert_eq!(n.transfer(a, to, 1), Status::Ok);
+    for (budget, first) in [(1024, 256), (10, 10)] {
+        let d = TestDir::new("transfer-pages");
+        let mut n = Node::start(&d, 2);
+        let to = n.create(0, 1);
+        let from: Vec<_> = (0..600).map(|_| n.create(1, 0)).collect();
+        for &a in &from {
+            assert_eq!(n.transfer(a, to, 1), Status::Ok);
+        }
+        n.shards[0].commit();
+        n.intake.budget = budget;
+        n.crash(2);
+        assert!(n.shards[0].run_follow_ups());
+        let g = n.shards[0].intake_gauges();
+        assert_eq!((g.intake_exchanges_live, g.intake_resume_active), (first, 1));
+        n.settle();
+        n.check_quiet();
+        assert!(n.shards[0].intake_gauges().intake_exchanges_live_peak <= budget);
+        assert_eq!(n.balance(to), Some(600));
     }
-    n.shards[0].commit();
-    n.crash(2);
-    let mut turns = 0;
-    while n.shards[0].run_follow_ups() {
-        turns += 1;
+}
+
+/// F1: the disk of shard 3 stands still while everybody pays its accounts, and it pays theirs. Its log takes no more
+/// than its limit, the rest wait within theirs, and nothing is lost.
+#[test]
+fn a_shard_whose_disk_stands_still_is_not_flooded() {
+    let d = TestDir::new("transfer-flood");
+    let admission = Admission { wal_buffer_bytes: 128 << 10, ..Admission::default() };
+    let mut n = Node::start_as(&d, 4, Intake::default(), admission);
+    let ids: Vec<Vec<_>> = (0..4).map(|s| (0..40).map(|_| n.create(1000, s)).collect()).collect();
+    let (mut sent, mut refused) = ([0; 4], [0; 4]);
+    for round in 0..60 {
+        for s in 0..4 {
+            for i in 0..40 {
+                let to = if s == 3 { ids[round % 3][i] } else { ids[3][i] };
+                match n.transfer(ids[s][i], to, 1) {
+                    Status::Ok => sent[s] += 1,
+                    Status::Overloaded => refused[s] += 1,
+                    other => panic!("{other:?}"),
+                }
+            }
+            if s != 3 {
+                n.shards[s].commit();
+            }
+            n.send(s);
+            for to in (0..4).filter(|&to| to != s) {
+                n.deliver(s, to);
+            }
+            n.check_limits();
+        }
     }
-    assert_eq!(turns, 3);
+    let g = n.shards[3].intake_gauges();
+    assert!(g.intake_gate_open == 0 && g.intake_gated != 0 && g.intake_staged_now == 3 * 64, "{g:?}");
+    assert!(sent[..3] == [1024; 3] && sent[3] > 20 && refused.iter().all(|&r| r > 0), "{sent:?} {refused:?}");
     n.settle();
-    assert_eq!(n.balance(to), Some(600));
+    n.check_quiet();
+    let paid: i64 = ids[3].iter().map(|&id| n.balance(id).unwrap() - 1000).sum();
+    assert_eq!(paid, 3 * 1024 - sent[3]);
 }

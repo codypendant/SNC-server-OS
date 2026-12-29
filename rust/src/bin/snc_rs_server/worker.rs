@@ -298,13 +298,11 @@ impl Worker<'_> {
                     let from = usize::from(all[0].0.shard);
                     s.shard.prefetch(all.iter().map(|(_, c)| c.id));
                     for (to, call) in all.drain(..) {
-                        s.collect(to, |s, out| {
-                            match call.kind != INDEX
-                                && s.shard.refuses_forwarded((call.kind == EXEC).then_some(call.op))
-                            {
-                                true => s.overloaded(to, call.kind, call.id, out),
-                                false => s.call(to, &call, out),
-                            }
+                        let op = (call.kind == EXEC).then_some(call.op);
+                        let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
+                        s.collect(to, |s, out| match refused {
+                            true => s.overloaded(to, call.kind, call.id, out),
+                            false => s.call(to, &call, out),
                         });
                     }
                     s.requests.reuse(all);

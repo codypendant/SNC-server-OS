@@ -57,7 +57,7 @@ impl Client {
         Self::start_with(bin, dir, auth, shards, &[])
     }
 
-    /// The admin port follows the shards'.
+    /// The admin port follows the shards'. A flag like `SNC_X=1` goes to the environment.
     fn start_with(bin: &Path, dir: &Path, auth: &Authority, shards: u16, flags: &[&str]) -> Client {
         let port = free_ports(shards + 1);
         let child = Command::new(bin)
@@ -72,7 +72,8 @@ impl Client {
             .args(["--lease-authority", &auth.id, "--data-dir"])
             .arg(dir)
             .args(["--admin-port", &(port + shards).to_string()])
-            .args(flags)
+            .args(flags.iter().filter(|f| !f.starts_with("SNC_")))
+            .envs(flags.iter().filter_map(|f| f.split_once('=')).filter(|(k, _)| k.starts_with("SNC_")))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -1953,6 +1954,105 @@ fn transfers_answer_as_in_the_cxx_engine() {
         );
         let accounts = both.each_mut().map(|(e, ids)| all(e, ids));
         assert_eq!(accounts[0], accounts[1]);
+    }
+}
+
+/// Shard 2 stalls, so the transfers to it pile up. With C++'s budget the 1,025th is refused, and one that sends nothing
+/// is not. Without it the shard is crowded at some point: then it takes reads only, of a client at another shard too.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn follow_ups_are_bounded_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("intake");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let one = |bin: &Path, name: &str, env: &str| {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 3, &["--debug-admin", env]);
+        let mut make = |shard, n: usize| -> Vec<ObjectId> {
+            e.entry = shard;
+            let args = create_args(1000, 1, b"", b"");
+            (0..n).map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id).collect()
+        };
+        let (from, to, near) = (make(0, 30), make(2, 1)[0], make(1, 1)[0]);
+        std::thread::sleep(Duration::from_millis(20)); // published
+        let mut at_first = e.facts("GAUGES");
+        at_first.retain(|(k, _)| k.contains("intake_") || k.contains("emits_") || k.contains("followup"));
+        e.entry = 0;
+        let session = e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id;
+        let mut first = in_session(session, 1, OP_TRANSFER, from[0], &transfer_args(to, 5, 1));
+        assert_eq!(ask(&mut e.conns[0], &first).unwrap()[6], 0);
+        e.settle(&[from[0]]);
+        std::thread::sleep(Duration::from_millis(20)); // its last message arrives
+        assert_eq!(e.admin("DEBUG STALL 2 3000"), "OK");
+        let begun = Instant::now();
+        std::thread::sleep(Duration::from_millis(50));
+
+        let mut say = Vec::new();
+        let mut ok = 0;
+        for each in [40, 10] {
+            let many: Vec<_> = from.iter().flat_map(|id| vec![*id; each]).collect();
+            let done = e.pipeline(EXEC, OP_TRANSFER, &many, &transfer_args(to, 1, 1));
+            let n = done.iter().filter(|a| a.1 == 0).count();
+            assert!(done.iter().enumerate().all(|(i, a)| a.1 == if i < n { 0 } else { 9 }), "{name}: {done:?}");
+            ok += n;
+            std::thread::sleep(Duration::from_millis(20)); // the first of them leave
+        }
+        let gauge = |e: &Client, name: &str| e.fact("GAUGES", &format!("s0.{name}"));
+        say.extend(["intake_exchanges_live", "emits_now", "intake_window_outstanding", "intake_staged_now"].map(|n| {
+            // What the shard took in before it was crowded depends on its turns.
+            let v = gauge(&e, n) as usize;
+            if n == "intake_window_outstanding" || n == "intake_staged_now" { v } else { ok - v }
+        }));
+        let other = |kind, mut f: Vec<u8>| {
+            f[4] = kind;
+            f
+        };
+        let mut ask_all = |entry: usize| {
+            for f in [
+                exec(OP_GET_BALANCE, from[1], &[]),
+                exec(OP_GET_BALANCE, near, &[]),
+                exec(OP_DEPOSIT, from[1], &amount_args(1, 1)),
+                exec(OP_TRANSFER, from[1], &transfer_args(from[2], 1, 1)),
+                exec(OP_TRANSFER, from[1], &transfer_args(near, 1, 1)),
+                exec(4242, from[1], &[]),
+                other(CREATE, exec(TYPE_ID, ObjectId::NULL, &create_args(1, 1, b"", b""))),
+                other(CREATE, exec(TYPE_ID, from[1], &create_args(1, 1, b"", b""))),
+                other(DELETE, exec(0, from[3], &[])),
+            ] {
+                let a = ask(&mut e.conns[entry], &f).unwrap();
+                say.push(a[6].into());
+            }
+        };
+        ask_all(0);
+        ask_all(1);
+        // The repeat is answered in any case.
+        let again = ask(&mut e.conns[0], &first).unwrap();
+        say.extend([again[6], again[5] & RESP_REPLAYED].map(usize::from));
+        first[48 + 16] = 2; // another number: a new one
+        say.push(ask(&mut e.conns[0], &first).unwrap()[6].into());
+        assert!(begun.elapsed() < Duration::from_millis(2900), "the stall was over too soon");
+        std::thread::sleep(Duration::from_millis(20));
+        say.extend(["refused_followup", "intake_refused_exchange", "intake_refused_owner"].map(|n| {
+            let v = gauge(&e, n) as usize;
+            if v > 100 { v + ok } else { v }
+        }));
+
+        e.settle(&from);
+        std::thread::sleep(Duration::from_millis(20));
+        say.extend(["intake_exchanges_live", "emits_now", "intake_window_outstanding"].map(|n| gauge(&e, n) as usize));
+        let last = gauge(&e, "intake_exchanges_started") as usize;
+        say.push(last - ok);
+        (at_first, ok, say)
+    };
+    for env in ["SNC_X=", "SNC_EXCHANGE_BUDGET=1000000", "SNC_FOLLOWUP_INTAKE=off"] {
+        let both = [(&*cxx, "c"), (Path::new(RUST), "r")].map(|(bin, name)| one(bin, &format!("{name}-{env}"), env));
+        eprintln!("{env} {:?}", both.each_ref().map(|b| (b.1, &b.2)));
+        assert_eq!(both[0].2, both[1].2, "{env}");
+        assert_eq!(both[0].0.len(), 102);
+        for (c, r) in both[0].0.iter().zip(&both[1].0) {
+            assert!(c == r || c.0.ends_with("resume_active"), "{env} {c:?} {r:?}");
+        }
     }
 }
 

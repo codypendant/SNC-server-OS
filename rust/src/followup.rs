@@ -227,4 +227,67 @@ mod tests {
         q.send(item(4), 10, 10);
         assert_eq!(q.parcel(1).items, [item(4)]);
     }
+
+    /// Three shards that send, read and run in any order: from one to another follow-ups keep their order, no more than
+    /// the window are at another, and each shard hears of every one of its exchanges that ended.
+    #[test]
+    fn order_and_counts_hold_in_any_order_of_turns() {
+        let mut x = 88172645463325252u64;
+        let mut below = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 33) % n
+        };
+        let ids: Vec<_> =
+            (0..3).map(|s| (0..).map(|n| ObjectId::new(1, n)).find(|&id| owner(id, 3) == s).unwrap()).collect();
+        for window in [1, 2, 5] {
+            let mut q: Vec<_> = (0..3).map(|s| FollowUps::new(s, 3, window)).collect();
+            let mut rings = [const { [const { VecDeque::new() }; 3] }; 3];
+            let (mut n, mut lsn, mut durable, mut last) = (0, [0; 3], [0; 3], [[0; 3]; 3]);
+            for step in 0..300_000 {
+                let (a, b) = (below(3) as usize, below(3) as usize);
+                let ending = step > 250_000;
+                match below(8) {
+                    0..2 if !ending && q[a].counts().live < 20 => {
+                        (n, lsn[a]) = (n + 1, lsn[a] + 1);
+                        q[a].begin(ids[a], ids[b], FollowUp { op: 1, fail_op: 0, args: [n, 0] }, lsn[a], durable[a]);
+                    }
+                    2 => {
+                        durable[a] = lsn[a];
+                        q[a].settle(lsn[a]);
+                    }
+                    3 if a != b => rings[a][b].extend(Some(q[a].parcel(b as u16)).filter(|p| !p.is_empty())),
+                    4 => {
+                        if let Some(p) = rings[a][b].pop_front() {
+                            q[b].arrive(a as u16, p);
+                        }
+                    }
+                    5.. => {
+                        let Some(i) = q[a].next() else { continue };
+                        let [n, answers] = i.what.args;
+                        let from = usize::from(owner(i.source, 3));
+                        if answers == 0 {
+                            assert!(last[from][a] < n, "{n} overtaken");
+                            last[from][a] = n;
+                        }
+                        if below(3) == 0 {
+                            q[a].end(&i);
+                        } else {
+                            let what = FollowUp { args: [n, 1], ..i.what };
+                            lsn[a] += 1;
+                            q[a].send(Item { source: i.target, target: i.source, what, ..i }, lsn[a], durable[a]);
+                        }
+                    }
+                    _ => {}
+                }
+                assert!(q[a].counts().there <= 2 * window && q[a].staged.len() as u64 == q[a].counts().staged);
+            }
+            for q in &q {
+                let c = q.counts();
+                assert_eq!([c.now, c.live, c.there, c.staged], [0; 4], "{c:?}");
+            }
+            assert!(n > 1000);
+        }
+    }
 }
