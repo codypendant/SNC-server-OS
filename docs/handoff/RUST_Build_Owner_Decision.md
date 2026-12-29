@@ -68,3 +68,25 @@ server always overrides it, and that the coordinator would accept all 19. cody's
 
 **Not included:** RB-6 and RB-7 stay deferred. No R640 run, outside dependency, changed contract or format, C++ change,
 or later stage is covered.
+
+## Stage 2 design accepted, building started (2026-12-28)
+
+The design is `docs/RUST_STAGE2_DESIGN.md`, PR 827 at `dda90e9b`: Codex APPROVE (comment 8165409172), Duet APPROVE
+(`50c8f1b0`). cody's answers:
+
+- 22:55:58 UTC, on the card "Accept the Stage 2 design, merge PR 827 and start building?": chose "Accept all three,
+  start Stage 2". Its text: "I merge PR 827 and build Stage 2 in Rust. The C++ repairs become their own pull request,
+  which still needs both reviews and your merge tap."
+- 22:56:10 UTC, verbatim, to the coordinator's project-chat post with the same three items: "Yes on all."
+
+| # | Codex | Duet | cody |
+|---|---|---|---|
+| S2-1 rule C replaces Rust's 2 MiB check (changes D02-1) | yes | yes | Yes |
+| S2-2 rule E, a stream's log must reach its checkpoint | yes | yes | not asked, both agree |
+| S2-3 C++ repairs as their own PR: rules C and E, gap-free replacement of a segment, a checkpoint at a start without one | yes | yes | Yes |
+| S2-4 rule L, leftover streams after a change of shard count, both engines | yes | yes | Yes |
+| S2-5 only the newest segments gone stays a stated limit | yes | yes | not asked, both agree |
+| S2-6 XXH3-64 written in safe Rust | yes | yes | not asked, both agree |
+
+**Not included:** RB-6 and RB-7 stay deferred. No R640 run, outside dependency, changed byte format, other C++ change, or
+later stage is covered.

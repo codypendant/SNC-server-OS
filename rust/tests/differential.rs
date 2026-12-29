@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use common::{Rng, seed};
+use common::{Rng, account_records, log, seed};
 use snc_core::account::*;
 use snc_core::lease::Leases;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
@@ -1093,5 +1093,32 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         assert!(before.is_none_or(|b| b == snapshot(d.path())), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
         assert_eq!(r.status, Status::Ok);
+    }
+}
+
+/// The history file means the same to both: C++ keeps the ID that answers for a group Rust dropped, and takes a new
+/// one if Rust did not start since.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_dropped_group_is_answered_for_once_by_either_engine() {
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    let (w, both, only_cxx) = (TestDir::new("fork-w"), TestDir::new("fork-both"), TestDir::new("fork-cxx"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for d in [&both, &only_cxx] {
+        let history = |bin: &PathBuf| {
+            drop(Client::start(bin, d.path(), &auth, 1));
+            std::fs::read(d.path().join("history")).unwrap()
+        };
+        let first = history(&rust);
+        let seg = wal::stream_dir(d.path(), 0).join("0000000000000001.wal");
+        let head = std::fs::read(&seg).unwrap()[..wal::BLOCK].to_vec();
+        std::fs::write(&seg, log(&head, &[&account_records(1..6, false, |lsn| lsn > 2)])).unwrap();
+        let rusts = (d.path() == both.path()).then(|| history(&rust));
+        let new = history(&cxx);
+        assert_ne!(new[8..24], first[8..24]);
+        assert_eq!(new[32..new.len() - 4], 5u64.to_le_bytes());
+        assert!(rusts.is_none_or(|h| h == new));
     }
 }

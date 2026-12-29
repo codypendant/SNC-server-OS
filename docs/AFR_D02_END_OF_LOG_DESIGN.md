@@ -233,6 +233,8 @@ Let `e` be the first LSN the walk does not find, which is today's end of the log
    the follow-up headroom (`shard.cpp:265-268`). `admission_legacy` has no such budget. So C++ does not borrow
    Rust's 2 MiB window: any window rule added to C++ must state its own bound first, and the bound is 1 GiB unless
    admission is made part of the format's contract [FACT-SNC; INF for the conclusion].
+   **Changed 2026-12-28 (S2-1, accepted by cody):** rule C of [RUST_STAGE2_DESIGN.md](RUST_STAGE2_DESIGN.md) section 2
+   replaces the Rust window. It needs no size: any byte behind the closing frame's block refuses.
 4. **Damage in an older segment** already refuses (section 2). Unchanged.
 5. **Spare adoption (AFR-R-50), by B.4 of the HeaderFirst note** (`docs/AFR_001_D02_RESTART_RESEED_NOTE.md`
    :223-262), unchanged:
@@ -453,7 +455,7 @@ O-FLOOR is not touched. Frames add no ordering between checkpoint, floor and rec
 | completely missing or zeroed WAL flushes are detectable | middle flushes: 5.2 (B4, B8). The newest flush: 5.3, by PY (open cases listed) or a single-copy candidate (spaced mirror or K2); else UNRESOLVED (D02-3) |
 | metadata rollback is addressed | 5.4 |
 | overhead is measured on the R640 | section 8: the card follows design approval and cody's go |
-| the design informs both C++ and Rust | one byte format and one rule for both; Rust's `MAX_FLUSH` check stays |
+| the design informs both C++ and Rust | one byte format and one rule for both; Rust's `MAX_FLUSH` check was replaced by rule C (S2-1) |
 
 ## 11. Unresolved
 

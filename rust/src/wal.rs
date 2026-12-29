@@ -25,8 +25,7 @@ const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
 const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
-/// Most bytes one flush writes before its sync, its two frames included. Recovery uses it as the
-/// torn-tail window (C4).
+/// Most bytes one flush writes before its sync, its two frames included.
 pub const MAX_FLUSH: usize = 2 << 20;
 /// Records enough to flush without waiting for more.
 const FLUSH_BYTES: usize = 64 << 10;
@@ -47,6 +46,8 @@ pub struct Record<'a> {
     pub id: ObjectId,
     pub version: u64,
     pub schema_ver: u16,
+    /// The next record belongs to the same atomic group: recovery keeps both or neither.
+    pub group_next: bool,
     pub payload: &'a [u8],
 }
 
@@ -69,7 +70,7 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
     out[4..8].copy_from_slice(&(total as u32).to_le_bytes());
     out[8..16].copy_from_slice(&r.lsn.to_le_bytes());
     out[16..18].copy_from_slice(&(r.rec_type as u16).to_le_bytes());
-    out[18..20].fill(0);
+    out[18..20].copy_from_slice(&(if r.group_next { GROUP_NEXT } else { 0 }).to_le_bytes());
     out[20..24].copy_from_slice(&r.type_id.to_le_bytes());
     out[24..40].copy_from_slice(&r.id.to_bytes());
     out[40..48].copy_from_slice(&r.version.to_le_bytes());
@@ -83,7 +84,7 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
     total
 }
 
-/// The next record belongs to the same atomic group (`kRecGroupNext`).
+/// `kRecGroupNext`, the one flag there is.
 const GROUP_NEXT: u16 = 1;
 
 /// The size of the self-validating record (C3) at the front of `b`, of any type and flags.
@@ -99,8 +100,7 @@ fn whole(b: &[u8]) -> Option<usize> {
     (crc32c(&b[4..total]) == u32_at(b, 0)).then_some(total)
 }
 
-/// The record at the front of `b`, and its size. Flags other than 0, such as C++'s atomic groups, belong to
-/// features this slice does not have.
+/// The record at the front of `b`, and its size.
 pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     let total = whole(b)?;
     let payload_len = u32_at(b, 52) as usize;
@@ -110,7 +110,8 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
         3 => RecType::Delete,
         _ => return None,
     };
-    if u16_at(b, 18) != 0 {
+    let flags = u16_at(b, 18);
+    if flags & !GROUP_NEXT != 0 {
         return None;
     }
     let r = Record {
@@ -120,6 +121,7 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
         id: ObjectId::from_bytes(&b[24..40]),
         version: le64(&b[40..]),
         schema_ver: u16_at(b, 48),
+        group_next: flags == GROUP_NEXT,
         payload: &b[RECORD_HEADER..RECORD_HEADER + payload_len],
     };
     Some((r, total))
@@ -289,24 +291,27 @@ pub struct ScanEnd {
     pub torn_tails: u64,
     /// The highest mint lease of any record's ID.
     pub max_lease: u64,
+    /// The last LSN of a group cut off before its last record, 0 if there is none.
+    pub hole: u64,
 }
 
 impl ScanEnd {
     pub fn empty() -> ScanEnd {
-        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0 }
+        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0, hole: 0 }
     }
 }
 
-/// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
-/// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
-/// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
-/// A read error is an I/O error, never an end of log.
+/// Delivers the stream's records in LSN order, an atomic group only once its last record is read: one cut off is
+/// dropped, and its LSNs are not given out again. A segment ends at its first record that is invalid, out of sequence,
+/// or a zero block (spec "End of log"). What follows that end must be what one flush can leave behind; a gap between
+/// segments is refused too. A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Storage(m));
     let segs = segments(dir, stream)?;
     let mut expected = 1;
     let mut torn_tails = 0;
     let mut max_lease = 0;
+    let mut hole = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, stream, first);
         let buf = fs::read(&path).map_err(context(&format!("cannot read WAL segment {}", path.display())))?;
@@ -328,65 +333,78 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
             return corrupt(format!("{what} {}", path.display()));
         }
         let mut off = BLOCK;
-        let end = loop {
-            match decode(&buf[off..]) {
-                Some((r, len)) if r.lsn == expected => {
-                    f(&r);
-                    max_lease = max_lease.max(r.id.lease());
-                    expected += 1;
-                    off += len;
+        let mut group = Vec::new();
+        while off < buf.len() {
+            let b = &buf[off..];
+            if frame(b).is_some() {
+                off += FRAME;
+            } else if let Some(len) = whole(b) {
+                if le64(&b[8..]) != expected {
+                    torn_tails += 1;
+                    break;
                 }
-                _ if frame(&buf[off..]).is_some() => off += FRAME,
-                _ => {
-                    let block_end = (off / BLOCK + 1) * BLOCK;
-                    let rest = &buf[off..block_end.min(buf.len())];
-                    if !off.is_multiple_of(BLOCK) && rest.iter().all(|&b| b == 0) && block_end < buf.len() {
-                        off = block_end; // padding after a flush
-                    } else {
-                        break off;
+                let Some((r, _)) = decode(b) else {
+                    return Err(OpenError::Unsupported(format!(
+                        "{}: the record for LSN {expected} at offset {off} has a type or flags this build does not read",
+                        path.display()
+                    )));
+                };
+                expected += 1;
+                off += len;
+                let last = !r.group_next;
+                group.push(r);
+                if last {
+                    for r in group.drain(..) {
+                        max_lease = max_lease.max(r.id.lease());
+                        f(&r);
                     }
                 }
+            } else {
+                let block_end = ((off / BLOCK + 1) * BLOCK).min(buf.len());
+                if buf[off..block_end].iter().any(|&b| b != 0) {
+                    torn_tails += 1;
+                    break;
+                }
+                if off.is_multiple_of(BLOCK) {
+                    break;
+                }
+                off = block_end; // padding after a flush
             }
-        };
-        // An atomic group is acknowledged only whole: cut off before its last record, the one without GROUP_NEXT, it is
-        // dropped, and its LSNs are not given out again, as in C++.
-        let (mut at, mut lsn) = (end, expected);
-        while let Some(len) = whole(&buf[at..]).filter(|_| le64(&buf[at + 8..]) == lsn) {
-            if u16_at(&buf, at + 18) == GROUP_NEXT {
-                (at, lsn) = (at + len, lsn + 1);
-                continue;
-            }
-            return Err(OpenError::Unsupported(format!(
-                "{}: the record for LSN {expected} at offset {end} belongs to a group or has a type or flags this build does not read",
-                path.display()
-            )));
+        }
+        if let Some(r) = group.last() {
+            hole = r.lsn;
         }
         // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment whose flush starts
         // above the end proves the missing records were acknowledged. The whole segment is
         // searched: the walk can step over such a frame before it stops.
-        let lost = (BLOCK..buf.len().saturating_sub(FRAME - 1)).step_by(8).find_map(|at| {
-            frame(&buf[at..])
-                .filter(|f| f.nonce == nonce && f.last >= f.first && f.first > expected)
-                .map(|f| (at, f.first))
-        });
-        if let Some((at, f)) = lost {
+        let frames = |from: usize| {
+            (from..buf.len().saturating_sub(FRAME - 1))
+                .step_by(8)
+                .filter_map(|at| Some((at, frame(&buf[at..]).filter(|f| f.nonce == nonce && f.last >= f.first)?)))
+        };
+        if let Some((at, f)) = frames(BLOCK).find(|(_, f)| f.first > expected) {
             return corrupt(format!(
-                "acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at}): {}",
+                "acknowledged WAL records missing from LSN {expected} (frame for LSN {} at offset {at}): {}",
+                f.first,
                 path.display()
             ));
         }
-        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
-            return corrupt(format!(
-                "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
-                path.display()
-            ));
+        // Rule C (docs/RUST_STAGE2_DESIGN.md): nothing follows the flush the log ended in, and only its closing frame
+        // is left to find. Both frames there: the walk stopped in the flush before, which was acknowledged. Only
+        // frames count: a client's bytes can look like a record, but do not know the nonce.
+        let mut ours = frames(off).filter(|(_, f)| f.first <= expected && expected <= f.last);
+        if let Some((at, _)) = ours.next() {
+            let after = (at + FRAME).next_multiple_of(BLOCK).min(buf.len());
+            let more = ours.next().map(|(at, _)| at);
+            if let Some(more) = more.or_else(|| Some(after + buf[after..].iter().position(|&b| b != 0)?)) {
+                return corrupt(format!(
+                    "acknowledged WAL records missing from LSN {expected} (a later flush at offset {more}): {}",
+                    path.display()
+                ));
+            }
         }
-        if buf[end..].iter().any(|&b| b != 0) {
-            torn_tails += 1;
-        }
-        expected = lsn;
     }
-    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease })
+    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole })
 }
 
 /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
@@ -417,14 +435,6 @@ fn encode_frame(f: &Frame, out: &mut [u8]) {
     out[64..72].copy_from_slice(&f.nonce.to_le_bytes());
     let crc = crc32c(&out[4..]);
     out[..4].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
-    let from = (from + 7) & !7;
-    if buf.get(from..).is_none_or(|rest| rest.iter().all(|&b| b == 0)) {
-        return None;
-    }
-    (from..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some())
 }
 
 /// Some filesystems (tmpfs) refuse O_DIRECT; the writer then falls back to buffered writes,
@@ -524,6 +534,8 @@ pub struct Writer {
     spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
+    /// The last record of `active` announced more of its group.
+    group_open: bool,
     /// The start of the flush in flight.
     flushing: Option<Instant>,
     stats: Stats,
@@ -579,6 +591,7 @@ impl Writer {
             stats: Stats::default(),
             next_lsn,
             durable_lsn: next_lsn - 1,
+            group_open: false,
             to_sync: Some(to_sync),
             synced,
             thread: Some(thread),
@@ -615,7 +628,10 @@ impl Writer {
         self.full_bytes + self.active.len
     }
 
-    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds what waits, not this.
+    /// Buffers a record with the next LSN and returns it. `group_rest`: the size of the records that follow in its
+    /// atomic group, 0 for the last; they must be appended before the next flush. Admission (`Shard`) bounds what
+    /// waits, not this.
+    #[allow(clippy::too_many_arguments)]
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -624,10 +640,12 @@ impl Writer {
         version: u64,
         schema_ver: u16,
         payload: &[u8],
+        group_rest: usize,
     ) -> u64 {
         let size = record_size(payload.len());
-        assert!(size <= MAX_FLUSH - 2 * FRAME);
-        if self.active.len + size > MAX_FLUSH - 2 * FRAME {
+        assert!(size + group_rest <= MAX_FLUSH - 2 * FRAME);
+        if self.active.len + size + group_rest > MAX_FLUSH - 2 * FRAME {
+            assert!(!self.group_open, "an atomic group larger than announced");
             let full = self.fresh();
             self.full_bytes += full.len;
             self.full.push_back(full);
@@ -638,7 +656,8 @@ impl Writer {
             b.first = lsn;
             self.since = Instant::now();
         }
-        let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
+        self.group_open = group_rest > 0;
+        let r = Record { lsn, rec_type, type_id, id, version, schema_ver, group_next: self.group_open, payload };
         b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
         b.last = lsn;
         self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + b.len);
@@ -655,7 +674,10 @@ impl Writer {
     /// Hands the oldest buffer to the sync thread. No flush may be in flight.
     fn start(&mut self) {
         assert!(self.flushing.is_none(), "one flush at a time");
-        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
+        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| {
+            assert!(!self.group_open, "a flush inside an atomic group");
+            self.fresh()
+        });
         self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
     }
@@ -809,6 +831,7 @@ mod tests {
             id: ObjectId::new(1, 2),
             version: 3,
             schema_ver: 1,
+            group_next: false,
             payload,
         }
     }
@@ -857,13 +880,37 @@ mod tests {
     }
 
     #[test]
+    fn no_flush_splits_a_group() {
+        let d = crate::testdir::TestDir::new("groups");
+        std::fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        let mut w = Writer::open(d.path(), 0, [1; 16], 1, 4 << 20, None).unwrap();
+        let payload = vec![0; 300_000];
+        for i in 0..40 {
+            let rest = (3 - i % 4) * record_size(payload.len());
+            w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &payload, rest);
+        }
+        let last: Vec<_> = w.full.iter().chain([&w.active]).map(|b| b.last).collect();
+        assert_eq!(last, (1..=10).map(|g| 4 * g).collect::<Vec<_>>());
+    }
+
+    #[test]
+    #[should_panic(expected = "a flush inside an atomic group")]
+    fn a_group_is_logged_whole_before_a_flush() {
+        let d = crate::testdir::TestDir::new("open-group");
+        std::fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        let mut w = Writer::open(d.path(), 0, [1; 16], 1, 4 << 20, None).unwrap();
+        w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &[0; 8], 64);
+        w.flush();
+    }
+
+    #[test]
     fn a_buffer_on_its_way_to_the_disk_counts() {
         let d = crate::testdir::TestDir::new("buffers");
         std::fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
         let mut w = Writer::open(d.path(), 0, [1; 16], 1, 4 << 20, None).unwrap();
         for _ in 0..3 {
             assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
-            w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &[0; 8]);
+            w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &[0; 8], 0);
             w.start();
             assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
             w.finish();

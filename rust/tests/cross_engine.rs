@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 
-use common::crc32c;
+use common::{Rng, account_records, images, log};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
-use snc_core::wal::{self, BLOCK};
-use snc_core::{ExecOptions, Shard, init, init_with, recover};
+use snc_core::wal::{self, BLOCK, RecType, Writer, record_size};
+use snc_core::{ExecOptions, ObjectId, Shard, init, init_with, recover};
 
 /// A child's copies of our descriptors, shard locks included, are released only when it returns from
 /// exec, after spawn has returned to us (deferred fput), so a lock taken again could meet one (InUse).
@@ -47,18 +47,23 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The superblock and records as Rust reads them, in xengine's `read` format.
+/// What Rust reads, in xengine's `read` format.
 fn rust_view(dir: &Path) -> String {
     let (_, _, sb) = recover(dir).unwrap();
     let mut s = format!("sb {} {} {} {}\n", sb.generation, sb.next_lease, sb.active_ckpt, hex(&sb.uuid));
-    wal::scan(dir, 0, &sb.uuid, |r| {
+    if let Ok(h) = fs::read(dir.join("history")) {
+        let forked = h[32..h.len() - 4].as_chunks().0.iter().map(|l| format!(" {}", u64::from_le_bytes(*l)));
+        s += &format!("history {}{}\n", hex(&h[8..24]), forked.collect::<String>());
+    }
+    let end = wal::scan(dir, 0, &sb.uuid, |r| {
         let id = r.id.to_bytes();
         let (hi, lo) =
             (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));
         s += &format!(
-            "rec {} {} {} {hi} {lo} {} {} {}\n",
+            "rec {} {} {} {} {hi} {lo} {} {} {}\n",
             r.lsn,
             r.rec_type as u16,
+            r.group_next as u16,
             r.type_id,
             r.version,
             r.schema_ver,
@@ -66,7 +71,7 @@ fn rust_view(dir: &Path) -> String {
         );
     })
     .unwrap();
-    s
+    s + &format!("end {} {} {}\n", end.next_lsn - 1, end.torn_tails, end.hole)
 }
 
 fn segment(dir: &Path) -> PathBuf {
@@ -111,48 +116,89 @@ fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
     let (ok, cxx) = xengine("read", d.path());
     assert!(ok, "C++ refused a Rust-written space");
     let rust = rust_view(d.path());
-    assert_eq!(rust.lines().count(), 1 + 20 + 200);
+    assert_eq!(rust.lines().count(), 2 + 20 + 200 + 1);
     assert_eq!(cxx, rust);
 
     lose_flush_at(d.path(), 100);
     refused_by_both(d.path());
 }
 
-/// Both drop the group and leave its LSNs unused, or the other would find a gap.
+#[test]
+#[ignore]
+fn cxx_reads_the_groups_rust_writes() {
+    let d = TestDir::new("xe-groups");
+    init(d.path(), &leases()).unwrap();
+    drop(unforked(|| Shard::open(d.path(), &leases())).unwrap());
+    let uuid = recover(d.path()).unwrap().2.uuid;
+    let mut w = Writer::open(d.path(), 0, uuid, 1, 8 << 20, None).unwrap();
+    let records = account_records(1..1001, false, |_| false);
+    let payload = wal::decode(&records[0]).unwrap().0.payload;
+    for i in 0..400 {
+        for rest in (0..=i % 4).rev() {
+            let rest = rest as usize * record_size(payload.len());
+            w.append(RecType::Update, TYPE_ID, ObjectId::new(1, 1), i + 1, 1, payload, rest);
+        }
+    }
+    w.flush();
+    drop(w);
+    let view = rust_view(d.path());
+    assert!(view.ends_with("end 1000 0 0\n"));
+    assert_eq!(xengine("read", d.path()), (true, view));
+}
+
+/// Both drop a group cut off, leave its LSNs unused, or the other would find a gap, and answer for it once.
 #[test]
 #[ignore]
 fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
     let d = TestDir::new("xe-group");
     init(d.path(), &leases()).unwrap();
-    let mut s = unforked(|| Shard::open(d.path(), &leases())).unwrap();
-    let create = |s: &mut Shard, n| {
-        for i in 0..n {
-            let _ = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
-        }
-        s.commit();
-    };
-    create(&mut s, 5);
-    drop(s);
+    drop(unforked(|| Shard::open(d.path(), &leases())).unwrap());
     let seg = segment(d.path());
-    let mut b = fs::read(&seg).unwrap();
-    let mut at = (BLOCK..).step_by(8).find(|&at| wal::decode(&b[at..]).is_some()).unwrap();
-    for lsn in 1..=5 {
-        let len = wal::decode(&b[at..]).unwrap().1;
-        if lsn > 2 {
-            b[at + 18] = 1; // more of the group follows
-            let crc = crc32c(&b[at + 4..at + len]);
-            b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
-        }
-        at += len;
-    }
-    fs::write(&seg, b).unwrap();
+    let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
+    fs::write(&seg, log(&head, &[&account_records(1..6, false, |lsn| lsn > 2)])).unwrap();
+    let first = fs::read(d.path().join("history")).unwrap();
 
-    for (live, lsn) in [(2, 6), (3, 7), (4, 8)] {
-        let (objects, end, _) = recover(d.path()).unwrap();
-        assert_eq!((objects.len(), end[0].next_lsn), (live, lsn));
-        assert_eq!(xengine("read", d.path()), (true, rust_view(d.path())));
-        create(&mut unforked(|| Shard::open(d.path(), &leases())).unwrap(), 1);
+    for lsn in [6, 7, 8] {
+        let mut s = unforked(|| Shard::open(d.path(), &leases())).unwrap();
+        let p = s.create(TYPE_ID, &create_args(1, 1, b"a@b", b"n"));
+        s.wait(p);
+        drop(s);
+        assert_eq!(recover(d.path()).unwrap().1[0].next_lsn, lsn + 1);
+        let view = rust_view(d.path());
+        assert_eq!(xengine("read", d.path()), (true, view.clone()));
+        let history = view.lines().nth(1).unwrap();
+        assert!(history.ends_with(" 5") && !history.contains(&hex(&first[8..24])), "{history}");
     }
+}
+
+/// Every torn image of rust/tests/end_of_log.rs that Rust reads, C++ reads the same, torn tails counted alike. What
+/// only rule C refuses, C++ still starts with (S2-3 of docs/RUST_STAGE2_DESIGN.md).
+#[test]
+#[ignore]
+fn torn_logs_are_read_alike() {
+    let d = TestDir::new("xe-torn");
+    init(d.path(), &leases()).unwrap();
+    drop(unforked(|| Shard::open(d.path(), &leases())).unwrap());
+    let seg = segment(d.path());
+    let head = fs::read(&seg).unwrap()[..BLOCK].to_vec();
+    let (mut read, mut refused) = (0, 0);
+    for (name, image, _) in images(&head, &mut Rng(common::seed())) {
+        fs::write(&seg, image).unwrap();
+        let (ok, cxx) = xengine("read", d.path());
+        match recover(d.path()) {
+            Ok(_) => {
+                assert!(ok, "{name}: {cxx}");
+                assert_eq!(cxx, rust_view(d.path()), "{name}");
+                read += 1;
+            }
+            Err(e) => {
+                let e = format!("{e:?}");
+                assert_eq!(ok, e.contains("a later flush at"), "{name}: {e}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(read > 100 && refused > 20, "{read} {refused}");
 }
 
 #[test]
@@ -161,7 +207,7 @@ fn rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush() {
     let d = TestDir::new("xe-cxx");
     let (ok, cxx) = xengine("write", d.path());
     assert!(ok, "xengine write failed");
-    assert_eq!(cxx.lines().count(), 1 + 12 * 20);
+    assert_eq!(cxx.lines().count(), 1 + 12 * 20 + 1);
 
     let rust = rust_view(d.path());
     let (first, rest) = rust.split_once('\n').unwrap();

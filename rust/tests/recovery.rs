@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{Rng, crc32c, seed};
+use common::{FRAME, RECORD, Rng, account_records, crc32c, log, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
@@ -139,32 +139,6 @@ fn a_large_backlog_is_flushed_in_parts() {
         fs::write(&path, &b).unwrap();
         let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("torn at {torn}: {e:?}"));
         assert_eq!(got[&id].version, end[0].next_lsn - 1);
-    }
-}
-
-/// With every frame damaged no frame says that records are missing. The records themselves do,
-/// further on than one flush reaches.
-#[test]
-fn records_beyond_the_window_are_refused_without_a_frame() {
-    let d = TestDir::new("window");
-    backlog(d.path());
-    let path = last_segment(d.path());
-    let mut b = fs::read(&path).unwrap();
-    let frames: Vec<_> = (0..b.len() - 72).step_by(8).filter(|&at| is_frame(&b, at)).collect();
-    assert!(frames.len() > 4, "several flushes: {frames:?}");
-    for at in frames {
-        b[at + 40] ^= 1;
-    }
-    fs::write(&path, &b).unwrap();
-    assert!(refuses(d.path()));
-    // Nothing but one record: past the window it refuses, within it, it may be what is left of a torn flush.
-    let (_, len) = wal::decode(&b[BLOCK + 72..]).unwrap();
-    let record = b[BLOCK + 72..][..len].to_vec();
-    for (at, refused) in [(BLOCK + MAX_FLUSH - 8, false), (BLOCK + MAX_FLUSH, true)] {
-        b[BLOCK..].fill(0);
-        b[at..at + len].copy_from_slice(&record);
-        fs::write(&path, &b).unwrap();
-        assert_eq!(refuses(d.path()), refused, "{at}");
     }
 }
 
@@ -513,36 +487,19 @@ fn an_unfinished_init_never_reaches_through_a_link() {
     }
 }
 
-/// C++ sets a flag on every record of an atomic group but the last.
 #[test]
 fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     let d = TestDir::new("flags");
     init(d.path(), &leases()).unwrap();
-    let mut s = Shard::open(d.path(), &leases()).unwrap();
-    for i in 0..2 {
-        let _ = s.create(TYPE_ID, &create_args(5, 1, format!("{i}@b").as_bytes(), b"n"));
-    }
-    s.commit();
-    drop(s);
+    drop(Shard::open(d.path(), &leases()).unwrap());
     let seg = last_segment(d.path());
-    let img = fs::read(&seg).unwrap();
-    let at = (BLOCK..).step_by(8).find(|&at| wal::decode(&img[at..]).is_some()).unwrap();
-    let len = wal::decode(&img[at..]).unwrap().1;
-    let set = |b: &mut [u8], at: usize, field: usize, v: u8| {
-        b[at + field] = v;
-        let crc = crc32c(&b[at + 4..at + len]);
-        b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
-    };
-    let mut cut = img.clone(); // a group without its last record: the log ends before it
-    set(&mut cut, at, 18, 1);
-    set(&mut cut, at + len, 18, 1);
-    fs::write(&seg, cut).unwrap();
-    assert_eq!(recover(d.path()).unwrap().1[0].next_lsn, 3);
-    for (field, v, both) in [(18, 1u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
+    let img = log(&fs::read(&seg).unwrap()[..BLOCK], &[&account_records(1..3, false, |_| false)]);
+    for (field, v, both) in [(18, 2u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
         let mut b = img.clone();
-        set(&mut b, at, field, v);
-        if both {
-            set(&mut b, at + len, field, v);
+        for at in [BLOCK + FRAME, BLOCK + FRAME + RECORD].into_iter().take(1 + usize::from(both)) {
+            b[at + field] = v;
+            let crc = crc32c(&b[at + 4..at + RECORD]);
+            b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
         }
         fs::write(&seg, b).unwrap();
         let before = snapshot(d.path());

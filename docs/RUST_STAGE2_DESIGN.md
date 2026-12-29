@@ -71,6 +71,13 @@ server (Duet's probes `p1` and `p2`, my run: largest flush 1.3 MiB) rule C and K
 tears start, and 30 of 30 controls with the later flush's frames gone refuse. In Duet's run the largest flush was 15.7
 MiB; I did not get one above 2 MiB from the server.
 
+**Second part, added with slice A (2026-12-28).** The independent review of PR 834 found a loss that the rule above does
+not see: damage in the last bytes of an acknowledged flush (its closing frame or the padding behind it), followed by one
+flush of a single block. The log then ends exactly where that flush begins, and its *opening* frame is taken for the
+closing one. **So refuse also if two frames that cover the end are left behind it.** A torn flush never leaves both there:
+reading had passed the opening one. RUN, one bit flipped before the last flush of 20,000 logs: the old check lost
+acknowledged records silently in 3,735, rule C in 1,858, with this part 0. Of 30,000 healthy torn logs it refused none.
+
 **What rule C misses:** the closing frame of the damaged flush is gone too, or nothing at all of a later flush reached
 the disk. Then one copy holds no evidence (D02-2, D02-3).
 
@@ -130,7 +137,8 @@ Starting it once with C++ cures that, and S2-3 removes the case.
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
 is caught or missed by frames is unchanged. Stage 2 never writes into a used segment again, so Codex's caveat on
-pre-written segments does not arise. A later design that reuses them must repeat the no-sync control.
+pre-written segments does not arise. A later design that reuses them must repeat the no-sync control, and
+replace rule C: it refuses a torn log if the segment holds old bytes behind it.
 
 ### No checkpoint at all: rule N
 
@@ -284,6 +292,7 @@ Codex and Duet: please answer yes, no or defer for each. Items marked *cody* cha
 | **S2-4** *cody* | Rule L in Rust, and in C++ in the same pull request as S2-3? | **Yes.** The node cannot start otherwise |
 | **S2-5** | Keep "only the newest segments gone" as a stated limit with a test, for D02-2 and D02-3? | **Yes** |
 | **S2-6** | Write the long XXH3-64 ourselves instead of adding a library? | **Yes** |
+| **S2-7** *cody* | Added with slice A. After the zeros that fill up a block, go on reading only if the next block begins with a frame of this segment, in both engines, in the pull request of S2-3? (AFR-R-66) | **Yes.** Each flush begins with such a frame. Without this, a client's data can be read as a log record after a tear inside a block |
 
 Rust work does not wait for the C++ pull request. Until that one is merged, the shared test expects today's result of
 C++ and names it as a known difference.

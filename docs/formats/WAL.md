@@ -85,6 +85,11 @@ acknowledged, and a new history ID is taken ([SMALL_FILES.md](SMALL_FILES.md)).
 valid frame with this segment's nonce, last LSN not below its first, and first LSN above `e`. One was only written
 after everything before it was durable, so records are missing: refuse the start.
 
+**Data behind the last flush** (rule C, [RUST_STAGE2_DESIGN.md](../RUST_STAGE2_DESIGN.md) section 2; Rust, and C++ once
+S2-3 is built). From where reading stopped, search in steps of 8 for the first valid frame with this segment's nonce and
+first LSN ≤ `e` ≤ last LSN: the closing frame of the flush the log ended in. If there is a second such frame, or a byte
+after the block in which the first one ends is not zero, a later flush had begun: refuse the start. `e` counts the records of a dropped group.
+
 ## Reading a stream
 
 - Read segments in order of first LSN. Each must start at the LSN after the previous one's last record; a gap refuses.

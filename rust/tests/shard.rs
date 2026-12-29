@@ -294,7 +294,7 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
 fn state_this_engine_would_ignore_is_refused_and_left_alone() {
     let (d, s) = fresh("foreign");
     drop(s);
-    for n in ["ckpt", "ha-hold", "history", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["ckpt", "ha-hold", "lease_authority", "links_generation", "node", "placement"] {
         let p = d.path().join(n);
         std::fs::write(&p, b"standby").unwrap();
         let before = snapshot(d.path());

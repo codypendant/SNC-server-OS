@@ -1,9 +1,12 @@
+mod common;
+
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::{account_records, log};
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
 use snc_core::testdir::{TestDir, free_ports, lease_flags};
 use snc_core::{ObjectId, Status, allowed_cpus, owner};
@@ -585,4 +588,29 @@ fn a_broken_operation_ends_the_server() {
         srv = start();
         assert_eq!(balance(&mut srv.connect(), id), Some(7));
     }
+}
+
+/// Said as in C++, so that an operator knows to seed the standbys again.
+#[test]
+fn a_new_history_is_announced() {
+    let dir = TestDir::new("history");
+    let says = || {
+        drop(Server::start_with(&dir, "unlimited", &["--shards", "2"]));
+        let log = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
+        log.lines().filter(|l| l.contains("history")).map(String::from).collect::<Vec<_>>()
+    };
+    assert!(says().is_empty());
+    let new = "new history; its standbys must be reseeded (AFR-R-33)";
+    let file = dir.path().join("data/history");
+    std::fs::write(&file, "x").unwrap();
+    assert_eq!(says(), [format!("snc: a damaged history file: {new}")]);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(says(), [format!("snc: no history file: {new}")]);
+    for (s, n) in [(0, 5), (1, 3)] {
+        let seg = dir.path().join(format!("data/wal/s00{s}/0000000000000001.wal"));
+        let head = std::fs::read(&seg).unwrap()[..4096].to_vec();
+        std::fs::write(&seg, log(&head, &[&account_records(1..n + 1, false, |_| true)])).unwrap();
+    }
+    assert_eq!(says(), [format!("snc: recovery dropped an incomplete atomic group (stream 1, LSN 3): {new}")]);
+    assert!(says().is_empty());
 }

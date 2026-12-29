@@ -21,6 +21,8 @@ pub mod witness;
 pub mod testdir;
 
 pub use id::{IdMap, ObjectId, SLOTS};
+#[doc(hidden)]
+pub use node::{open_history, read_history};
 pub use shard::{
     Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
     init, init_with, owner, recover, replay,
