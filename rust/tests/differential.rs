@@ -1651,6 +1651,7 @@ fn a_damaged_checkpoint_is_refused_by_both() {
             (summed(first(&|r| r.rec_type = RecType::Update)), "non-image in part"),
             (summed(first(&|r| r.id = elsewhere)), "record in the wrong shard's stream"),
             (summed(first(&|r| r.payload = &r.payload[..8])), "type 256"),
+            (summed(first(&|r| r.payload = [r.payload, &[0; 32]].concat().leak())), "type 256"), // an entry uncounted
         ];
         for (i, ((m, p), why)) in damages.into_iter().enumerate() {
             for (path, b) in [(&manifest, m), (&part, p)] {
