@@ -411,20 +411,29 @@ fn settle(source: ObjectId, p: &mut Vec<u8>, [seq, code]: [u64; 2]) -> Option<Fo
     if code == RETRY {
         return entry.map(|at| credit_of(p, at));
     }
-    if let Some(at) = entry {
-        close(p, at, code == REFUSED);
+    if entry.is_some_and(|at| !close(p, at, code == REFUSED)) {
+        return None;
     }
     note(OP_FORGET, [seq, 0])
 }
 
-/// A debit is over.
-fn close(p: &mut Vec<u8>, at: usize, refund: bool) {
+/// A debit is over, unless its refund does not fit. Only an account the C++ server let grow too full gets there: its
+/// debit stays open, and the next start tries again.
+fn close(p: &mut Vec<u8>, at: usize, refund: bool) -> bool {
     if refund {
         let amount = i64_at(p, at + 8);
+        if i64_at(p, BALANCE).checked_add(amount).is_none() {
+            let to = id_at(p, at + 16);
+            eprintln!(
+                "snc: a refund of {amount} (transfer to {to:?}) waits: the balance is too full; tried again at the next start"
+            );
+            return false;
+        }
         add(p, amount);
     }
     p.drain(at..at + ENTRY);
     add_count(p, N_OUT, -1);
+    true
 }
 
 /// On the source: there is no such destination.
