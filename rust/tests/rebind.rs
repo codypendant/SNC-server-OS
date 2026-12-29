@@ -8,11 +8,14 @@ use std::path::Path;
 use std::process::Command;
 
 use common::{crc32c, cxx};
-use snc_core::account::{TYPE_ID, create_args};
+use snc_core::account::{OP_DEPOSIT, TYPE_ID, amount_args, create_args};
 #[cfg(feature = "faults")]
 use snc_core::testdir::{ID, lease_flags};
 use snc_core::testdir::{TestDir, free_ports, leases_of, snapshot};
-use snc_core::{Config, ObjectId, OpenError, Rebind, Shard, Status, recover};
+use snc_core::{Config, ObjectId, OpenError, Rebind, Shard, Status, recover, wal};
+
+/// One test at a time: a process that another one starts holds the lock of this one's directory until it has exec'd.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const OLD: u64 = 0xa1;
 const NEW: u64 = 0xb2;
@@ -63,8 +66,24 @@ fn put(d: &Path, copies: &[Vec<u8>; 2]) {
     fs::write(d.join("superblock.b"), &copies[1]).unwrap();
 }
 
+/// The superblock says that it never had a block above the first.
+fn forget_blocks(d: &Path) {
+    let mut sb = copies(d);
+    for b in &mut sb {
+        for slot in b.chunks_mut(8192).filter(|s| s.starts_with(b"SNC")) {
+            slot[40..48].copy_from_slice(&(1u64 << 32).to_le_bytes());
+            slot[64..80].copy_from_slice(&[(1u64 << 32).to_le_bytes(), ((1u64 << 32) + 1).to_le_bytes()].concat());
+            slot[12..16].fill(0);
+            let crc = crc32c(slot);
+            slot[12..16].copy_from_slice(&crc.to_le_bytes());
+        }
+    }
+    put(d, &sb);
+}
+
 #[test]
 fn a_directory_goes_over_to_the_new_authority_below_the_floor_only() {
+    let _one = ONE.lock();
     let dir = TestDir::new("rebind");
     let d = dir.path();
     let ids: Vec<_> = start(d, OLD, &Config::default()).unwrap().iter_mut().map(create).collect();
@@ -100,38 +119,62 @@ fn a_directory_goes_over_to_the_new_authority_below_the_floor_only() {
 
 #[test]
 fn an_id_only_a_checkpoint_or_a_covered_segment_shows_counts() {
+    let _one = ONE.lock();
     let dir = TestDir::new("rebind-ckpt");
     let d = dir.path();
     let (mut c, mut shards) = {
         let notify = |_| Box::new(|| {}) as Box<dyn Fn() + Send>;
         Shard::start(d, &leases_of(OLD), &Config::default(), 2, |_| {}, notify).unwrap()
     };
-    let kept = create(&mut shards[0]);
-    let gone = create(&mut shards[0]);
-    let p = shards[0].delete(gone, Default::default());
-    assert_eq!(shards[0].wait(p).status, Status::Ok);
+    let kept = create(&mut shards[1]);
+    let gone = create(&mut shards[1]);
+    let p = shards[1].delete(gone, Default::default());
+    assert_eq!(shards[1].wait(p).status, Status::Ok);
     c.take_from(&mut shards);
     drop((c, shards));
     let highest = |ids: &[ObjectId]| ids.iter().map(ObjectId::lease).max().unwrap();
     assert!(gone.lease() >= kept.lease());
     // As if both came from another node, whose blocks this superblock does not know.
-    let mut sb = copies(d);
-    for b in &mut sb {
-        for slot in b.chunks_mut(8192).filter(|s| s.starts_with(b"SNC")) {
-            slot[40..48].copy_from_slice(&(1u64 << 32).to_le_bytes());
-            slot[64..80].copy_from_slice(&[(1u64 << 32).to_le_bytes(), ((1u64 << 32) + 1).to_le_bytes()].concat());
-            slot[12..16].fill(0);
-            let crc = crc32c(slot);
-            slot[12..16].copy_from_slice(&crc.to_le_bytes());
-        }
-    }
-    put(d, &sb);
+    forget_blocks(d);
     refused(d, NEW, &config(OLD, NEW, highest(&[kept, gone])), ABOVE);
     start(d, NEW, &config(OLD, NEW, highest(&[kept, gone]) + 1)).unwrap();
 }
 
+/// The only record of it is in the checkpoint: its segment is gone, and the log shows older leases only.
+#[test]
+fn an_id_only_the_checkpoint_shows_counts() {
+    let _one = ONE.lock();
+    let dir = TestDir::new("rebind-only");
+    let d = dir.path();
+    let cfg = Config { segment_bytes: 5 << 20, ..Config::default() };
+    let notify = |_| Box::new(|| {}) as Box<dyn Fn() + Send>;
+    let go = || Shard::start(d, &leases_of(OLD), &cfg, 2, |_| {}, notify).unwrap();
+    let low = create(&mut go().1[1]);
+    let (mut c, mut shards) = go();
+    let s = &mut shards[1];
+    let kept = create(s);
+    assert!(kept.lease() > low.lease());
+    while wal::segments(d, 1).unwrap().len() < 3 {
+        for _ in 0..1000 {
+            let _ = s.execute(low, OP_DEPOSIT, &amount_args(1, 1), Default::default());
+        }
+        s.commit();
+    }
+    c.take_from(&mut shards);
+    drop((c, shards));
+    let uuid = recover(d).unwrap().2.uuid;
+    let mut in_log = 0;
+    wal::scan(d, 1, &uuid, wal::segments(d, 1).unwrap()[0], &mut |r: &wal::Record| in_log = in_log.max(r.id.lease()))
+        .unwrap();
+    assert_eq!(in_log, low.lease());
+    forget_blocks(d);
+    refused(d, NEW, &config(OLD, NEW, kept.lease()), ABOVE);
+    start(d, NEW, &config(OLD, NEW, kept.lease() + 1)).unwrap();
+}
+
 #[test]
 fn a_new_directory_has_nothing_to_rebind() {
+    let _one = ONE.lock();
     let dir = TestDir::new("rebind-new");
     let d = dir.path();
     fs::create_dir(d).unwrap();
@@ -146,6 +189,7 @@ fn a_new_directory_has_nothing_to_rebind() {
 #[cfg(feature = "faults")]
 #[test]
 fn a_killed_rebind_is_finished_by_the_next() {
+    let _one = ONE.lock();
     for pass in 1.. {
         let dir = TestDir::new("rebind-kill");
         let d = dir.path();
@@ -188,6 +232,7 @@ fn a_killed_rebind_is_finished_by_the_next() {
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn both_engines_rebind_alike() {
+    let _one = ONE.lock();
     let w = TestDir::new("rebind-both");
     fs::create_dir_all(w.path()).unwrap();
     let bin = cxx::cxx_bin();
@@ -210,7 +255,15 @@ fn both_engines_rebind_alike() {
         while c.try_wait().unwrap().is_none() && std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        // It listens before it has read the directory. Also time for a checkpoint.
+        // It listens before it has read the directory.
+        let rebound = || fs::read_to_string(&log).unwrap().contains("lease authority rebound to");
+        for _ in 0..500 {
+            if c.try_wait().unwrap().is_some() || rebound() == rebind.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Time for a refusal, and for a checkpoint.
         std::thread::sleep(std::time::Duration::from_millis(300));
         let gone = c.try_wait().unwrap().is_some();
         let _ = c.kill();
@@ -229,6 +282,25 @@ fn both_engines_rebind_alike() {
         c.read_to_string(&mut said).unwrap();
         said.split(' ').nth(2).unwrap().parse::<u64>().unwrap()
     };
+    for args in [
+        "a1:b2@4294967296 --lease-authority b2",
+        "a1:b2@4294967296 --data-dir d --lease-authority a1",
+        "a1:a1@4294967296 --data-dir d --lease-authority a1",
+        "a1:b2@4294967295 --data-dir d --lease-authority b2",
+        "a1:0@4294967296 --data-dir d --lease-authority b2",
+        "a1:b2 --data-dir d --lease-authority b2",
+    ] {
+        let said = [&*bin, rust].map(|bin| {
+            let mut c = Command::new(bin);
+            c.args(["--shards", "2", "--leases", "127.0.0.1:1", "--rebind-authority"]).args(args.split(' '));
+            let out = c.current_dir(w.path()).output().unwrap();
+            (out.status.code(), String::from_utf8(out.stderr).unwrap())
+        });
+        assert!(
+            said[0] == said[1] && said[0].0 == Some(2) && said[0].1.contains("--rebind-authority"),
+            "{args}: {said:?}"
+        );
+    }
     for (founder, next) in [(&*bin, rust), (rust, &*bin)] {
         let d = w.path().join(if founder == rust { "r" } else { "c" });
         run(founder, &d, &old, None).unwrap();

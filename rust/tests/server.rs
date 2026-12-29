@@ -666,4 +666,9 @@ fn a_stalled_shard_leaves_trace_lines() {
     assert!(answers.len() == slow + 1 && last[0] == ("verb".into(), "STATUS".into()), "{answers:?}");
     let [total, queue, run] = ["total_ms", "queue_ms", "run_ms"].map(|k| of(last, k));
     assert!(run > 100.0 && queue < 20.0 && total >= run, "{last:?}");
+    // Waiting for work is no long turn.
+    sleep(Duration::from_millis(300));
+    ask("STATUS");
+    sleep(Duration::from_millis(50));
+    assert!(shows("shard_long_iter").iter().all(|l| of(l, "poll_ms") < 250.0));
 }
