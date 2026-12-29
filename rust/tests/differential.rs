@@ -1809,6 +1809,28 @@ fn lookups_wait_and_are_refused_as_in_the_cxx_engine() {
     assert_eq!(both, [([25, 2975], 2976); 2]);
 }
 
+/// Of three parts the first fits and the second does not: the answer must not hold the first.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_refused_lookup_names_nobody_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("lookup-part");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(RUST), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 3, &["--waiter-budget-bytes", "1600"]);
+        for (entry, n) in [(0, 40), (1, 80), (2, 80)] {
+            e.entry = entry;
+            for _ in 0..n {
+                e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"k", b"n"));
+            }
+        }
+        let a = ask(&mut e.conns[0], &lookup("k", 4096)).unwrap();
+        assert_eq!((a[6], a.len()), (9, 48), "{name}");
+    }
+}
+
 fn lookup(key: &str, max: u32) -> Vec<u8> {
     let args = [&max.to_le_bytes()[..], &[0; 4], key.as_bytes()].concat();
     let mut f = exec(EMAIL_INDEX, ObjectId::NULL, &args);

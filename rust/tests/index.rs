@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
-use snc_core::{Durability, ExecOptions, ObjectId, Shard, Status, init};
+use snc_core::{CkptConfig, Durability, ExecOptions, ObjectId, Shard, Status, init};
 
 fn ids(result: &[u8]) -> BTreeSet<ObjectId> {
     let all: BTreeSet<_> = result.chunks_exact(16).map(ObjectId::from_bytes).collect();
@@ -23,7 +23,7 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
     init(d.path(), &leases()).unwrap();
     let mut s = Shard::open(d.path(), &leases()).unwrap();
     let mut rng = Rng(seed());
-    let keys: Vec<Vec<u8>> = [0, 1, 2, 3, 63, 64].map(|n| vec![b'k'; n]).into();
+    let keys = [vec![], b"k".to_vec(), b"ab".to_vec(), b"ba".to_vec(), vec![b'k'; 63], vec![b'k'; 64]];
     let mut key_of: BTreeMap<ObjectId, Vec<u8>> = BTreeMap::new();
     // The LSN of each key's last change, and what each LSN since the last restart left.
     let mut changed: BTreeMap<Vec<u8>, u64> = BTreeMap::new();
@@ -102,4 +102,21 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
     s.commit();
     assert_eq!(s.index_pending(), 0);
     assert_eq!((s.stats().waiters, s.stats().waiter_bytes), (0, 0));
+}
+
+#[test]
+fn in_memory_nothing_is_pending_and_no_more_is_found_than_asked_for() {
+    let mut s = Shard::in_memory(&leases(), 1, CkptConfig::default()).unwrap().pop().unwrap();
+    for key in [b"a", b"b"] {
+        for _ in 0..3 {
+            let made = s.create(TYPE_ID, &create_args(0, 1, b"a", b"n"));
+            let id = s.wait(made).id;
+            let _ = s.execute(id, OP_SET_EMAIL, &set_email_args(1, key), ExecOptions::default());
+        }
+    }
+    assert_eq!(s.index_pending(), 0);
+    for (key, max, n) in [(b"b", 2, 2), (b"b", 9, 3), (b"a", 9, 3)] {
+        let found = s.lookup(EMAIL_INDEX, key, max);
+        assert_eq!(ids(&s.wait(found).result).len(), n);
+    }
 }

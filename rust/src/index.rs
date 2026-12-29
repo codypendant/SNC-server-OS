@@ -57,3 +57,23 @@ impl Index {
         self.taken.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key taken from twice: only the later record settles it.
+    #[test]
+    fn an_older_removal_settles_nothing_newer() {
+        let mut index = Index::default();
+        for (n, lsn) in [(1, 5), (2, 9)] {
+            index.insert(b"k", ObjectId::new(1, n));
+            index.remove(b"k", ObjectId::new(1, n), lsn);
+        }
+        for (durable, waits) in [(4, 9), (5, 9), (8, 9), (9, 0)] {
+            index.settle(durable);
+            assert_eq!(index.find(b"k"), (&[][..], waits), "durable up to {durable}");
+        }
+        assert_eq!(index.pending(), 0);
+    }
+}
