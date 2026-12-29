@@ -743,13 +743,15 @@ def sent(port, kind, op, oid, args=b"", s=None, seq=0, timeout=1.0):
     return status, bool(flags & 4), h[24:40]
 
 
-def backlog(pr):
-    return int(fc.wait(lambda: th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0]).get("s0.emits_now"), "GAUGES of shard 0", 10))
+def backlog(pr, shard=0):
+    return int(fc.wait(lambda: th.fields(th.ask(pr.adm[0], f"GAUGES {shard}", 3)[0]).get(f"s{shard}.emits_now"),
+                       f"GAUGES of shard {shard}", 10))
 
 
 def cut_with_backlog(pr, links=None):
     """Cuts node 0 off (or only `links`) with over 1,024 follow-ups on shard 0. A shard starts at most 1,024 exchanges,
-    so it takes the other shard's too: transfers both ways, and shard 0's standby link lost just before the rest."""
+    so it takes the other shard's too: transfers both ways. Shard 0's standby link is lost before the load, so that no
+    follow-up it counts can still finish."""
     ports = (pr.cli[0], pr.cli[0] + 1)
     mine = [[fc.create_here(p) for _ in range(30)] for p in ports]
     stop = threading.Event()
@@ -770,11 +772,10 @@ def cut_with_backlog(pr, links=None):
 
     loads = [threading.Thread(target=load, args=a) for a in ((ports[0], mine[0][:3], mine[1][0]),
                                                              (ports[1], mine[1], mine[0][0]))]
+    pr.proxies[3].cut()
     for x in loads:
         x.start()
     try:
-        time.sleep(0.5)
-        pr.proxies[3].cut()
         fc.wait(lambda: backlog(pr) > 1024, "1,024 follow-ups")
         for p in links or pr.proxies:
             p.cut()
@@ -881,7 +882,8 @@ def t12():
         assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) == E_OVERLOADED
         for p in pr.proxies[3:5]:
             p.heal()
-        fc.wait(lambda: backlog(pr) < 1024, "drained", 60)
+        # Both: what shard 1 still has to send becomes shard 0's backlog again.
+        fc.wait(lambda: backlog(pr, 1) == backlog(pr) == 0, "drained", 60)
         assert first.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) is None
         assert fc.balance(a, oid) == (fc.OK, START)
         assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 2) == fc.OK
