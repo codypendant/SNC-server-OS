@@ -4,11 +4,14 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::os::unix::fs::FileExt;
+use std::process::Command;
 
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
-use snc_core::{Config, Durability, ExecOptions, Item, ObjectId, Reply, Shard, Status, owner, recover};
+use snc_core::wal::{self, BLOCK};
+use snc_core::{Config, Durability, ExecOptions, Item, ObjectId, Reply, Seq, Shard, Status, owner, recover};
 
 const APPLIED: ExecOptions =
     ExecOptions { expected_version: 0, durability: Durability::Applied, allow_undurable: true, session: None };
@@ -99,7 +102,8 @@ impl<'a> Node<'a> {
     }
 
     fn open(&self) -> usize {
-        self.shards.iter().flat_map(Shard::objects).map(|(_, o)| (o.payload.len() - PAYLOAD_LEN) / 32).sum()
+        let accounts = self.shards.iter().flat_map(Shard::objects).filter(|(_, o)| o.type_id == TYPE_ID);
+        accounts.map(|(_, o)| (o.payload.len() - PAYLOAD_LEN) / 32).sum()
     }
 }
 
@@ -124,7 +128,7 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
         // Half of them start empty and only receive, so one that could be deleted was never paid.
         while accounts.len() < 12 {
             let s = rng.below(shards as u64) as usize;
-            let balance = if accounts.len() % 2 == 0 { 0 } else { 500 };
+            let balance = if accounts.len().is_multiple_of(2) { 0 } else { 500 };
             accounts.insert(n.create(balance, s), balance);
         }
         let ids: Vec<_> = accounts.keys().copied().collect();
@@ -173,7 +177,9 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
                 40..60 => n.send(a),
                 60..80 => drop(n.arrive(a, b, 1 + rng.below(4) as usize)),
                 80..90 => drop(n.shards[a].run_follow_ups()),
-                _ => drop(n.shards[a].commit()),
+                _ => {
+                    n.shards[a].commit();
+                }
             }
         }
         if rng.below(4) != 0 {
@@ -218,7 +224,9 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
             }
             stays
         });
-        n.shards.iter_mut().for_each(|s| drop(s.commit()));
+        for s in &mut n.shards {
+            s.commit();
+        }
         assert_eq!(n.balance(full), Some(i64::MAX));
         assert_eq!(n.open(), 0);
         let held: usize = n.shards.iter().flat_map(Shard::objects).map(|(_, o)| o.payload.len()).sum();
@@ -334,4 +342,108 @@ fn an_entry_ends_with_its_source() {
     assert_eq!(n.open(), 1);
     n.settle();
     assert_eq!((n.balance(a), n.balance(b)), (None, Some(5)));
+}
+
+/// Two accounts of one shard, and a session as the source's: the last write is cut off at every 56th byte. The transfer
+/// shows on both or on neither.
+#[test]
+fn a_group_cut_off_anywhere_changes_both_accounts_or_none() {
+    let d = TestDir::new("transfer-cut");
+    let mut n = Node::start(&d, 1);
+    let p = n.shards[0].open_session();
+    let session = n.shards[0].wait(p).id;
+    let (a, b) = (n.create(9, 0), n.create(0, 0));
+    let seg = wal::segments(d.path(), 0).unwrap().pop().unwrap();
+    let seg = wal::stream_dir(d.path(), 0).join(format!("{seg:016x}.wal"));
+    let end = |file: &[u8]| file.iter().rposition(|&b| b != 0).unwrap() / BLOCK * BLOCK + BLOCK;
+    let before = end(&std::fs::read(&seg).unwrap());
+    let transfer = |s: &mut Shard| {
+        let opts = ExecOptions { session: Some(Seq { session, n: 1 }), ..Default::default() };
+        let p = s.execute(a, OP_TRANSFER, &transfer_args(b, 5, 1), opts);
+        s.wait(p)
+    };
+    assert_eq!(transfer(&mut n.shards[0]).status, Status::Ok);
+    drop(n);
+    let whole = std::fs::read(&seg).unwrap();
+    let mut kept = [0; 2];
+    for cut in (before..=end(&whole)).step_by(56) {
+        let c = TestDir::new("transfer-cut-copy");
+        assert!(Command::new("cp").arg("-a").arg(d.path()).arg(c.path()).status().unwrap().success());
+        let to = wal::stream_dir(c.path(), 0).join(seg.file_name().unwrap());
+        let f = std::fs::File::options().write(true).open(&to).unwrap();
+        f.write_all_at(&vec![0; end(&whole) - cut], cut as u64).unwrap();
+        let mut n = Node::start(&c, 1);
+        let is = (n.balance(a), n.balance(b));
+        assert!(matches!(is, (Some(9), Some(0)) | (Some(4), Some(5))), "cut at {cut}: {is:?}");
+        let r = transfer(&mut n.shards[0]);
+        assert_eq!((r.status, r.replayed), (Status::Ok, is.1 == Some(5)), "cut at {cut}");
+        assert_eq!((n.balance(a), n.balance(b)), (Some(4), Some(5)), "cut at {cut}");
+        kept[usize::from(r.replayed)] += 1;
+    }
+    assert!(kept[0] > 0 && kept[1] > 0, "{kept:?}");
+}
+
+/// A refusal for the second account's sake tells of its last change, so it waits for that.
+#[test]
+fn a_refusal_waits_for_the_account_it_was_decided_on() {
+    let d = TestDir::new("transfer-refusal");
+    let mut n = Node::start(&d, 1);
+    let (a, b) = (n.create(9, 0), n.create(i64::MAX - 1, 0));
+    let ask = |n: &mut Node, amount| {
+        n.shards[0].execute(a, OP_TRANSFER, &transfer_args(b, amount, 1), ExecOptions::default())
+    };
+    let p = ask(&mut n, 2);
+    let r = n.shards[0].ready(p).unwrap();
+    assert_eq!((r.status, r.app_code), (Status::App, APP_OVERFLOW));
+    n.exec(b, OP_DEPOSIT, &amount_args(1, 1));
+    let (short, full) = (ask(&mut n, 10), ask(&mut n, 1));
+    assert_eq!(n.shards[0].ready(short).unwrap().app_code, APP_INSUFFICIENT_FUNDS);
+    let full = n.shards[0].ready(full).unwrap_err();
+    n.shards[0].commit();
+    assert_eq!(n.shards[0].ready(full).unwrap().app_code, APP_OVERFLOW);
+}
+
+/// Something that is no account is as good as nobody, on either shard, and so is one just deleted.
+#[test]
+fn only_an_account_can_be_paid() {
+    let d = TestDir::new("transfer-type");
+    let mut n = Node::start(&d, 2);
+    let a = n.create(9, 0);
+    let sessions = [0, 1].map(|s| {
+        let p = n.shards[s].open_session();
+        n.shards[s].wait(p).id
+    });
+    let gone = [0, 1].map(|s| {
+        let id = n.create(0, s);
+        let p = n.shards[s].delete(id, APPLIED);
+        assert_eq!(n.shards[s].ready(p).unwrap().status, Status::Ok);
+        id
+    });
+    for to in sessions.into_iter().chain(gone) {
+        assert_eq!(n.transfer(a, to, 5), Status::Ok);
+        assert_eq!(n.open(), 1);
+        n.settle();
+        assert_eq!(n.balance(a), Some(9), "to {to}");
+    }
+}
+
+/// More accounts than one turn takes up again after a start.
+#[test]
+fn every_open_transfer_is_taken_up_after_a_start() {
+    let d = TestDir::new("transfer-pages");
+    let mut n = Node::start(&d, 2);
+    let to = n.create(0, 1);
+    let from: Vec<_> = (0..600).map(|_| n.create(1, 0)).collect();
+    for &a in &from {
+        assert_eq!(n.transfer(a, to, 1), Status::Ok);
+    }
+    n.shards[0].commit();
+    n.crash(2);
+    let mut turns = 0;
+    while n.shards[0].run_follow_ups() {
+        turns += 1;
+    }
+    assert_eq!(turns, 3);
+    n.settle();
+    assert_eq!(n.balance(to), Some(600));
 }
