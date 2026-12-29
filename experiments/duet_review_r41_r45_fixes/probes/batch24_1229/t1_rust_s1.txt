@@ -1,0 +1,4 @@
+s000: start 820553, max image 820965, newest segment 00000000000a96f3.wal, last lsn 832432, 152 cuts
+0 | all lost above images | a450 | started : 152
+0 | all lost above images | c1c44 | started : 152
+0 | all lost above images | cuts : 152

@@ -1,0 +1,4 @@
+N1 new check removed: CAUGHT by a_log_that_ends_before_what_the_checkpoint_holds_is_refused, a_log_with_segments_gone_is_refused_unless_the_checkpoint_covers_them
+N2 images ignored (start floor only): CAUGHT by a_log_that_ends_before_what_the_checkpoint_holds_is_refused
+N3 start floor ignored (images only): NOT CAUGHT
+N4 off by one (< for <=): CAUGHT by a_log_that_ends_before_what_the_checkpoint_holds_is_refused

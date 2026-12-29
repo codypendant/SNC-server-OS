@@ -1,0 +1,29 @@
+== writer cxx shards 1 ckpt 0.03 seed 21
+s000: start 561278, max image 563945, newest segment 000000000006eeb9.wal, last lsn 569988, 151 cuts
+0 | all lost above images | a450 | started : 151
+0 | all lost above images | c1c44 | started : 151
+0 | all lost above images | cuts : 151
+== writer cxx shards 2 ckpt 0.05 seed 22
+Traceback (most recent call last):
+  File "/tmp/duet837b/out/probes/t1_torn_tail.py", line 66, in <module>
+    m = d1.Man(open(f"{d1.ckpt_dir(base)}/manifest", "rb").read())
+               ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/duet837b/work/t1-cxx-22/base/ckpt/0000000000000049/manifest'
+== writer rust shards 2 ckpt 0.05 seed 23
+s000: start 532295, max image 532342, newest segment 0000000000063fe8.wal, last lsn 537553, 152 cuts
+s001: start 532766, max image 532843, newest segment 0000000000064019.wal, last lsn 538031, 152 cuts
+0 | all lost above images | a450 | started : 152
+0 | all lost above images | c1c44 | started : 152
+0 | all lost above images | cuts : 152
+1 | all lost above images | a450 | started : 152
+1 | all lost above images | c1c44 | started : 152
+1 | all lost above images | cuts : 152
+== writer cxx shards 2 ckpt 0.05 seed 22
+s000: start 802744, max image 802977, newest segment 0000000000096bb6.wal, last lsn 807189, 152 cuts
+s001: start 802972, max image 803299, newest segment 0000000000096991.wal, last lsn 807495, 152 cuts
+0 | all lost above images | a450 | started : 152
+0 | all lost above images | c1c44 | started : 152
+0 | all lost above images | cuts : 152
+1 | all lost above images | a450 | started : 152
+1 | all lost above images | c1c44 | started : 152
+1 | all lost above images | cuts : 152

@@ -1,0 +1,33 @@
+== writer cxx shards 1 seed 11 ckpt 0.05
+acknowledged accounts (must exist): 60000
+alternation rust->cxx->rust same: 20
+ckpt dirs left: 1: 11
+ckpt dirs left: 2: 9
+cxx: bad accounts: 0
+cxx: started: 20
+engines agree: 20
+rust: bad accounts: 0
+rust: started: 20
+unexpected: 0
+== writer cxx shards 2 seed 12 ckpt 0.1
+acknowledged accounts (must exist): 60000
+alternation rust->cxx->rust same: 20
+ckpt dirs left: 1: 17
+ckpt dirs left: 2: 3
+cxx: bad accounts: 0
+cxx: started: 20
+engines agree: 20
+rust: bad accounts: 0
+rust: started: 20
+unexpected: 0
+== writer cxx shards 4 seed 13 ckpt 0.03
+acknowledged accounts (must exist): 60000
+alternation rust->cxx->rust same: 20
+ckpt dirs left: 1: 13
+ckpt dirs left: 2: 7
+cxx: bad accounts: 0
+cxx: started: 20
+engines agree: 20
+rust: bad accounts: 0
+rust: started: 20
+unexpected: 0

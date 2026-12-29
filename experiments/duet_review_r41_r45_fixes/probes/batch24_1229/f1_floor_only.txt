@@ -1,0 +1,10 @@
+== writer rust
+200 deletes, statuses {0: 200}
+start_lsn [1201, 1001] images (count, max lsn) [(800, 1000), (1000, 1000)]
+cut from maxImg+1 | a450: REFUSED [snc storage: WAL records missing from LSN 1001: the checkpoint was taken with the log up to LSN 1200: /tmp/duet837b/work/f1/a450/wal/s000 (errno 0)]
+cut from maxImg+1 | N3: started; 100 new acknowledged accounts; after its own restart 50 missing; C++ then: 50 missing
+== writer cxx
+200 deletes, statuses {0: 200}
+start_lsn [1201, 1001] images (count, max lsn) [(800, 1000), (1000, 1000)]
+cut from maxImg+1 | a450: REFUSED [snc storage: WAL records missing from LSN 1001: the checkpoint was taken with the log up to LSN 1200: /tmp/duet837b/work/f1/a450/wal/s000 (errno 0)]
+cut from maxImg+1 | N3: started; 100 new acknowledged accounts; after its own restart 50 missing; C++ then: 50 missing

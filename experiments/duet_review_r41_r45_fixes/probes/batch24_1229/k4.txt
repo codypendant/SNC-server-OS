@@ -1,0 +1,78 @@
+== writer rust shards 2 ckpt 0.05 inject rename at 2,3,4,5,6,7,8,9,10,12,14,16
+acknowledged accounts (must exist): 15000
+alternation rust->cxx->rust same: 5
+ckpt dirs left: 2: 5
+cxx: bad accounts: 0
+cxx: started: 5
+died at injected call: 5
+engines agree: 5
+first start failed: 7
+rust: bad accounts: 0
+rust: started: 5
+unexpected: 0
+== writer rust shards 2 ckpt 0.05 inject fsync,fdatasync at 20,60,150,300,600,1000,1500,2500
+acknowledged accounts (must exist): 21000
+alternation rust->cxx->rust same: 7
+ckpt dirs left: 1: 4
+ckpt dirs left: 2: 3
+cxx: bad accounts: 0
+cxx: started: 7
+died at injected call: 6
+engines agree: 7
+first start failed: 1
+not reached in 6 s (killed): 1
+rust: bad accounts: 0
+rust: started: 7
+unexpected: 0
+== writer rust shards 2 ckpt 0.05 inject unlink,unlinkat,rmdir at 1,2,3,4,5,6,8,10
+acknowledged accounts (must exist): 9000
+alternation rust->cxx->rust same: 3
+ckpt dirs left: 2: 3
+cxx: bad accounts: 0
+cxx: started: 3
+died at injected call: 8
+engines agree: 3
+no ack log: 5
+rust: bad accounts: 0
+rust: started: 3
+unexpected: 0
+== writer cxx shards 2 ckpt 0.05 inject rename at 2,3,4,5,6,7,8,9,10,12,14,16
+acknowledged accounts (must exist): 27000
+alternation rust->cxx->rust same: 9
+ckpt dirs left: 1: 4
+ckpt dirs left: 2: 5
+cxx: bad accounts: 0
+cxx: started: 9
+engines agree: 9
+first start failed: 3
+not reached in 6 s (killed): 9
+rust: bad accounts: 0
+rust: started: 9
+unexpected: 0
+== writer cxx shards 2 ckpt 0.05 inject fsync,fdatasync at 20,60,150,300,600,1000,1500,2500
+acknowledged accounts (must exist): 24000
+alternation rust->cxx->rust same: 8
+ckpt dirs left: 1: 6
+ckpt dirs left: 2: 2
+cxx: bad accounts: 0
+cxx: started: 8
+engines agree: 8
+not reached in 6 s (killed): 8
+rust: bad accounts: 0
+rust: started: 8
+unexpected: 0
+== writer cxx shards 2 ckpt 0.05 inject unlink,unlinkat,rmdir at 1,2,3,4,5,6,8,10
+acknowledged accounts (must exist): 15000
+alternation rust->cxx->rust same: 5
+ckpt dirs left: 1: 3
+ckpt dirs left: 2: 2
+cxx: bad accounts: 0
+cxx: started: 5
+died at injected call: 1
+engines agree: 5
+first start failed: 2
+no ack log: 1
+not reached in 6 s (killed): 5
+rust: bad accounts: 0
+rust: started: 5
+unexpected: 0
