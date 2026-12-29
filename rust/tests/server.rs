@@ -80,7 +80,8 @@ impl Server {
         let tasks = std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap();
         let of = |name: &str| {
             let t = tasks.map(|t| t.unwrap().path());
-            t.into_iter().find(|t| std::fs::read_to_string(t.join("comm")).unwrap().trim() == name).unwrap()
+            // A start-up thread may be gone by now.
+            t.into_iter().find(|t| std::fs::read_to_string(t.join("comm")).is_ok_and(|n| n.trim() == name)).unwrap()
         };
         let status = std::fs::read_to_string(of(&format!("shard-{shard}")).join("status")).unwrap();
         status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:")).unwrap().trim().to_string()
