@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use snc_core::clock::now_ns;
-use snc_core::{PartGauges, Progress};
+use snc_core::{IntakeGauges, PartGauges, Progress};
 
 pub const PUBLISH: Duration = Duration::from_micros(50);
 
@@ -47,14 +47,14 @@ const NAMES: &str = "
 ";
 
 snc_core::gauges! {
-    Live: refused_ring gather_overloaded index_pending refused_waiter refused_replay refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
+    Live: refused_followup refused_ring gather_overloaded index_pending refused_waiter refused_replay refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
     wal_present wal_direct wal_active_bytes_now wal_active_bytes_peak wal_buffer_cap_bytes wal_next_lsn wal_durable_lsn
     wal_undurable wal_flushes wal_flush_ewma_us wal_flush_max_us wal_flush_since_ns refused_pending pending_now
     pending_peak published_ns
 }
 
-fn all(live: &Live, part: &PartGauges) -> impl Iterator<Item = (&'static str, u64)> {
-    live.each().chain(part.each())
+fn all(live: &Live, part: &PartGauges, intake: &IntakeGauges) -> impl Iterator<Item = (&'static str, u64)> {
+    live.each().chain(part.each()).chain(intake.each())
 }
 
 /// One shard's published values: a seqlock with one writer. The orders and why they suffice are those of C++'s
@@ -69,7 +69,9 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Board {
-        let values = all(&Live::default(), &PartGauges::default()).map(|(name, v)| (name, v.into())).collect();
+        let values = all(&Live::default(), &PartGauges::default(), &IntakeGauges::default())
+            .map(|(name, v)| (name, v.into()))
+            .collect();
         Board { seq: AtomicU64::new(0), values, seen: AtomicU64::new(0) }
     }
 }
@@ -89,10 +91,10 @@ impl Snapshot {
 
 impl Board {
     /// By its shard only.
-    pub fn publish(&self, live: &Live, part: &PartGauges) {
+    pub fn publish(&self, live: &Live, part: &PartGauges, intake: &IntakeGauges) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Release);
-        for ((_, to), (_, v)) in self.values.iter().zip(all(live, part)) {
+        for ((_, to), (_, v)) in self.values.iter().zip(all(live, part, intake)) {
             to.store(v, Ordering::Release);
         }
         self.seq.store(s + 2, Ordering::Release);
@@ -181,7 +183,7 @@ mod tests {
     #[test]
     fn the_live_gauges_are_among_the_names() {
         assert!(
-            all(&Live::default(), &PartGauges::default()).all(|(l, _)| NAMES
+            all(&Live::default(), &PartGauges::default(), &IntakeGauges::default()).all(|(l, _)| NAMES
                 .split_whitespace()
                 .filter(|n| *n == l)
                 .count()
@@ -195,7 +197,7 @@ mod tests {
         let publish = |n| {
             let (waiters_now, wal_next_lsn) = (n, n);
             let live = Live { waiters_now, wal_next_lsn, pending_peak: n, published_ns: n, ..Live::default() };
-            b.publish(&live, &PartGauges::default());
+            b.publish(&live, &PartGauges::default(), &IntakeGauges::default());
         };
         publish(1);
         // Two million, and more where the reader had few turns.

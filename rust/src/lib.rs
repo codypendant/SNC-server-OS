@@ -21,6 +21,8 @@ mod session;
 mod shard;
 mod space;
 mod sys;
+#[doc(hidden)]
+pub mod trace;
 mod types;
 pub mod wal;
 pub mod witness;
@@ -32,7 +34,7 @@ pub mod testdir;
 pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
-pub use followup::Item;
+pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
 #[doc(hidden)]
@@ -42,8 +44,8 @@ pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
-    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
-    init, init_with, owner, recover, replay,
+    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Rebind, Reply,
+    Shard, Stats, init, init_with, owner, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]
@@ -53,6 +55,6 @@ pub use space::{Placement, check_placement};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
-pub use types::is_index;
+pub use types::{is_index, is_mutation, is_read};
 #[doc(hidden)]
 pub use xxh3::hash;

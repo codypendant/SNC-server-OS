@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
+use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, CkptConfig, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, Rebind, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -19,7 +20,7 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
+    ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
@@ -42,14 +43,8 @@ const WAITING: &[(&str, bool, &str)] = &[
 const WALK_US_MAX: u64 = 60_000_000;
 
 /// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] = &[
-    ("SNC_FOLLOWUP_INTAKE", "transfers"),
-    ("SNC_FOLLOWUP_WINDOW", "transfers"),
-    ("SNC_EXCHANGE_BUDGET", "transfers"),
-    ("SNC_LINK_HOLD_MAX", "clusters"),
-    ("SNC_XNODE_ACCOUNTING", "clusters"),
-    ("SNC_HA_KEEP", "clusters"),
-];
+const WAITING_ENV: &[(&str, &str)] =
+    &[("SNC_LINK_HOLD_MAX", "clusters"), ("SNC_XNODE_ACCOUNTING", "clusters"), ("SNC_HA_KEEP", "clusters")];
 
 pub struct Flags {
     pub shards: u16,
@@ -81,10 +76,12 @@ pub struct Flags {
     pub session_ttl_s: u32,
     pub ckpt: CkptConfig,
     pub admission: Admission,
+    pub intake: Intake,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
+    pub rebind: Option<Rebind>,
 }
 
 fn refuse(why: &str) -> ! {
@@ -119,9 +116,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         session_ttl_s: 3600,
         ckpt: CkptConfig::default(),
         admission: Admission::default(),
+        intake: Intake::default(),
         pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
+        rebind: None,
     };
     let mut shards = 0;
     let mut leases = Vec::new();
@@ -220,10 +219,15 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--lease-authority" => {
                 let v = val();
-                let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
-                f.lease_authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
+                f.lease_authority = authority(&v).unwrap_or(0);
                 if f.lease_authority == 0 {
                     refuse("--lease-authority takes the authority's ID (hex)");
+                }
+            }
+            "--rebind-authority" => {
+                f.rebind = rebind(&val());
+                if f.rebind.is_none() {
+                    refuse("--rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)");
                 }
             }
             _ => {
@@ -242,6 +246,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     for (host, port) in &leases {
         f.leases.push(dialed(host, *port));
+    }
+    if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
+        refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
     if f.leases.is_empty() || f.lease_authority == 0 {
         refuse(
@@ -299,15 +306,51 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         eprintln!("snc: SNC_CKPT_SYNC_TOKENS={n} overrides ckpt_sync_tokens");
         f.ckpt.sync_tokens = n as u32;
     }
+    if let Some(v) = env("SNC_FOLLOWUP_INTAKE") {
+        f.intake.on = match v.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => refuse("snc_server: refused: SNC_FOLLOWUP_INTAKE must be on or off"),
+        };
+        if !f.intake.on {
+            f.intake.window = 0;
+        }
+        eprintln!("snc: SNC_FOLLOWUP_INTAKE={v} overrides the follow-up intake gates");
+    }
+    for (var, max, to) in
+        [("SNC_FOLLOWUP_WINDOW", 1 << 20, &mut f.intake.window), ("SNC_EXCHANGE_BUDGET", 1 << 24, &mut f.intake.budget)]
+    {
+        if let Some(v) = env(var) {
+            let n = number(&v).filter(|&n| n <= max);
+            *to = n.unwrap_or_else(|| refuse(&format!("snc_server: refused: {var} must be a number 0..{max}")));
+            eprintln!("snc: {var}={to} overrides the configured value");
+        }
+    }
+    if f.intake.on && f.intake.budget == 0 {
+        refuse(
+            "snc_server: refused: follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)",
+        );
+    }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
             not_built(var, needs);
         }
     }
-    if std::env::var_os("SNC_TRACE").is_some_and(|v| v.as_encoded_bytes().starts_with(b"1")) {
-        not_built("SNC_TRACE", "trace lines");
-    }
     f
+}
+
+/// An ID in hex, not 0.
+fn authority(v: &str) -> Option<u64> {
+    let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
+    u64::from_str_radix(v, 16).ok().filter(|&id| hex && id != 0)
+}
+
+fn rebind(v: &str) -> Option<Rebind> {
+    let (old, rest) = v.split_once(':')?;
+    let (new, floor) = rest.split_once('@')?;
+    let digits = floor.len() <= 20 && floor.bytes().all(|c| c.is_ascii_digit());
+    let r = Rebind { old: authority(old)?, new: authority(new)?, floor: floor.parse().ok().filter(|_| digits)? };
+    (r.old != r.new && r.floor >= FIRST_BLOCK_LEASE).then_some(r)
 }
 
 /// strtoll's reading, as snc_server reads --shards and the ports: leading blanks, a sign, digits; else 0.

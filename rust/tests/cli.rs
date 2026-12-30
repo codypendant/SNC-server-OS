@@ -16,7 +16,8 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 35] = [
+const BUILT: [(&str, Option<&str>); 36] = [
+    ("--rebind-authority", Some("a1:b2@4294967296 --data-dir d --lease-authority b2")),
     ("--session-ttl-s", Some("1")),
     ("--shards", Some("1")),
     ("--cpus", Some("0")),
@@ -55,9 +56,12 @@ const BUILT: [(&str, Option<&str>); 35] = [
 ];
 
 /// Variables read here, and what a wrong one is told.
-const BUILT_VARS: [(&str, &str); 2] = [
+const BUILT_VARS: [(&str, &str); 5] = [
     ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
     ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
+    ("SNC_FOLLOWUP_INTAKE", "SNC_FOLLOWUP_INTAKE must be on or off"),
+    ("SNC_FOLLOWUP_WINDOW", "SNC_FOLLOWUP_WINDOW must be a number 0..1048576"),
+    ("SNC_EXCHANGE_BUDGET", "SNC_EXCHANGE_BUDGET must be a number 0..16777216"),
 ];
 
 /// Every `"PREFIX..."` in the C++ sources that `before` precedes.
@@ -75,7 +79,7 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
     c.current_dir(dir.path()).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(name) = env {
-        c.env(name, "1000");
+        c.env(name, "x");
     }
     let mut c = c.spawn().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
@@ -99,7 +103,7 @@ fn every_cxx_flag_is_built_or_refused_by_name() {
     // With no lease authority named, a server whose flags are all built stops there.
     for (flag, value) in BUILT {
         assert!(flags.contains(flag), "{flag} is not a snc_server flag");
-        let args: Vec<&str> = std::iter::once(flag).chain(value).collect();
+        let args: Vec<&str> = std::iter::once(flag).chain(value.into_iter().flat_map(str::split_whitespace)).collect();
         let (code, err) = run(&args, None);
         assert!(code == Some(2) && err.contains("needs a lease authority"), "{args:?}: {code:?} {err}");
     }
@@ -114,9 +118,11 @@ fn every_cxx_flag_is_built_or_refused_by_name() {
 
 #[test]
 fn every_cxx_variable_is_read_or_refused_by_name() {
-    let name = |v: &String| v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase()) && !v.starts_with("SNC_DEBUG_");
+    let name = |v: &String| {
+        v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase()) && !v.starts_with("SNC_DEBUG_") && v != "SNC_TRACE"
+    };
     let vars: Vec<String> = literals("", "SNC_").into_iter().filter(name).collect();
-    assert!(vars.len() >= 9, "{vars:?}");
+    assert!(vars.len() >= 8, "{vars:?}");
     let args = ["--shards", "1", "--data-dir", "d", "--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
     for var in vars {
         let (code, err) = run(&args, Some(&var));

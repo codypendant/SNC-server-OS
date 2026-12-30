@@ -121,6 +121,15 @@ pub fn largest_record() -> usize {
     TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()
 }
 
+pub fn is_read(op_id: u32) -> bool {
+    op_desc(op_id).is_some_and(|(_, op)| matches!(op.apply, Apply::Read(_)))
+}
+
+/// Whether it changes an object that exists.
+pub fn is_mutation(op_id: u32) -> bool {
+    op_desc(op_id).is_some_and(|(_, op)| !matches!(op.apply, Apply::Read(_) | Apply::Create(_) | Apply::Delete))
+}
+
 pub fn is_index(id: u32) -> bool {
     TYPES.iter().any(|t| t.index.is_some_and(|i| i.0 == id))
 }

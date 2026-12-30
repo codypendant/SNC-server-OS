@@ -67,17 +67,21 @@ pub fn free_ports(n: u16) -> u16 {
         .expect("no free ports")
 }
 
-const ID: u64 = 0x7e57_a07e;
+pub const ID: u64 = 0x7e57_a07e;
 
 /// A stand-in lease authority. Blocks follow the clock, so they also rise across the processes of one test.
 pub fn leases() -> Leases {
+    leases_of(ID)
+}
+
+pub fn leases_of(authority: u64) -> Leases {
     static NEXT: Mutex<u64> = Mutex::new(0);
-    Leases::new(ID, |want| {
+    Leases::new(authority, move |want| {
         let now = FIRST_BLOCK_LEASE + UNIX_EPOCH.elapsed().unwrap().as_micros() as u64;
         let mut next = NEXT.lock().unwrap();
         let lo = now.max(*next);
         *next = lo + want;
-        Some(Block { lo, hi: lo + want, authority: ID })
+        Some(Block { lo, hi: lo + want, authority })
     })
 }
 

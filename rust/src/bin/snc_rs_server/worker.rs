@@ -12,13 +12,19 @@ use std::time::{Duration, Instant};
 use snc_core::clock;
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Ran, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
-use snc_core::{Durability, ExecOptions, Item, MAX_KEY, ObjectId, Pending, SLOTS, Seq, Shard, Status, is_index, owner};
+use snc_core::trace;
+use snc_core::{
+    Durability, ExecOptions, Item, MAX_KEY, ObjectId, Parcel, Pending, SLOTS, Seq, Shard, Status, is_index,
+    is_mutation, is_read, owner,
+};
 
 use crate::gauges::{self, Board, Live};
 
 /// `snc_server`'s: slots of a ring, and as many messages behind it. A turn takes `TURN` of each ring.
 const RING: usize = 1024;
 const TURN: usize = 32;
+/// A request with longer arguments, or an expected version, takes a place in the ring of its own.
+const BATCH_ARGS: usize = 16;
 const IDLE_SPIN: Duration = Duration::from_micros(50);
 const SPARE: usize = 16;
 /// Turns after a stop in which requests that already arrived are still read.
@@ -89,7 +95,7 @@ type Request = (Asker, Call<Vec<u8>>);
 enum Msg {
     Run(Vec<Request>),
     Answers(Answers),
-    FollowUps(Vec<Item>),
+    FollowUps(u16, Parcel),
 }
 
 /// Finished frames, one after another, for the receiver's clients.
@@ -192,6 +198,7 @@ pub struct State {
     pending: u64,
     pending_peak: u64,
     refused_pending: u64,
+    refused_followup: u64,
     refused_ring: u64,
     /// Lookups under way, and the places free for the next.
     lookups: Vec<Option<Lookup>>,
@@ -224,6 +231,7 @@ pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Co
                 pending: 0,
                 pending_peak: 0,
                 refused_pending: 0,
+                refused_followup: 0,
                 refused_ring: 0,
                 lookups: Vec::new(),
                 free: Vec::new(),
@@ -248,7 +256,7 @@ impl Worker<'_> {
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let mut published = Instant::now();
-        board.publish(&s.live(published), s.shard.part_gauges());
+        board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -263,7 +271,7 @@ impl Worker<'_> {
             let now = Instant::now();
             if sleep || now - published >= gauges::PUBLISH {
                 published = now;
-                board.publish(&s.live(now), s.shard.part_gauges());
+                board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
             }
             let wait = if sleep {
                 board.asleep();
@@ -272,7 +280,12 @@ impl Worker<'_> {
                 Some(Duration::ZERO)
             };
             let asked = stop.asked.load(Acquire);
+            let mut turn = Turn::begin();
             let mut did = conns.poll(wait, &mut s)?;
+            if sleep {
+                turn = Turn::begin();
+            }
+            turn.lap(POLL);
             if asked {
                 stopping = STOP_TURNS.min(stopping + 1);
                 if !closed && (!did || stopping == STOP_TURNS) {
@@ -286,14 +299,21 @@ impl Worker<'_> {
             }
             while let Ok(task) = tasks.try_recv() {
                 task(&mut s);
+                turn.injected += 1;
                 did = true;
             }
+            turn.lap(INJECT);
             did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(mut all) => {
                     let from = usize::from(all[0].0.shard);
                     s.shard.prefetch(all.iter().map(|(_, c)| c.id));
                     for (to, call) in all.drain(..) {
-                        s.collect(to, |s, out| s.call(to, &call, out));
+                        let op = (call.kind == EXEC).then_some(call.op);
+                        let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
+                        s.collect(to, |s, out| match refused {
+                            true => s.overloaded(to, call.kind, call.id, out),
+                            false => s.call(to, &call, out),
+                        });
                     }
                     s.requests.reuse(all);
                     // Its clients wait: they get these before the other messages here are run.
@@ -305,18 +325,20 @@ impl Worker<'_> {
                     all.each().for_each(|(to, f)| s.deliver(to, f, &mut conns));
                     s.reuse(all);
                 }
-                Msg::FollowUps(all) => {
-                    s.shard.prefetch(all.iter().map(Item::target));
-                    all.into_iter().for_each(|i| s.shard.follow_up(i));
+                Msg::FollowUps(from, p) => {
+                    s.shard.prefetch(p.items.iter().map(Item::target));
+                    s.shard.arrive(from, p);
                 }
             });
+            turn.lap(DRAIN);
+            did |= s.shard.run_follow_ups();
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
-            did |= s.shard.run_follow_ups();
+            turn.lap(IO);
             for dst in (0..s.shards).filter(|&d| d != s.id) {
-                let all = s.shard.follow_ups_for(dst);
-                if !all.is_empty() {
-                    s.requests.outbox.deliver(dst.into(), Msg::FollowUps(all));
+                let p = s.shard.parcel(dst);
+                if !p.is_empty() {
+                    s.requests.outbox.deliver(dst.into(), Msg::FollowUps(s.id, p));
                     did = true;
                 }
             }
@@ -344,6 +366,8 @@ impl Worker<'_> {
             queued = s.requests.outbox.flush(|dst| wakers[dst].wake());
             // After the rings: the other shards work while this one is in the kernel.
             did |= conns.flush(&mut s);
+            turn.lap(PUBLISH);
+            turn.trace(s.id);
             if closed {
                 if !settled && s.pending == 0 && s.free.len() == s.lookups.len() {
                     settled = true;
@@ -364,6 +388,49 @@ impl Worker<'_> {
                 idle.get_or_insert_with(Instant::now);
                 std::hint::spin_loop();
             }
+        }
+    }
+}
+
+const DRAIN: usize = 0;
+const INJECT: usize = 1;
+const IO: usize = 2;
+const POLL: usize = 3;
+const PUBLISH: usize = 4;
+
+/// How long the parts of a turn took, for `SNC_TRACE`: what the other shards sent, tasks, the log with follow-ups and
+/// checkpoint, the clients' requests, and what goes out.
+#[derive(Default)]
+struct Turn {
+    at: u64,
+    took: [u64; 5],
+    injected: u32,
+}
+
+impl Turn {
+    fn begin() -> Turn {
+        Turn { at: if trace::on() { clock::now_ns() } else { 0 }, ..Turn::default() }
+    }
+
+    fn lap(&mut self, part: usize) {
+        if trace::on() {
+            let now = clock::now_ns();
+            self.took[part] = now - self.at;
+            self.at = now;
+        }
+    }
+
+    /// One long enough to delay an admin request.
+    fn trace(&self, shard: u16) {
+        let total: u64 = self.took.iter().sum();
+        if total >= 20_000_000 {
+            let ms = |ns: u64| ns as f64 / 1e6;
+            let (total, [drain, inject, io, poll, publish]) = (ms(total), self.took.map(ms));
+            trace::emit(format_args!(
+                "shard_long_iter shard={shard} total_ms={total:.1} drain_ms={drain:.1} inject_ms={inject:.1} injected={} \
+                 io_ms={io:.1} poll_ms={poll:.1} publish_ms={publish:.1}",
+                self.injected
+            ));
         }
     }
 }
@@ -445,8 +512,19 @@ impl State {
         if session.is_some_and(|s| !self.shard.newest_connection(s.session, conn.0)) {
             return None;
         }
+        let (what, here) = (u32_at(f, 8), self.shard.owns(target));
+        let read = kind == EXEC && here && is_read(what);
+        if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() {
+            let numbered = session.filter(|_| kind == CREATE || (kind == EXEC && here && is_mutation(what)));
+            let ran = numbered.and_then(|s| self.shard.repeat(s, kind == CREATE, what, target, u64_at(f, 40), args));
+            if let Some(p) = ran {
+                return Some(self.settle(to, p, out));
+            }
+            self.refused_followup += 1;
+            return Some(self.overloaded(to, kind, target, out));
+        }
         let near = kind == CREATE && !target.is_null();
-        to.forwarded = kind != OPEN && (kind != CREATE || near) && !self.shard.owns(target);
+        to.forwarded = kind != OPEN && (kind != CREATE || near) && !here;
         if session.is_some() && to.forwarded && matches!(kind, EXEC | CREATE) {
             // Numbers are per shard and connection: on the way to another shard they could change places.
             if near {
@@ -457,7 +535,7 @@ impl State {
         if kind == CREATE
             && let Some(seq) = session
         {
-            let p = self.shard.create_in(seq, target, u32_at(f, 8), u64_at(f, 40), args);
+            let p = self.shard.create_in(seq, target, what, u64_at(f, 40), args);
             return Some(self.settle(to, p, out));
         }
         let id = match kind {
@@ -477,7 +555,7 @@ impl State {
             allow_undurable: flags & ALLOW_UNDURABLE != 0,
             session,
         };
-        let call = Call { kind, id, op: u32_at(f, 8), opts, args };
+        let call = Call { kind, id, op: what, opts, args };
         if self.shard.owns(id) {
             return Some(self.call(to, &call, out));
         }
@@ -488,7 +566,12 @@ impl State {
         self.pending += 1;
         self.pending_peak = self.pending_peak.max(self.pending);
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
-        self.requests.batch(self.shard.owner(id).into(), (to, call));
+        let owner = self.shard.owner(id).into();
+        if kind == EXEC && args.len() <= BATCH_ARGS && opts.expected_version == 0 {
+            self.requests.batch(owner, (to, call));
+        } else {
+            self.requests.direct(owner, (to, call));
+        }
         Some(false)
     }
 
@@ -528,7 +611,7 @@ impl State {
         let to = Asker { shard: self.id, to: To::Lookup(i), req_id: 0, forwarded: false };
         let call = |args| Call { kind: INDEX, id: ObjectId::NULL, op: index, opts: ExecOptions::default(), args };
         for s in (0..self.shards).filter(|&s| s != self.id) {
-            self.requests.batch(s.into(), (to, call(args.to_vec())));
+            self.requests.direct(s.into(), (to, call(args.to_vec())));
         }
         let mut mine = Vec::new();
         if self.call(to, &call(args.to_vec()), &mut mine)
@@ -606,6 +689,7 @@ impl State {
     fn live(&self, now: Instant) -> Live {
         let s = self.shard.stats();
         let mut live = Live {
+            refused_followup: self.refused_followup,
             refused_ring: self.refused_ring,
             refused_waiter: s.refused_waiter,
             refused_replay: s.refused_replay,

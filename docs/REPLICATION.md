@@ -99,7 +99,9 @@ primary shard i                              standby shard i
   says so in its stats and log. A deployment that prefers to stall forever
   sets the timeout to 0. Either way the choice is explicit, not silent. A
   standby that hangs with its socket open (stopped, or wedged) counts as
-  lost once it acks nothing new for the same timeout while records wait.
+  lost once it acks nothing new for the same timeout while records wait,
+  or leaves the primary's Hello unanswered that long; the primary then
+  dials again.
   With witnesses (below) the primary never continues alone: past the
   timeout it records NOT READY, keeps serving reads, and writes wait for
   the standby.

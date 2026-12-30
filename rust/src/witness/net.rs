@@ -4,8 +4,8 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use super::trace;
 use crate::sys::{interface_addresses, set_backlog};
+use crate::trace;
 
 const MAX_LINE: usize = 1 << 28;
 const WRITE_STALL: Duration = Duration::from_secs(5);
