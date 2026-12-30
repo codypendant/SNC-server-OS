@@ -66,14 +66,21 @@ impl Server {
 
     /// The share of one CPU it uses over half a second.
     fn busy(&self) -> f64 {
-        let ticks = || {
-            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.0.id())).unwrap();
-            let f: Vec<&str> = stat.rsplit(')').next().unwrap().split_whitespace().collect();
-            f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()
+        self.share(&[0])
+    }
+
+    /// Of its threads, the time that they run (0) and that they wait for a CPU that others use (1).
+    fn share(&self, of: &[usize]) -> f64 {
+        let ns = || -> u64 {
+            let tasks = std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap();
+            let stats = tasks.filter_map(|t| std::fs::read_to_string(t.unwrap().path().join("schedstat")).ok());
+            let one =
+                |s: String| -> u64 { of.iter().map(|&i| s.split(' ').nth(i).unwrap().parse::<u64>().unwrap()).sum() };
+            stats.map(one).sum()
         };
-        let (t, was) = (Instant::now(), ticks());
+        let (t, was) = (Instant::now(), ns());
         sleep(Duration::from_millis(500));
-        (ticks() - was) / 100.0 / t.elapsed().as_secs_f64()
+        ns().saturating_sub(was) as f64 / 1e9 / t.elapsed().as_secs_f64()
     }
 
     /// The CPUs a shard thread may run on.
@@ -218,8 +225,8 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
         let mut s = srv.connect();
         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
         assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
-        let busy = srv.busy();
-        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
+        let (busy, least) = if spins { (srv.share(&[0, 1]), 0.8) } else { (1.0 - srv.busy(), 0.9) };
+        assert!(busy > least, "{flags:?}: {busy}");
         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
     }
     let dir = TestDir::new("pinned");
