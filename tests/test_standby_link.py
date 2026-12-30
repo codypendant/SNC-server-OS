@@ -626,6 +626,10 @@ def case_promote(work, auth):
     lo, hi = map(int, st["leases"].split("-"))
     assert 0 < lo < hi, st
     assert balance(n.port, mine) == (fc.OK, 2) == balance(n.port + 1, mine)
+    for port in (n.port, n.port + 1):
+        status, _, new, _ = fc.request(port, 2, ACCOUNT, args=struct.pack("<qQBB6s64s96s", 1, 1, 1, 1, b"", b"e", b"n"))
+        lease = int.from_bytes(new[:7], "little")
+        assert status == fc.OK and lo <= lease < hi, (status, new, lo, hi)
     for want, term in ((3, 0), (1, 1), (1, 2)):
         for shard in (0, 1):
             assert n.connect(shard, term=term)[1] == (want, 0) and n.last_crc == 0, (want, term)
@@ -673,7 +677,7 @@ def case_reused(work, auth):
     """No promotion with an ID that this node would give out again. It stays a standby that follows nobody."""
     n = Standby(work, auth)
     s, _ = n.connect()
-    s.sendall(frame(record(1, CREATE), first=1, last=1))
+    s.sendall(frame(record(1, CREATE, target=oid(1, (1 << 32) + 3)), first=1, last=1))  # in the first block there is
     acked(s, 1)
     refused(n, "promote: a replicated ID is in the fresh lease block")
     assert closed(s) and n.connect(term=0)[1] == (3, 0) and n.connect(term=1)[1] == (1, 0)
@@ -681,6 +685,33 @@ def case_reused(work, auth):
     n.kill()
     n.start()
     assert n.connect(term=0)[1] == (0, 2)
+    return n
+
+
+def case_counter(work, auth):
+    """No promotion on IDs that somebody minted without lease blocks (AD-1)."""
+    n = Standby(work, auth, "--checkpoint-s", "0.1")
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE, target=oid(1, 5)), first=1, last=1))
+    acked(s, 1)
+    was = n.text().count("checkpoint: ")
+    fc.wait(lambda: n.text().count("checkpoint: ") > was + 1, "a checkpoint that holds it")
+    refused(n, "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, "
+               "a replicated pair or a cluster (AD-1): start a new directory with lease blocks")
+    assert pinged(s, 4), "nothing changed"
+    return n
+
+
+def case_unnamed(work, auth):
+    """An empty standby that lost its history makes one when it is promoted, and keeps it."""
+    n = Standby(work, auth)
+    n.connect()
+    n.kill()
+    os.remove(f"{work}/d/history")
+    n.start()
+    promoted(n)
+    new = open(f"{work}/d/history", "rb").read()
+    assert new[:8] == b"SNCHIST1" and new[8:24] not in (HISTORY, bytes(16)), new
     return n
 
 
@@ -702,7 +733,8 @@ def case_adopt(work, auth):
         assert n.connect(1, term=term - 1)[1] == (3, 1)
         olds = [s, n.connect(1, term=term)[0]]
         assert pinged(olds[0], 5) and pinged(olds[1], 5)
-    assert "snc: standby: adopted its primary's term 40 (was 2)\n" in n.text(), n.text()
+    for was, term in ((0, 1), (1, 2), (2, 40), (40, 2**64 - 2)):
+        assert n.text().count(f"snc: standby: adopted its primary's term {term} (was {was})\n") == 1, n.text()
     n.kill()
     n.start()
     assert n.status()["term"] == str(2**64 - 2)
