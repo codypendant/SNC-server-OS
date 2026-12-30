@@ -155,7 +155,11 @@ fn nothing_shows_a_write_that_the_standby_lacks() {
             i64::from_le_bytes(r.body[..8].try_into().unwrap())
         };
         assert_eq!((balance(0, a), balance(1, b)), (102, 100), "the transfer went on without the standby");
-        assert!(p.status("live=2") && p.status(&format!("writes_waiting={}", all.len() + 1)), "{}", ask(admin, "STATUS"));
+        assert!(
+            p.status("live=2") && p.status(&format!("writes_waiting={}", all.len() + 1)),
+            "{}",
+            ask(admin, "STATUS")
+        );
 
         assert_eq!(ask(admin, "DEBUG REPL-PAUSE 0").trim(), "OK");
         for (want, a) in &mut all {

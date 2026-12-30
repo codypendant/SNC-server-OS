@@ -471,6 +471,49 @@ def case_budget(work, auth):
     return n
 
 
+def case_unread(work, auth):
+    """A primary that asks and never reads gets one answer once its connection is full, not one for each question."""
+    n = Standby(work, auth)
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    s.connect(("127.0.0.1", n.link))
+    s.settimeout(30)
+    s.sendall(n.hello())
+    asked = 0
+
+    def ask(times):
+        nonlocal asked
+        for _ in range(times):
+            asked += 1
+            s.sendall(frame(first=asked, kind=PING))
+            at = time.perf_counter() + 4e-5  # or many are answered as one
+            while time.perf_counter() < at:
+                pass
+
+    def waiting():
+        """Bytes the standby's side has not got rid of."""
+        for line in open("/proc/net/tcp"):
+            f = line.split()
+            if f[1].endswith(f":{n.link:04X}") and f[2].endswith(f":{s.getsockname()[1]:04X}"):
+                return int(f[4].split(":")[0], 16)
+
+    full = -1
+    while waiting() != full:
+        full = waiting()
+        ask(5000)
+    since = asked
+    ask(5000)
+    late, at, answers = 0, 0, s.makefile("rb")
+    assert answers.read(32)[:12] == MAGIC + bytes(4)
+    while at != asked:
+        b = answers.read(32)
+        assert len(b) == 32, "the link was dropped"
+        at = struct.unpack("<QQQQ", b)[3]
+        late += at > since
+    assert late <= 2, f"{late} answers were kept"
+    return n
+
+
 def case_clients(work, auth):
     """No client is served, and each request is told so as C++ tells it."""
     n = Standby(work, auth, shards=2)

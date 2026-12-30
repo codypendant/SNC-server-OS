@@ -286,6 +286,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
     }
+    if f.standby.is_some() && f.data_dir.is_none() {
+        refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
+    }
     if !replica.host.is_empty() {
         if !replica.sync || !replica.timeout.is_zero() {
             if !accept_loss {
