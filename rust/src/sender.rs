@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::conn::Waker;
 use crate::id::le64;
@@ -19,6 +19,7 @@ use crate::replica::{
     AUTHORITY, About, HEADER, HELLO, HISTORY, LEASE as LENT, MAGIC, PING, PROVEN, RECORDS, TERM, u32_at, waits,
 };
 use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, boot_ns, pin_to, set_nice};
+use crate::tls::{self, Chan, Stream};
 use crate::wal::{self, Chunk};
 
 const ANSWER: usize = 32;
@@ -43,6 +44,8 @@ pub static STALLED: AtomicBool = AtomicBool::new(false);
 #[derive(Clone)]
 pub struct Replica {
     pub host: String,
+    /// In its certificate, with TLS.
+    pub name: String,
     /// Shard s is on this port plus s.
     pub port: u16,
     /// An OK waits for the standby.
@@ -83,7 +86,7 @@ pub(crate) struct Sender {
     epoll: Epoll,
     waker: Waker,
     dial: mpsc::Sender<()>,
-    dialed: Receiver<Result<TcpStream, NoLink>>,
+    dialed: Receiver<Result<Stream, NoLink>>,
     /// To the thread that reads the disk.
     jobs: mpsc::Sender<Arc<Job>>,
     state: State,
@@ -122,7 +125,7 @@ enum State {
     Down(u64),
     Dialing,
     /// The Hello went out at that time.
-    Asked(TcpStream, u64, [u8; ANSWER], usize),
+    Asked(Stream, u64, [u8; ANSWER], usize),
     Live(Box<Link>),
 }
 
@@ -133,7 +136,12 @@ enum NoLink {
         since: u64,
         what: &'static str,
     },
-    NotLoopback(Ipv4Addr),
+    /// Why TLS, or its absence, forbids it, and when to try again.
+    NotMade {
+        ip: Ipv4Addr,
+        why: String,
+        again: u64,
+    },
     Refused(&'static str),
     Fenced,
     /// It has records this primary does not, beyond that LSN if it is known.
@@ -142,7 +150,7 @@ enum NoLink {
 }
 
 struct Link {
-    s: TcpStream,
+    s: Stream,
     input: [u8; 4 * ANSWER],
     have: usize,
     /// What the standby has shown on this link to hold.
@@ -361,21 +369,32 @@ pub struct Greeting {
 
 /// One Hello, on a connection that then goes. None: no answer.
 pub(crate) fn greet(about: &About, to: &Replica, patience: Duration) -> Option<Greeting> {
-    let mut s = dial(&to.host, to.port.wrapping_add(about.shard), patience).ok()?;
-    s.set_read_timeout(Some(patience)).and_then(|_| s.write_all(&hello(about))).ok()?;
+    let mut s = dial(to, to.port.wrapping_add(about.shard), patience, patience).ok()?;
+    s.socket().set_read_timeout(Some(patience)).ok()?;
+    s.write_all(&hello(about)).and_then(|_| s.flush()).ok()?;
     let mut a = [0; 32];
     s.read_exact(&mut a).ok().filter(|_| a[..8] == *MAGIC)?;
     Some(Greeting { status: u32_at(&a, 8), next_lsn: le64(&a[16..]), last_crc: u32_at(&a, 12) })
 }
 
-fn dial(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, NoLink> {
+/// `shake`: how long it may take with TLS.
+fn dial(to: &Replica, port: u16, timeout: Duration, shake: Duration) -> Result<Stream, NoLink> {
     let since = boot_ns();
     let gone = |_| NoLink::Gone;
-    let all = (host, port).to_socket_addrs().map_err(gone)?;
+    let all = (&*to.host, port).to_socket_addrs().map_err(gone)?;
     let v4 = |a| if let SocketAddr::V4(a) = a { Some(a) } else { None };
     let at = all.filter_map(v4).next().ok_or(NoLink::Gone)?;
-    if !at.ip().is_loopback() {
-        return Err(NoLink::NotLoopback(*at.ip()));
+    let no = |why: &str, again| NoLink::NotMade { ip: *at.ip(), why: why.into(), again };
+    if !tls::may_dial(*at.ip()) {
+        return Err(no("plaintext mode dials loopback only", REFUSED_RETRY));
+    }
+    if tls::on() {
+        let by = Instant::now() + shake;
+        let s = TcpStream::connect_timeout(&at.into(), shake).map_err(|e| {
+            no(if e.kind() == ErrorKind::TimedOut { "handshake deadline" } else { "connection closed" }, RETRY)
+        })?;
+        s.set_nodelay(true).map_err(gone)?;
+        return tls::connect(s, Chan::Repl, &to.name, by).map_err(|why| no(&why, RETRY));
     }
     let s = if timeout.is_zero() { TcpStream::connect(at) } else { TcpStream::connect_timeout(&at.into(), timeout) };
     let s = s.map_err(|e| match e.kind() {
@@ -383,22 +402,22 @@ fn dial(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, NoLink> {
         _ => NoLink::Gone,
     })?;
     s.set_nodelay(true).map_err(gone)?;
-    Ok(s)
+    Ok(s.into())
 }
 
 /// Connects and says Hello, each time it is asked to.
 fn dialer(
-    (host, port): (String, u16),
-    timeout: Duration,
+    to: Replica,
+    port: u16,
     hello: Vec<u8>,
     asked: Receiver<()>,
-    done: mpsc::Sender<Result<TcpStream, NoLink>>,
+    done: mpsc::Sender<Result<Stream, NoLink>>,
     waker: Waker,
 ) {
     let greet = || {
-        let mut s = dial(&host, port, timeout)?;
+        let mut s = dial(&to, port, to.timeout, tls::SHAKE)?;
         // A new connection has room for it.
-        s.write_all(&hello).and_then(|_| s.set_nonblocking(true)).map_err(|_| NoLink::Gone)?;
+        s.write_all(&hello).and_then(|_| s.flush()).and_then(|_| s.socket().set_nonblocking(true)).map_err(|_| NoLink::Gone)?;
         Ok(s)
     };
     while asked.recv().is_ok() && done.send(greet()).is_ok() {
@@ -429,7 +448,7 @@ fn records(frame: &[u8]) -> impl Iterator<Item = (u64, usize, u32)> {
 }
 
 impl Link {
-    fn new(s: TcpStream, now: u64) -> Link {
+    fn new(s: Stream, now: u64) -> Link {
         Link {
             s,
             input: [0; 4 * ANSWER],
@@ -461,7 +480,7 @@ impl Link {
     fn hear(&mut self) -> Result<(u64, u64), NoLink> {
         let (mut pinged, mut reads) = (0, 0);
         loop {
-            match (&self.s).read(&mut self.input[self.have..]) {
+            match self.s.read(&mut self.input[self.have..]) {
                 Ok(0) => return Err(NoLink::Gone),
                 Ok(n) => self.have += n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
@@ -493,8 +512,8 @@ impl Sender {
         let hello = hello(&about);
         let (dial, asked) = channel();
         let (done, dialed) = channel();
-        let (at, timeout, wake) = ((to.host.clone(), to.port.wrapping_add(about.shard)), to.timeout, waker.clone());
-        thread::Builder::new().name("dial".into()).spawn(move || dialer(at, timeout, hello, asked, done, wake))?;
+        let (whom, port, wake) = (to.clone(), to.port.wrapping_add(about.shard), waker.clone());
+        thread::Builder::new().name("dial".into()).spawn(move || dialer(whom, port, hello, asked, done, wake))?;
         let (jobs, wanted) = channel();
         let (who, cpus, wake) = (about.clone(), to.cpus.clone(), waker.clone());
         // A ping waits for the frame before it: at that rate, no longer than from one ping to the next.
@@ -688,14 +707,9 @@ impl Sender {
                 eprintln!("snc: standby shard {shard} {what}: treating it as down");
                 self.down_since = Some(self.down_since.map_or(since, |t| t.min(since)));
             }
-            NoLink::NotLoopback(ip) => {
-                static SAID: AtomicU64 = AtomicU64::new(0);
-                let last = SAID.load(Relaxed);
-                let again = last == 0 || now - last >= 60_000 * MS;
-                if again && SAID.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
-                    eprintln!("snc: replication: TLS refused {ip}: plaintext mode dials loopback only");
-                }
-                return now + REFUSED_RETRY;
+            NoLink::NotMade { ip, why, again } => {
+                tls::refused("replication", ip, &why, false);
+                return now + again;
             }
             NoLink::Refused(why) => {
                 eprintln!("snc: standby refused shard {shard} ({why})");
@@ -724,13 +738,13 @@ impl Sender {
     /// The answer to the Hello: whether this is the standby, and where it goes on.
     fn answered(
         &mut self,
-        s: TcpStream,
+        mut s: Stream,
         since: u64,
         mut answer: [u8; ANSWER],
         mut have: usize,
         now: u64,
     ) -> Result<(State, bool), NoLink> {
-        match (&s).read(&mut answer[have..]) {
+        match s.read(&mut answer[have..]) {
             Ok(0) => return Err(NoLink::Gone),
             Ok(n) => have += n,
             Err(e) if waits(&e) => {}
@@ -811,7 +825,7 @@ impl Sender {
 
     fn serve(&mut self, l: &mut Link, now: u64, readable: bool) -> Result<bool, NoLink> {
         let (before, mut pinged, mut reads) = (l.acked, 0, 0);
-        if readable {
+        if readable || l.s.holds() {
             (pinged, reads) = l.hear()?;
         }
         if !self.lends {
@@ -861,7 +875,7 @@ impl Sender {
                     break;
                 }
             }
-            match (&l.s).write(rest) {
+            match l.s.write(rest) {
                 Ok(n) => {
                     (o.off, turn) = (o.off + n, turn + n);
                     l.owed = l.owed.max(o.last);
@@ -879,6 +893,12 @@ impl Sender {
                 }
                 Err(_) => return Err(NoLink::Gone),
             }
+        }
+        if let Err(e) = l.s.flush() {
+            if !waits(&e) {
+                return Err(NoLink::Gone);
+            }
+            full = true;
         }
         let want = EPOLLIN | if full { EPOLLOUT } else { 0 };
         if want != l.watched {

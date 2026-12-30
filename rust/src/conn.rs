@@ -4,11 +4,12 @@
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::tls::{self, Acceptor, Chan, Stream};
 use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, event, set_backlog};
 
 pub const OUT_SOFT: usize = 1 << 20;
@@ -24,6 +25,7 @@ const ACCEPT_REST: Duration = Duration::from_millis(100);
 const LISTENER: u64 = u64::MAX;
 const WAKE: u64 = u64::MAX - 1;
 const WATCHED: u64 = u64::MAX - 2;
+const SHAKEN: u64 = u64::MAX - 3;
 
 /// One connection, for an answer that comes later. It names nothing once the connection is closed. In the order in
 /// which these `Conns` took them.
@@ -35,7 +37,7 @@ const SLOT_BITS: u32 = 24;
 
 impl ConnId {
     fn new(slot: usize, number: u64) -> ConnId {
-        assert!(slot < 1 << SLOT_BITS && number < (1 << (64 - SLOT_BITS)) - 1); // never LISTENER, WAKE or WATCHED
+        assert!(slot < 1 << SLOT_BITS && number < (1 << (64 - SLOT_BITS)) - 1); // none of those above
         ConnId(number << SLOT_BITS | slot as u64)
     }
 
@@ -45,7 +47,7 @@ impl ConnId {
 }
 
 struct Conn {
-    s: TcpStream,
+    s: Stream,
     id: ConnId,
     /// Received and not yet run.
     input: Vec<u8>,
@@ -127,10 +129,13 @@ pub type Failed = (&'static str, io::Error);
 const CTL: fn(io::Error) -> Failed = |e| ("epoll_ctl", e);
 
 pub struct Conns {
-    listener: TcpListener,
+    /// None: it takes no connection.
+    listener: Option<TcpListener>,
     waker: Waker,
     /// Set while the listener is out of the poll.
     resting: Option<Instant>,
+    /// Where handshakes end, with TLS.
+    shaking: Option<Acceptor>,
     epoll: Epoll,
     slots: Vec<Option<Conn>>,
     free: Vec<usize>,
@@ -143,16 +148,25 @@ pub struct Conns {
 }
 
 impl Conns {
-    pub fn new(listener: TcpListener, waker: Waker) -> Result<Conns, Failed> {
-        listener.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
-        set_backlog(&listener, BACKLOG).map_err(|e| ("listen", e))?;
+    pub fn new(listener: impl Into<Option<TcpListener>>, waker: Waker) -> Result<Conns, Failed> {
+        let listener = listener.into();
         let epoll = Epoll::new().map_err(|e| ("epoll_create1", e))?;
-        epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)?;
+        if let Some(l) = &listener {
+            l.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
+            set_backlog(l, BACKLOG).map_err(|e| ("listen", e))?;
+            epoll.add(l.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)?;
+        }
         epoll.add(waker.0.as_raw_fd(), EPOLLIN, WAKE).map_err(CTL)?;
+        let shaking = tls::on().then(|| Acceptor::new("client", Chan::Client, tls::CLIENT | tls::OPERATOR));
+        let shaking = shaking.transpose().map_err(|e| ("eventfd", e))?;
+        if let Some(a) = &shaking {
+            epoll.add(a.fd(), EPOLLIN, SHAKEN).map_err(CTL)?;
+        }
         Ok(Conns {
             listener,
             waker,
             resting: None,
+            shaking,
             epoll,
             slots: Vec::new(),
             free: Vec::new(),
@@ -195,6 +209,12 @@ impl Conns {
             if token == WATCHED {
                 continue;
             }
+            if token == SHAKEN {
+                while let Some(one) = self.shaking.as_mut().and_then(Acceptor::take) {
+                    self.add(one.s)?;
+                }
+                continue;
+            }
             let id = ConnId(token);
             if self.get(id).is_none() {
                 continue; // closed by an earlier event of this poll
@@ -233,8 +253,8 @@ impl Conns {
             at += 1;
             let Some(c) = self.get(id) else { continue };
             c.dirty = false;
-            if c.unread() > 0 {
-                match (&c.s).write(&c.out[c.sent..]) {
+            if c.unread() > 0 || c.s.owes() {
+                match c.s.write(&c.out[c.sent..]) {
                     Ok(n) => c.sent += n,
                     Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
                     Err(_) => {
@@ -242,8 +262,8 @@ impl Conns {
                         continue;
                     }
                 }
-                c.blocked = c.unread() > 0;
-                if !c.blocked || c.sent > OUT_SOFT {
+                c.blocked = c.unread() > 0 || c.s.owes();
+                if c.unread() == 0 || c.sent > OUT_SOFT {
                     c.out.drain(..c.sent);
                     c.sent = 0;
                 }
@@ -272,13 +292,21 @@ impl Conns {
 
     fn accept(&mut self) -> Result<(), Failed> {
         for _ in 0..ACCEPTS {
-            match self.listener.accept() {
-                Ok((s, _)) => self.add(s)?,
+            let l = self.listener.as_ref().expect("a listener");
+            match l.accept() {
+                Ok((s, from)) => {
+                    let _ = s.set_nodelay(true);
+                    s.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
+                    match (&mut self.shaking, from) {
+                        (Some(a), SocketAddr::V4(from)) => a.add(s, *from.ip()),
+                        _ => self.add(s.into())?,
+                    }
+                }
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock) => break,
                 Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::Interrupted) => {}
                 Err(_) => {
                     // The listener stays readable, so the loop would wake for it without end.
-                    self.epoll.delete(self.listener.as_raw_fd()).map_err(CTL)?;
+                    self.epoll.delete(l.as_raw_fd()).map_err(CTL)?;
                     self.resting = Some(Instant::now());
                     break;
                 }
@@ -289,12 +317,11 @@ impl Conns {
 
     fn listen_again(&mut self) -> Result<(), Failed> {
         self.resting = None;
-        self.epoll.add(self.listener.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)
+        let l = self.listener.as_ref().expect("a listener");
+        self.epoll.add(l.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)
     }
 
-    fn add(&mut self, s: TcpStream) -> Result<(), Failed> {
-        s.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
-        let _ = s.set_nodelay(true);
+    fn add(&mut self, s: Stream) -> Result<(), Failed> {
         let slot = self.free.pop().unwrap_or_else(|| {
             self.slots.push(None);
             self.slots.len() - 1
@@ -326,7 +353,7 @@ impl Conns {
     fn read(&mut self, id: ConnId, run: &mut impl Handler) {
         let mut scratch = std::mem::take(&mut self.scratch);
         let c = self.get(id).unwrap();
-        match (&c.s).read(&mut scratch) {
+        match c.s.read(&mut scratch) {
             Ok(0) => c.eof = true,
             Ok(n) => {
                 let mut input = std::mem::take(&mut c.input);
@@ -394,7 +421,7 @@ impl Conns {
     /// socket that will not be read must leave it.
     fn settle(&mut self, id: ConnId) {
         let Some(c) = self.get(id) else { return };
-        if c.eof && c.owed == 0 && c.unread() == 0 {
+        if c.eof && c.owed == 0 && c.unread() == 0 && !c.s.owes() {
             self.close(id);
             return;
         }

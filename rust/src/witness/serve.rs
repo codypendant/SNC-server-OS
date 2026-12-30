@@ -1,16 +1,18 @@
 //! The witness's requests: Paxos messages from its peers, the nodes' readiness, the cluster's
 //! placement map and mint lease blocks, and test hooks.
 
-use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, TcpListener};
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::ha::{Holds, Watching};
 use super::net::{read_line, write_line};
 use super::paxos::{Node, SAVE_STEPS, Value};
 use super::{Line, random_u64};
+use crate::tls::{self, Accepted, Chan, Port};
 use crate::trace::{self, Caller};
 
 const PLACEMENT: &[u8] = b"placement";
@@ -28,29 +30,93 @@ pub struct Witness {
     pub start: Instant,
 }
 
+const KEPT_IDLE: Duration = Duration::from_secs(30);
+const KEPT_EACH: usize = 8;
+
+/// One of the kept connections from an address.
+struct Kept(Ipv4Addr);
+
+static KEPT: Mutex<BTreeMap<Ipv4Addr, usize>> = Mutex::new(BTreeMap::new());
+
+impl Kept {
+    fn enter(from: Ipv4Addr) -> Option<Kept> {
+        let mut all = KEPT.lock().unwrap();
+        let n = all.entry(from).or_default();
+        (*n < KEPT_EACH).then(|| {
+            *n += 1;
+            Kept(from)
+        })
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        let mut all = KEPT.lock().unwrap();
+        let left = all[&self.0] - 1;
+        if left == 0 { all.remove(&self.0) } else { all.insert(self.0, left) };
+    }
+}
+
+/// `K SEQ LINE` of a kept connection.
+fn numbered(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let rest = line.strip_prefix(b"K ")?;
+    let (seq, l) = rest.split_at(rest.iter().position(|c| *c == b' ')?);
+    (!seq.is_empty() && seq.iter().all(u8::is_ascii_digit)).then_some((seq, &l[1..]))
+}
+
 impl Witness {
     pub fn serve(self: Arc<Self>, listener: TcpListener) -> ! {
+        let port = Port::new(listener, "witness", Chan::Witness, tls::MEMBER | tls::OPERATOR);
+        let mut port = port.expect("a poll for the port");
         loop {
-            match listener.accept() {
-                Ok((s, _)) => {
+            match port.next() {
+                Ok(one) => {
                     let w = Arc::clone(&self);
                     // A thread that cannot start drops the connection: the caller asks again.
-                    let _ = thread::Builder::new().spawn(move || w.connection(s));
+                    let _ = thread::Builder::new().spawn(move || w.connection(one));
                 }
                 Err(_) => thread::sleep(Duration::from_millis(10)),
             }
         }
     }
 
-    fn connection(&self, mut s: TcpStream) {
-        let reply = match read_line(&mut s, Duration::from_millis(500)) {
-            Ok(line) => self.answer(&line),
-            Err(_) => b"NO bad request".to_vec(),
+    fn connection(&self, mut c: Accepted) {
+        let reply = match read_line(&mut c.s, Duration::from_millis(500)) {
+            Ok(line) if line == b"KEEP 1" && tls::on() && c.peer.role == tls::MEMBER => return self.keep(c),
+            Ok(line) => self.answer(&line, c.peer.role),
+            Err(_) => Some(b"NO bad request".to_vec()),
         };
-        let _ = write_line(&mut s, &reply);
+        if let Some(reply) = reply {
+            let _ = write_line(&mut c.s, &reply);
+        }
     }
 
-    fn answer(&self, line: &[u8]) -> Vec<u8> {
+    /// One request after another, `K SEQ LINE`, each answered `SEQ REPLY` (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md).
+    fn keep(&self, mut c: Accepted) {
+        let until = c.s.kept_until();
+        let Some(_one) = Kept::enter(c.from).filter(|_| until > SystemTime::now()) else {
+            let _ = write_line(&mut c.s, b"NO keep full");
+            return;
+        };
+        let mut sent = write_line(&mut c.s, b"OK keep");
+        while sent.is_ok()
+            && let Ok(line) = read_line(&mut c.s, KEPT_IDLE)
+            && c.s.may_stay(until, "on the witness port")
+        {
+            let Some((seq, l)) = numbered(&line) else { return };
+            let Some(reply) = self.answer(l, c.peer.role) else { return };
+            sent = write_line(&mut c.s, &[seq, b" ", &reply].concat());
+        }
+    }
+
+    /// None: no reply. Only a member may ask what an acceptor is asked.
+    fn answer(&self, line: &[u8], role: u8) -> Option<Vec<u8>> {
+        let verb = Line(line).word().unwrap_or_default();
+        let acceptor = matches!(verb, b"PREPARE" | b"ACCEPT" | b"COMMIT");
+        (!tls::on() || role == tls::MEMBER || !acceptor).then(|| self.reply(line))
+    }
+
+    fn reply(&self, line: &[u8]) -> Vec<u8> {
         let _caller = trace::on().then(|| Caller::enter(&format!("serve {}", trace::verb(line))));
         let mut l = Line(line);
         match l.word().unwrap_or_default() {
@@ -59,8 +125,7 @@ impl Witness {
             verb @ (b"DEGRADE" | b"NOTREADY" | b"SYNCED" | b"READY") => self.readiness(verb, l),
             b"SLOT" => outcome(self.slot(l)),
             b"DEBUG" if self.debug => outcome(self.debug(l)),
-            // No certificate: this build has no TLS.
-            b"HEALTH" => b"OK cert_days=-1".to_vec(),
+            b"HEALTH" => format!("OK cert_days={}", tls::cert_days()).into_bytes(),
             verb => self.paxos.handle(verb, l).unwrap_or_else(|| b"NO unknown request".to_vec()),
         }
     }

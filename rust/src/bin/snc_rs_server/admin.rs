@@ -4,8 +4,8 @@
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{Acquire, Relaxed},
@@ -13,9 +13,10 @@ use std::sync::atomic::{
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use snc_core::account::{self, balance};
+use snc_core::tls::{self, Accepted, Chan, Port, Stream};
 use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
@@ -34,6 +35,8 @@ const OUT_MAX: usize = 64;
 const IDLE: Duration = Duration::from_secs(30);
 /// The most kept connections without a request, whatever the descriptor limit.
 const IDLE_MAX: usize = 64;
+/// Of those from one address, with TLS.
+const KEPT_EACH: usize = 8;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
 
@@ -101,6 +104,7 @@ struct Kept {
 
 struct KeptConn {
     id: u64,
+    from: Ipv4Addr,
     s: Arc<TcpStream>,
     idle: bool,
 }
@@ -123,12 +127,14 @@ impl Kept {
         }
     }
 
-    /// False if there are too many, busy ones included.
-    fn enter(&self, id: u64, s: &Arc<TcpStream>) -> bool {
+    /// False if there are too many, busy ones included, or with TLS too many from there, or its certificate ends soon.
+    fn enter(&self, id: u64, c: &Accepted) -> bool {
         let mut all = self.all.lock().unwrap();
-        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max);
+        let from = || all.iter().filter(|k| k.from == c.from).count();
+        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max)
+            && (!tls::on() || from() < KEPT_EACH && c.s.kept_until() > SystemTime::now());
         if room {
-            all.push(KeptConn { id, s: s.clone(), idle: false });
+            all.push(KeptConn { id, from: c.from, s: c.s.socket().clone(), idle: false });
         }
         if room { &self.ok } else { &self.full }.fetch_add(1, Relaxed);
         room
@@ -243,25 +249,25 @@ impl Node {
     }
 }
 
-pub fn start(listener: TcpListener, node: Node) -> Arc<Node> {
+pub fn start(listener: TcpListener, node: Node) -> io::Result<Arc<Node>> {
+    let port = Port::new(listener, "admin", Chan::Admin, tls::MEMBER | tls::OPERATOR)?;
     let node = Arc::new(node);
     let of = node.clone();
-    thread::spawn(move || serve(&listener, &of));
-    node
+    thread::spawn(move || serve(port, &of));
+    Ok(node)
 }
 
-fn serve(listener: &TcpListener, node: &Arc<Node>) {
-    for (id, s) in (0u64..).zip(listener.incoming()) {
-        let Ok(s) = s else {
+fn serve(mut port: Port, node: &Arc<Node>) {
+    for id in 0u64.. {
+        let Ok(mut c) = port.next() else {
             node.accept_fail.fetch_add(1, Relaxed);
             node.half.evict(&mut node.half.all.lock().unwrap());
             thread::sleep(Duration::from_millis(10));
             continue;
         };
-        let s = Arc::new(s);
-        node.half.enter(id, &s);
+        node.half.enter(id, c.s.socket());
         let of = node.clone();
-        if thread::Builder::new().spawn(move || of.connection(id, &s)).is_err() {
+        if thread::Builder::new().spawn(move || of.connection(id, &mut c)).is_err() {
             node.half.leave(id);
         }
     }
@@ -276,7 +282,7 @@ enum Line {
     Gone,
 }
 
-fn read_line(s: &TcpStream) -> Line {
+fn read_line(s: &mut Stream) -> Line {
     let end = Instant::now() + READ;
     let mut line = Vec::new();
     let mut buf = [0u8; 4096];
@@ -285,8 +291,8 @@ fn read_line(s: &TcpStream) -> Line {
         if left.is_zero() {
             return Line::Late(line.len());
         }
-        let _ = s.set_read_timeout(Some(left));
-        match (&*s).read(&mut buf) {
+        let _ = s.socket().set_read_timeout(Some(left));
+        match s.read(&mut buf) {
             Ok(0) => return Line::Gone,
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
@@ -336,7 +342,11 @@ fn kept_request(b: &[u8]) -> Ask {
 }
 
 /// Whether the client sent more, or closed, without waiting for its answer.
-fn stray(s: &TcpStream) -> bool {
+fn stray(s: &Stream) -> bool {
+    if s.holds() {
+        return true;
+    }
+    let s = s.socket();
     let _ = s.set_nonblocking(true);
     let waiting = !matches!(s.peek(&mut [0]), Err(e) if e.kind() == ErrorKind::WouldBlock);
     let _ = s.set_nonblocking(false);
@@ -348,9 +358,9 @@ fn ms(t: Duration) -> f64 {
 }
 
 impl Node {
-    fn connection(&self, id: u64, s: &Arc<TcpStream>) {
+    fn connection(&self, id: u64, c: &mut Accepted) {
         let accepted = Instant::now();
-        let line = read_line(s);
+        let line = read_line(&mut c.s);
         let kept = self.half.leave(id);
         let _serving;
         let reply = match line {
@@ -359,10 +369,10 @@ impl Node {
                     self.kept.proto.fetch_add(1, Relaxed);
                     return;
                 }
-                if self.kept.enter(id, s) {
-                    self.keep(id, s);
+                if self.kept.enter(id, c) {
+                    self.keep(id, c);
                     self.kept.leave(id);
-                    let _ = s.shutdown(Shutdown::Both);
+                    let _ = c.s.socket().shutdown(Shutdown::Both);
                     return;
                 }
                 "NO keep full".into()
@@ -380,28 +390,28 @@ impl Node {
             }
             Line::Gone => return,
         };
-        self.send(id, s, reply);
+        self.send(id, &mut c.s, reply);
     }
 
     /// False if the client did not take all of it.
-    fn send(&self, id: u64, s: &Arc<TcpStream>, reply: String) -> bool {
-        self.out.enter(id, s);
+    fn send(&self, id: u64, s: &mut Stream, reply: String) -> bool {
+        self.out.enter(id, s.socket());
         let out = (reply + "\n").into_bytes();
         let end = Instant::now() + WRITE;
         let mut at = 0;
         let failed = loop {
             let left = end.saturating_duration_since(Instant::now());
-            if at == out.len() || left.is_zero() {
+            if at == out.len() && !s.owes() || left.is_zero() {
                 break false;
             }
-            let _ = s.set_write_timeout(Some(left));
-            match (&**s).write(&out[at..]) {
+            let _ = s.socket().set_write_timeout(Some(left));
+            match s.write(&out[at..]) {
                 Ok(n) => at += n,
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => break true,
             }
         };
-        let ok = at == out.len();
+        let ok = at == out.len() && !s.owes();
         if self.out.leave(id) && !ok {
             if !failed {
                 trace::emit(format_args!("admin_write_timeout sent={at} of={}", out.len()));
@@ -411,13 +421,14 @@ impl Node {
         ok
     }
 
-    fn keep(&self, id: u64, s: &Arc<TcpStream>) {
+    fn keep(&self, id: u64, c: &mut Accepted) {
+        let until = c.s.kept_until();
         let mut reply = "OK keep".to_string();
         let mut serving = None;
         let mut buf = [0u8; 4096];
         loop {
             self.kept.used(id);
-            if !self.send(id, s, reply) {
+            if !self.send(id, &mut c.s, reply) {
                 return;
             }
             drop(serving);
@@ -434,13 +445,13 @@ impl Node {
                     late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
                     return;
                 }
-                let _ = s.set_read_timeout(Some(left));
-                match (&**s).read(&mut buf) {
+                let _ = c.s.socket().set_read_timeout(Some(left));
+                match c.s.read(&mut buf) {
                     Ok(0) => return,
                     Ok(n) => {
                         if got.is_empty() {
                             end = Instant::now() + READ;
-                            if !self.kept.busy(id) {
+                            if !self.kept.busy(id) || !c.s.may_stay(until, "on the admin port") {
                                 return;
                             }
                         }
@@ -465,7 +476,7 @@ impl Node {
             let answer;
             (answer, serving) = self.answer(&line, Instant::now());
             reply = format!("{seq} {answer}");
-            if stray(s) {
+            if stray(&c.s) {
                 self.kept.proto.fetch_add(1, Relaxed);
                 return;
             }
@@ -575,13 +586,14 @@ impl Node {
             format!(" ckpt_slow_shard={i} ckpt_slow_phase={}", gauges::phase_name(s.of("ckpt_phase")))
         });
         let (sync_active, sync_waiting) = p.tokens.now();
+        let cert = if tls::on() { format!(" cert_days={}", tls::cert_days()) } else { String::new() };
         format!(
             "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
              ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
-             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
+             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}{cert}",
             self.role(),
             at(&p.term),
             self.uuid,

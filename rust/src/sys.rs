@@ -65,6 +65,7 @@ pub const EPOLLIN: u32 = 0x1;
 pub const EPOLLOUT: u32 = 0x4;
 pub const EPOLLERR: u32 = 0x8;
 pub const EPOLLHUP: u32 = 0x10;
+pub const EPOLLONESHOT: u32 = 1 << 30;
 const EPOLL_CLOEXEC: i32 = 0o2_000_000;
 const EFD_CLOEXEC_NONBLOCK: i32 = 0o2_004_000;
 const EPOLL_CTL_ADD: i32 = 1;
