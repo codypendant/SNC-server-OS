@@ -227,8 +227,9 @@ struct Standby {
     alone: bool,
     /// How long that is. 0: for ever.
     patience: u64,
-    /// That is over, but the standby may still serve reads.
+    /// That is over, but it may not go on alone: the standby may still serve reads, or there are witnesses.
     blocked: bool,
+    witnessed: bool,
     /// The standby has held everything on this link, or did when it last was asked.
     paired: bool,
     /// It has held everything since this start, so all that was recovered.
@@ -244,8 +245,12 @@ pub struct PairStats {
     /// An OK now stands for both copies; or it waits.
     pub both: bool,
     pub waits: bool,
-    /// It would go on alone, but its standby may still serve reads.
+    /// It would go on alone, but may not.
     pub blocked: bool,
+    /// The standby holds all that is durable here, shown on the link there is.
+    pub ready: bool,
+    /// It came back without what it had acknowledged.
+    pub regressed: bool,
     pub kept_bytes: u64,
     /// Records on this disk that the standby has not acknowledged.
     pub unacked: u64,
@@ -280,7 +285,7 @@ impl Standby {
         }
         let away = self.link.down_since().filter(|_| !self.link.live());
         let overdue = !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience);
-        self.blocked = overdue && now < self.link.lent_until();
+        self.blocked = overdue && (self.witnessed || now < self.link.lent_until());
         if overdue && !self.blocked {
             eprintln!("snc: shard {shard}: standby unreachable, continuing without it");
             self.alone = true;
@@ -1020,6 +1025,7 @@ impl Shard {
         let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens));
         progress.seeds.open(sb);
         progress.is(sb.term, standby, (block.lo, block.hi));
+        progress.record.asked.store(cfg.replica.as_ref().is_some_and(|r| r.witnessed), Relaxed);
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
@@ -1225,22 +1231,33 @@ impl Shard {
         let next = wal.next_lsn();
         self.progress.unproven.fetch_add(1, Relaxed);
         self.progress.keep[usize::from(self.id)].store(1, Relaxed);
-        let (sync, patience) = (to.sync, to.timeout.as_nanos() as u64);
+        let (sync, witnessed, patience) = (to.sync, to.witnessed, to.timeout.as_nanos() as u64);
         let link = Link::new(self.about(), to, next)?;
-        self.pair = Some(Standby { link, sync, alone: false, patience, blocked: false, paired: false, proven: false });
+        self.pair = Some(Standby {
+            link,
+            sync,
+            alone: false,
+            patience,
+            blocked: false,
+            witnessed,
+            paired: false,
+            proven: false,
+        });
         Ok(())
     }
 
     /// None without a standby.
     pub fn pair(&self) -> Option<PairStats> {
         let (p, w) = (self.pair.as_ref()?, self.wal.as_ref()?);
-        let both = p.paired && p.link.keeps_up();
+        let (both, serves) = (p.paired && p.link.keeps_up(), self.authorized());
         Some(PairStats {
             live: p.link.live(),
             alone: p.alone,
-            both: p.holds() && both,
-            waits: p.holds() && !both,
+            both: serves && p.holds() && both,
+            waits: !serves || (p.holds() && !both),
             blocked: p.blocked,
+            ready: p.holds() && !p.blocked && p.link.holds(w.durable_lsn()) && boot_ns() < p.link.lease_until(),
+            regressed: p.link.regressed(),
             kept_bytes: p.link.kept_bytes(),
             unacked: w.durable_lsn().saturating_sub(p.link.acked()),
         })
@@ -1313,11 +1330,19 @@ impl Shard {
         Ok(())
     }
 
-    /// What a node that is no primary answers a client's request, unless it is a read that it may serve now.
-    pub fn standby_refuses(&self, read: bool) -> Option<Status> {
+    /// Whether a primary may serve now. With witnesses, it may once they name it, and then only while no other primary
+    /// can: a standby lets it, or they hold NOT READY (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1).
+    pub fn authorized(&self) -> bool {
+        let Some(p) = self.pair.as_ref().filter(|p| p.witnessed) else { return true };
+        let held = &self.progress.record;
+        held.is_named(self.term) && (held.is_alone(self.term) || boot_ns() < p.link.lease_until())
+    }
+
+    /// What a node that may not serve a client's request answers it.
+    pub fn refuses(&self, read: bool) -> Option<Status> {
         let r = self.receiver.as_ref().filter(|r| read && r.reads() && self.standby);
         match r {
-            _ if !self.is_standby() => None,
+            _ if !self.is_standby() => (!self.authorized()).then_some(Status::Stale),
             None => Some(Status::Standby),
             Some(r) => (!r.may_read()).then_some(Status::Stale),
         }
@@ -1474,7 +1499,7 @@ impl Shard {
             intake_exchange_budget: on * self.intake.budget,
             intake_owner_gate: on,
             intake_link_hold_max: on * 1024, // for links between nodes, which come later
-            intake_gate_open: self.room_for_follow_up().into(),
+            intake_gate_open: self.takes_follow_ups().into(),
             intake_gated: s.gated,
             intake_refused_exchange: s.refused_exchange,
             intake_refused_owner: s.refused_owner,
@@ -2069,11 +2094,11 @@ impl Shard {
         (2 * clients).max(clients + Self::follow_up_need())
     }
 
-    /// Whether the log has room for one more follow-up. They come after clients' requests in the queue for the log but
+    /// Whether one more follow-up may run: this node serves, and the log has room. They come after clients' requests in the queue for the log but
     /// may fill it further, so those never keep them out.
-    fn room_for_follow_up(&self) -> bool {
+    fn takes_follow_ups(&self) -> bool {
         let active = self.wal.as_ref().map_or(0, |w| w.active_bytes() as u64);
-        !self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap()
+        self.authorized() && (!self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap())
     }
 
     /// Runs one.
@@ -2135,7 +2160,7 @@ impl Shard {
             }
         }
         for _ in 0..self.follow_ups.counts().staged {
-            if !self.room_for_follow_up() {
+            if !self.takes_follow_ups() {
                 self.stats.gated += 1;
                 break;
             }

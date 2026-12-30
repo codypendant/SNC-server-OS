@@ -7,6 +7,7 @@ use std::net::{SocketAddrV4, TcpListener};
 use std::path::Path;
 use std::process::{abort, exit};
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::thread;
 
 use snc_core::conn::{Conns, Waker};
@@ -27,10 +28,13 @@ mod control;
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
 mod gauges;
+#[path = "snc_rs_server/witnesses.rs"]
+mod witnesses;
 #[path = "snc_rs_server/worker.rs"]
 mod worker;
 
 use control::{Control, Desks, Timed};
+use witnesses::{Duty, Witnesses};
 
 fn main() {
     // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
@@ -83,7 +87,8 @@ fn main() {
         );
         exit(1);
     }
-    let leases = Leases::from_witnesses(flags.lease_authority, flags.leases);
+    let members = if flags.leases.is_empty() { flags.witnesses.clone() } else { flags.leases };
+    let leases = Leases::from_witnesses(flags.lease_authority, members);
     let allowed = allowed_cpus().unwrap_or_default();
     // Not being able to pin is no error.
     let pin = |s: u16| {
@@ -184,13 +189,13 @@ fn main() {
             });
         let copies = match &replica {
             _ if dir.is_none() => 0,
-            Some(r) if r.sync && r.timeout.is_zero() => 2,
+            Some(r) if r.witnessed || (r.sync && r.timeout.is_zero()) => 2,
             _ => 1,
         };
         let what = admin::Role { copies, primary: replica.is_some() };
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
-        let shared = (desks.clone(), timed.clone(), progress);
-        admin::start(listener, admin::Node::new(uuid, shared, orders.clone(), what, audit, debug, flags.keep))
+        let shared = (desks.clone(), timed.clone(), progress.clone());
+        admin::start(listener, admin::Node::new(uuid.clone(), shared, orders.clone(), what, audit, debug, flags.keep))
     });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
@@ -203,12 +208,24 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
+        let (ask_no_more, stopped) = channel();
+        let duty = (!flags.witnesses.is_empty() && checkpointer.is_some()).then(|| {
+            let endpoint = Some(flags.admin_endpoint).filter(|e| !e.is_empty());
+            let endpoint = endpoint.unwrap_or_else(|| format!("{host}:{}", flags.admin_port));
+            let who = Witnesses { all: flags.witnesses, space: uuid, endpoint, old: false };
+            let duty = Duty::new(who, Desks(desks.clone()), progress);
+            thread::spawn(move || duty.run(stopped))
+        });
         let control = checkpointer.map(|ckpt| {
             let (every, session_ttl_s, desks) = (flags.checkpoint, flags.session_ttl_s, Desks(desks));
             Control { ckpt, every, session_ttl_s, desks, timed, leases, replica }.start()
         });
         while wait_signal() {
             let _ = orders.as_ref().map(|to| to.send(Order::Promote));
+        }
+        drop(ask_no_more);
+        if let Some(d) = duty {
+            let _ = d.join();
         }
         if let Some(c) = control {
             c.stop();
