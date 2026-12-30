@@ -1131,6 +1131,18 @@ fn the_phases_of_a_checkpoint_are_shown_as_the_cxx_engine_shows_them() {
     }
 }
 
+/// A script that starts `bin` with rust/tests/`source` preloaded, and the file STEP beside it named to it.
+fn preloaded(dir: &Path, source: &str, bin: &Path) -> std::path::PathBuf {
+    let sh = dir.join(bin.file_name().unwrap()).with_extension("sh");
+    let so = sh.with_extension("so");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(source);
+    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
+    let [step, so, bin] = [&sh.with_extension("step"), &so, bin].map(|p| p.display().to_string());
+    std::fs::write(&sh, format!("#!/bin/sh\nSTEP={step} LD_PRELOAD={so} exec {bin} \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&sh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    sh
+}
+
 /// What the admin port says of checkpoints that are under way, take turns to sync, or are late.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
@@ -1142,15 +1154,17 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
     let auth = Authority::start(&cxx, &w.path().join("state"));
     for bin in [&*cxx, Path::new(RUST)] {
         let name = bin.display();
+        let slow = preloaded(w.path(), "slow_sync.c", bin);
         for (round, (target, oldest, wanted)) in [
             (
                 "20000",
                 "30000",
-                "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting_peak=1 GAUGES.syncs_inflight=1 \
-                 GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards HEALTH.ckpt=commit \
-                 HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 HEALTH.ckpt_slow_shard=0 \
+                "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting=1 GAUGES.syncs_inflight=1 \
+                 GAUGES.sync_tokens_active_peak=1 GAUGES.sync_tokens_waiting_peak=1 GAUGES.syncs_inflight_peak=1 \
+                 GAUGES.s1.ckpt_sync_state=1 GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards HEALTH.ckpt=commit \
+                 HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 HEALTH.ckpt_sync_waiting=1 HEALTH.ckpt_slow_shard=0 \
                  HEALTH.ckpt_slow_shard=1 HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain \
-                 HEALTH.ckpt_slow_phase=sync HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=syncing \
+                 HEALTH.ckpt_slow_phase=sync HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=token HEALTH.ckpt_slow_sync=syncing \
                  RESOURCES.ckpt_running=1",
             ),
             (
@@ -1170,7 +1184,7 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                 .map(|f| [("T", target), ("M", oldest)].iter().find(|x| x.0 == f).map_or(f, |x| x.1))
                 .collect();
             let dir = w.path().join(bin.file_name().unwrap()).with_extension(round.to_string());
-            let mut e = Client::start_with(bin, &dir, &auth, 2, &flags);
+            let mut e = Client::start_with(&slow, &dir, &auth, 2, &flags);
             let late = round == 1;
             for i in 0..if late { 20 } else { 4 } {
                 e.entry = i % 2;
@@ -2765,15 +2779,9 @@ fn a_clock_step_ends_no_session_early_as_in_the_cxx_engine() {
     let w = TestDir::new("step-w");
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
-    let so = w.path().join("step.so");
-    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/step_clock.c");
-    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
     for (bin, name) in [(&*cxx, "c"), (Path::new(RUST), "r")] {
-        let [step, sh] = ["step", "sh"].map(|n| w.path().join(format!("{name}.{n}")));
-        let text = "#!/bin/sh\nSTEP=STEP_FILE LD_PRELOAD=SO exec BIN \"$@\"\n";
-        let text = text.replace("STEP_FILE", step.to_str().unwrap()).replace("SO ", &format!("{} ", so.display()));
-        std::fs::write(&sh, text.replace("BIN", bin.to_str().unwrap())).unwrap();
-        std::fs::set_permissions(&sh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let sh = preloaded(w.path(), "step_clock.c", bin);
+        let step = sh.with_extension("step");
         let flags = ["--checkpoint-s", "0.1", "--session-ttl-s", "2"];
         let mut e = Client::start_with(&sh, &w.path().join(name), &auth, 1, &flags);
         let started = Instant::now();
