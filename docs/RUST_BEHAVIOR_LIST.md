@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `7a8474a2`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `91fcd0b3`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -81,14 +81,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 61 | 59 | 14 |
-| 1 | 249 | 156 | 68 | 25 |
-| 2 | 148 | 96 | 40 | 12 |
-| 3 | 470 | 105 | 113 | 252 |
+| 1 | 249 | 159 | 65 | 25 |
+| 2 | 148 | 98 | 39 | 11 |
+| 3 | 470 | 134 | 125 | 211 |
 | 4 | 788 | 205 | 51 | 532 |
 | 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 7 | 403 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,723** | **649** | **340** | **1,734** |
+| **Total** | **2,723** | **683** | **348** | **1,692** |
 
 The stage of each row was assigned by rule and by eye.
 
