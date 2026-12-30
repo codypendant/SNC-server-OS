@@ -14,6 +14,7 @@ pub enum Status {
     App = 6,
     TooLarge = 7,
     Overloaded = 9,
+    Standby = 11,
     ReplayedOld = 13,
     NotOwner = 14,
     SessionExpired = 20,

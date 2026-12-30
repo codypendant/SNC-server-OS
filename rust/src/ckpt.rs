@@ -227,6 +227,8 @@ pub struct Progress {
     /// Where a start now would begin to read each stream; 0 without a space on disk.
     pub start_lsn: Vec<AtomicU64>,
     pub tokens: Arc<SyncTokens>,
+    /// Of a standby, the highest lease of an ID that it was sent.
+    pub(crate) lease_seen: AtomicU64,
 }
 
 impl Progress {
@@ -351,6 +353,8 @@ impl Checkpointer {
         }
         t[1] = now_ns();
         p.phase.store(2, Relaxed);
+        // A checkpoint lets go of the records of deleted objects, and their IDs are never given out again.
+        self.sb.next_lease = self.sb.next_lease.max(p.lease_seen.load(Relaxed) + 1);
         let r = commit(&self.dir, &mut self.sb, self.epoch, &at, &mut parts);
         r.unwrap_or_else(|e| fatal("checkpoint", e));
         t[2] = now_ns();

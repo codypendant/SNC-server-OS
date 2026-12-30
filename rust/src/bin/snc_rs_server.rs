@@ -40,7 +40,12 @@ fn main() {
     }));
     let flags = flags::parse(std::env::args_os().skip(1));
     let (host, port, dir) = (flags.host, flags.port, flags.data_dir.as_deref());
-    say(format_args!("snc_server: listening on {host}, loopback only (--host)"));
+    let standby_at = if flags.standby_host_given {
+        format!(", standby replication on {}", flags.standby_host)
+    } else {
+        String::new()
+    };
+    say(format_args!("snc_server: listening on {host}, loopback only (--host){standby_at}"));
     // Before any thread starts, so each inherits it.
     block_stop_signals();
     // The ports come before the directory: a start that cannot have them makes nothing.
@@ -56,7 +61,21 @@ fn main() {
         .zip(&wakers)
         .map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|(call, e)| die(call, e)))
         .collect();
-    if flags.space_uuid && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized))) {
+    let standby = flags.standby;
+    let links = standby.into_iter().flat_map(|base| (0..flags.shards).map(move |s| base.wrapping_add(s)));
+    let links: Vec<TcpListener> = links
+        .map(|p| {
+            let at = (flags.standby_host, p);
+            TcpListener::bind(at).unwrap_or_else(|e| {
+                eprintln!("snc_server: not started: standby cannot listen on {}:{p}: {}", at.0, strerror(&e));
+                exit(1)
+            })
+        })
+        .collect();
+    if flags.space_uuid.is_some()
+        && standby.is_none()
+        && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized)))
+    {
         eprintln!(
             "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
              placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports"
@@ -80,6 +99,8 @@ fn main() {
         intake: flags.intake,
         ckpt: flags.ckpt,
         rebind: flags.rebind,
+        standby: standby.is_some(),
+        uuid: flags.space_uuid,
         ..Config::default()
     };
     let notify = |s: u16| {
@@ -90,7 +111,7 @@ fn main() {
         Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).map(|(c, all)| (Some(c), all)),
         None => Shard::in_memory(&leases, flags.shards, flags.ckpt, flags.intake).map(|all| (None, all)),
     };
-    let (checkpointer, shards) = opened.unwrap_or_else(|e| refuse(e, dir));
+    let (checkpointer, mut shards) = opened.unwrap_or_else(|e| refuse(e, dir));
     if let Some((took, remapped)) = checkpointer.as_ref().and_then(|c| Some((c.first?, c.remapped))) {
         let why = if remapped { " (shard count changed)" } else { "" };
         say(format_args!("recovery: checkpoint before serving{why} in {:.2}s", took.as_secs_f64()));
@@ -125,7 +146,13 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if dir.is_some() {
-        say(format_args!("space uuid {uuid}"));
+        let role = standby.map_or(String::new(), |p| {
+            format!("  standby, listening on {p}-{}", u32::from(p) + u32::from(flags.shards) - 1)
+        });
+        say(format_args!("space uuid {uuid}{role}"));
+        for (s, l) in shards.iter_mut().zip(links) {
+            s.listen(l).unwrap_or_else(|e| die("the replication listener", e));
+        }
     }
     let (leases, term, progress) = (shards[0].lease_block(), shards[0].term(), shards[0].progress().clone());
     let cfg = worker::Config {
@@ -145,10 +172,10 @@ fn main() {
                 eprintln!("cannot listen on admin port {host}:{at}: {}", strerror(&e));
                 exit(1)
             });
-        let durable = dir.is_some();
+        let what = (dir.is_some(), standby.is_some());
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress);
-        admin::start(listener, admin::Node::new((uuid, term), leases, shared, durable, audit, debug, flags.keep))
+        admin::start(listener, admin::Node::new((uuid, term), leases, shared, what, audit, debug, flags.keep))
     });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {

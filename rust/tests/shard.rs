@@ -301,7 +301,7 @@ fn state_this_engine_would_ignore_is_refused_and_left_alone() {
         let opened = Shard::open_with(d.path(), &leases(), &seg(SEG));
         assert!(before == snapshot(d.path()), "{n}: the refusal changed the directory");
         match opened {
-            Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
+            Err(OpenError::Unsupported(m)) => assert!(m.contains(n), "{m}"),
             r => panic!("{n}: {:?}", r.map(|_| ())),
         }
         std::fs::remove_file(&p).unwrap();

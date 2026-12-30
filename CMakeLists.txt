@@ -206,6 +206,8 @@ if(PYTHON3)
   add_test(NAME test_missing_log COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_missing_log.py ${CMAKE_BINARY_DIR})
   # A retry is bound to its request; a refund waits for the delete it reports (docs/RUST_STAGE3_DESIGN.md).
   add_test(NAME test_retry_refund COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_retry_refund.py ${CMAKE_BINARY_DIR})
+  # A standby and a primary made of bytes: every Hello, stray connections, records, bounded memory (AFR-R-15).
+  add_test(NAME test_standby_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_standby_link.py ${CMAKE_BINARY_DIR})
   # Room for refunds, and a received transfer whose source is gone (docs/TRANSFERS.md).
   add_test(NAME test_transfer_room COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_transfer_room.py ${CMAKE_BINARY_DIR})
   # LB-T4, T4b, T4c: one node on one witness grows to a pair.

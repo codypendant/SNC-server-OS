@@ -193,7 +193,7 @@ pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ha-hold", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["ha-hold", "links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
