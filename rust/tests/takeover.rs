@@ -19,6 +19,7 @@ use snc_core::testdir::{TestDir, free_ports};
 use snc_core::{ObjectId, Status};
 
 const SEQUENCED: u8 = 4;
+const OPEN: u8 = 7;
 const START: i64 = 1_000_000;
 
 /// Two nodes that have either role in turn, each its own engine.
@@ -414,6 +415,34 @@ fn a_primary_that_does_not_wait_lets_its_standby_serve_no_reads() {
             let r = call(&mut there, frame(1, 0, OP_GET_BALANCE, 0, c.accounts[0].0, 0, &[]));
             assert_eq!(r.status, Status::Stale as u16);
         }
+    }
+}
+
+/// However long nobody used a session, its client has the whole time to live to come back to a new primary.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_takeover_ends_no_session_early() {
+    for bins in [[rust_bin(), cxx_bin()], [cxx_bin(), rust_bin()]] {
+        let all = Two::new("take-ttl", bins);
+        let p = all.start(0, &[]);
+        let (links, from) = (all.ports[1][1].to_string(), format!("127.0.0.1:{}", all.ports[0][2]));
+        let id = uuid(&p);
+        let flags = ["--standby", &links, "--space-uuid", &id, "--seed-from", &from, "--session-ttl-s", "2"];
+        let s = all.start_with(1, &["--replica-timeout-ms", "300", "--accept-acked-write-loss"], &flags);
+        until(&p, "live=2");
+        let mut c = TcpStream::connect(("127.0.0.1", p.port)).unwrap();
+        let session = call(&mut c, frame(OPEN, 0, 0, 0, ObjectId::NULL, 0, &[])).id;
+        sleep(Duration::from_millis(2500));
+        drop(p);
+        let start = Instant::now();
+        promote(&s);
+        let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        // A read of the session itself: of the wrong type while it is there.
+        while call(&mut c, frame(1, 0, OP_GET, 0, session, 0, &[])).status == Status::TypeMismatch as u16 {
+            assert!(start.elapsed() < Duration::from_secs(10), "never");
+            sleep(Duration::from_millis(10));
+        }
+        assert!(start.elapsed() > Duration::from_secs(2), "after {:?}", start.elapsed());
     }
 }
 

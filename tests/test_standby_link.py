@@ -581,6 +581,19 @@ def case_clients(work, auth):
     return n
 
 
+def case_reduced(work, auth):
+    """Two copies are kept only while the primary that proved the pair is there."""
+    n = Standby(work, auth, "--replica-of", f"127.0.0.1:{free_ports(1)[0]}", "--replica-timeout-ms", "0")
+    said = lambda: tuple(n.status()[k] for k in ("min_copies", "live", "proven", "reduced"))
+    s, _ = n.connect()
+    assert said() == ("2", "1", "0", "1"), said()
+    s.sendall(frame(kind=PROVEN))
+    assert pinged(s, 9) and said() == ("2", "1", "1", "0"), said()
+    s.close()
+    fc.wait(lambda: said() == ("2", "0", "1", "1"), f"its primary is gone: {said()}")
+    return n
+
+
 def promoted(n, how="PROMOTE"):
     """How long that took."""
     since = time.monotonic()
@@ -618,7 +631,10 @@ def case_promote(work, auth):
     auth.proc.send_signal(signal.SIGCONT)
     assert balance(n.port, mine)[0] == E_STANDBY
     assert pinged(other, 8)
-    took = promoted(n)
+    since = time.monotonic()
+    fc.wait(lambda: n.ask("PROMOTE") == "OK", "OK")
+    promoted(n)  # asked again while the first waits
+    took = time.monotonic() - since
     assert 0.9 < took < 3, took
     assert closed(s) and closed(other)
     st = n.status()
@@ -636,7 +652,8 @@ def case_promote(work, auth):
     assert n.ask("PROMOTE") == n.ask("PROMOTE 1") == "NO not a standby"
     n.proc.send_signal(signal.SIGUSR1)
     assert open(f"{work}/d/role").read().startswith("primary")
-    assert re.search(r"^promoted to primary: term 1, in [0-9.]+s$", n.text(), re.M), n.text()
+    assert len(re.findall(r"^promoted to primary: term 1, in [0-9.]+s$", n.text(), re.M)) == 1, n.text()
+    assert n.status()["term"] == "1"
     return n
 
 
