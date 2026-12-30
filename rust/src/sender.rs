@@ -333,6 +333,59 @@ fn reader(about: About, most: u64, cpus: Vec<usize>, jobs: Receiver<Arc<Job>>, w
     }
 }
 
+fn hello(about: &About) -> Vec<u8> {
+    let history = about.line.known.lock().unwrap().history.expect("a primary has one");
+    let hello = [
+        &MAGIC[..],
+        &about.uuid,
+        &about.shard.to_le_bytes(),
+        &about.shards.to_le_bytes(),
+        &about.slot_crc.to_le_bytes(),
+        &about.term.to_le_bytes(),
+        &history,
+        &about.line.authority.to_le_bytes(),
+    ]
+    .concat();
+    assert_eq!(hello.len(), HELLO);
+    hello
+}
+
+/// How a standby's shard answers a Hello.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Greeting {
+    pub status: u32,
+    pub next_lsn: u64,
+    /// Of the record before that; 0: it does not know.
+    pub last_crc: u32,
+}
+
+/// One Hello, on a connection that then goes. None: no answer.
+pub(crate) fn greet(about: &About, to: &Replica, patience: Duration) -> Option<Greeting> {
+    let mut s = dial(&to.host, to.port.wrapping_add(about.shard), patience).ok()?;
+    s.set_read_timeout(Some(patience)).and_then(|_| s.write_all(&hello(about))).ok()?;
+    let mut a = [0; 32];
+    s.read_exact(&mut a).ok().filter(|_| a[..8] == *MAGIC)?;
+    Some(Greeting { status: u32_at(&a, 8), next_lsn: le64(&a[16..]), last_crc: u32_at(&a, 12) })
+}
+
+fn dial(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, NoLink> {
+    let since = boot_ns();
+    let gone = |_| NoLink::Gone;
+    let all = (host, port).to_socket_addrs().map_err(gone)?;
+    let v4 = |a| if let SocketAddr::V4(a) = a { Some(a) } else { None };
+    let at = all.filter_map(v4).next().ok_or(NoLink::Gone)?;
+    if !at.ip().is_loopback() {
+        return Err(NoLink::NotLoopback(*at.ip()));
+    }
+    let s = if timeout.is_zero() { TcpStream::connect(at) } else { TcpStream::connect_timeout(&at.into(), timeout) };
+    let s = s.map_err(|e| match e.kind() {
+        ErrorKind::TimedOut if !timeout.is_zero() => NoLink::Silent { since, what: "did not answer the dial" },
+        _ => NoLink::Gone,
+    })?;
+    s.set_nodelay(true).map_err(gone)?;
+    Ok(s)
+}
+
 /// Connects and says Hello, each time it is asked to.
 fn dialer(
     (host, port): (String, u16),
@@ -342,26 +395,13 @@ fn dialer(
     done: mpsc::Sender<Result<TcpStream, NoLink>>,
     waker: Waker,
 ) {
-    let dial = || -> Result<TcpStream, NoLink> {
-        let since = boot_ns();
-        let gone = |_| NoLink::Gone;
-        let all = (host.as_str(), port).to_socket_addrs().map_err(gone)?;
-        let v4 = |a| if let SocketAddr::V4(a) = a { Some(a) } else { None };
-        let at = all.filter_map(v4).next().ok_or(NoLink::Gone)?;
-        if !at.ip().is_loopback() {
-            return Err(NoLink::NotLoopback(*at.ip()));
-        }
-        let s =
-            if timeout.is_zero() { TcpStream::connect(at) } else { TcpStream::connect_timeout(&at.into(), timeout) };
-        let mut s = s.map_err(|e| match e.kind() {
-            ErrorKind::TimedOut if !timeout.is_zero() => NoLink::Silent { since, what: "did not answer the dial" },
-            _ => NoLink::Gone,
-        })?;
+    let greet = || {
+        let mut s = dial(&host, port, timeout)?;
         // A new connection has room for it.
-        s.set_nodelay(true).and_then(|_| s.write_all(&hello)).and_then(|_| s.set_nonblocking(true)).map_err(gone)?;
+        s.write_all(&hello).and_then(|_| s.set_nonblocking(true)).map_err(|_| NoLink::Gone)?;
         Ok(s)
     };
-    while asked.recv().is_ok() && done.send(dial()).is_ok() {
+    while asked.recv().is_ok() && done.send(greet()).is_ok() {
         waker.wake();
     }
 }
@@ -450,19 +490,7 @@ impl Sender {
     pub fn new(about: About, to: Replica, next: u64) -> io::Result<Sender> {
         let (epoll, waker) = (Epoll::new()?, Waker::new()?);
         epoll.add(waker.fd(), EPOLLIN, 0)?;
-        let history = about.line.known.lock().unwrap().history.expect("a primary has one");
-        let hello = [
-            &MAGIC[..],
-            &about.uuid,
-            &about.shard.to_le_bytes(),
-            &about.shards.to_le_bytes(),
-            &about.slot_crc.to_le_bytes(),
-            &about.term.to_le_bytes(),
-            &history,
-            &about.line.authority.to_le_bytes(),
-        ]
-        .concat();
-        assert_eq!(hello.len(), HELLO);
+        let hello = hello(&about);
         let (dial, asked) = channel();
         let (done, dialed) = channel();
         let (at, timeout, wake) = ((to.host.clone(), to.port.wrapping_add(about.shard)), to.timeout, waker.clone());

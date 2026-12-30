@@ -131,6 +131,14 @@ pub fn write_fence(dir: &Path, adopt: bool) -> io::Result<()> {
     put(dir, "io_fence", &[&FENCE_MAGIC[..], &crc32c(FENCE_MAGIC).to_le_bytes()].concat())
 }
 
+/// Why this node may not start until an operator has looked.
+pub fn hold(at: &Path, why: &str) -> io::Result<()> {
+    let mut f = File::create(at)?;
+    f.write_all(format!("conflict with the standby: {why}\n").as_bytes())?;
+    f.sync_all()?;
+    sync_dir(at.parent().expect("a file in the data directory"))
+}
+
 pub fn write_role(dir: &Path, standby: bool) -> io::Result<()> {
     put(dir, "role", if standby { STANDBY } else { PRIMARY })
 }
@@ -143,13 +151,17 @@ fn role(dir: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// Whether the directory is a primary's own. A missing or unreadable role may hide a standby.
-pub fn is_primary(dir: &Path) -> bool {
-    role(dir).is_some_and(|r| r == PRIMARY)
+pub fn role_name(dir: &Path) -> &'static str {
+    match role(dir).as_deref() {
+        None => "missing",
+        Some(PRIMARY) => "primary",
+        Some(STANDBY) => "standby",
+        Some(_) => "malformed",
+    }
 }
 
 pub fn is_standby(dir: &Path) -> bool {
-    role(dir).is_some_and(|r| r == STANDBY)
+    role_name(dir) == "standby"
 }
 
 /// No role, or one that init of that role leaves behind: it may run.

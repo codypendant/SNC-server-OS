@@ -11,7 +11,7 @@ use snc_core::lease::Leases;
 use snc_core::{Checkpointer, OpenError, Order, Replica, Shard, Team, boot_ns, now_s};
 
 use crate::say;
-use crate::witnesses::Witnesses;
+use crate::witnesses::{PATIENCE, Witnesses};
 use crate::worker::Desk;
 
 /// What RESOURCES says of the checkpoints.
@@ -112,7 +112,7 @@ impl Control {
         if !force && !is_proven(&self.desks) {
             return Err(UNPROVEN.into());
         }
-        let n = who.record()?;
+        let n = who.record(PATIENCE)?;
         let here = n.here && n.space == who.space && n.term == term;
         here.then_some(()).ok_or_else(|| format!("the witnesses do not name this node primary at term {term}"))
     }

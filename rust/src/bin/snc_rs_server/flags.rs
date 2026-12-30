@@ -20,11 +20,8 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
-    ("--rejoin", true, "seeding"),
-    ("--resume-single-copy", true, "witnesses"),
     ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
     ("--control", true, "clusters"), ("--node-id", true, "clusters"),
     ("--links-generation-file", true, "clusters"), ("--links-generation-min", true, "clusters"),
@@ -93,6 +90,25 @@ pub struct Flags {
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
     pub rebind: Option<Rebind>,
+    pub rejoin: Option<Rejoin>,
+    /// The term that an operator lets this node serve alone.
+    pub resume: Option<u64>,
+    pub adopt: Option<Role>,
+}
+
+/// The other node of the pair, which may have become the primary.
+pub struct Rejoin {
+    /// Where this one then listens for it.
+    pub port: u16,
+    pub admin: SocketAddr,
+    /// HOST:PORT that it sends its checkpoint from.
+    pub seed: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Primary,
+    Standby,
 }
 
 fn refuse(why: &str) -> ! {
@@ -141,6 +157,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         leases: Vec::new(),
         lease_authority: 0,
         rebind: None,
+        rejoin: None,
+        resume: None,
+        adopt: None,
     };
     let mut shards = 0;
     let mut standby_host = None;
@@ -270,6 +289,24 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 let to = if k == "--witness" { &mut witnesses } else { &mut leases };
                 *to = members(&val()).unwrap_or_else(|| refuse(&format!("{k} takes [NAME@]HOST:PORT[,...]")));
             }
+            "--rejoin" => {
+                let usage = "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED";
+                f.rejoin = Some(rejoin(&val()).unwrap_or_else(|| refuse(usage)));
+            }
+            "--resume-single-copy" => {
+                let v = val();
+                f.resume = number(&v).filter(|&t| t != u64::MAX);
+                if f.resume.is_none() {
+                    refuse(&format!("--resume-single-copy takes a term (a whole unsigned number), not '{v}'"));
+                }
+            }
+            "--adopt-role" => {
+                f.adopt = Some(match val().as_str() {
+                    "primary" => Role::Primary,
+                    "standby" => Role::Standby,
+                    _ => refuse("--adopt-role takes primary or standby"),
+                });
+            }
             "--admin-endpoint" => f.admin_endpoint = val(),
             "--lease-authority" => {
                 let v = val();
@@ -324,10 +361,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged \
              writes (AFR-R-10)",
         );
-    }
-    let made = |d: &PathBuf| ["superblock.a", "superblock.b"].iter().any(|f| d.join(f).exists());
-    if replica.witnessed && f.standby.is_none() && f.data_dir.as_ref().is_some_and(made) {
-        not_built("a restart with --witness", "restart check");
     }
     if !replica.host.is_empty() {
         if !replica.witnessed && (!replica.sync || !replica.timeout.is_zero()) {
@@ -513,14 +546,24 @@ fn members(list: &str) -> Option<Vec<(String, u16)>> {
         .collect()
 }
 
+fn rejoin(v: &str) -> Option<Rejoin> {
+    let one = |v: &str| members(v)?.into_iter().next();
+    let (port, rest) = v.split_once(',')?;
+    let (admin, seed) = rest.split_once(',')?;
+    let (port, admin, (host, seeds)) = (one(&format!("here:{port}"))?.1, one(admin)?, one(seed)?);
+    resolved(&host)?;
+    Some(Rejoin { port, admin: dialed(&admin.0, admin.1), seed: format!("{host}:{seeds}") })
+}
+
+fn resolved(host: &str) -> Option<Ipv4Addr> {
+    (host, 0).to_socket_addrs().ok()?.find_map(|a| match a {
+        SocketAddr::V4(a) => Some(*a.ip()),
+        SocketAddr::V6(_) => None,
+    })
+}
+
 fn dialed(host: &str, port: u16) -> SocketAddr {
-    let ip = (host, port).to_socket_addrs().ok().and_then(|mut a| {
-        a.find_map(|a| match a {
-            SocketAddr::V4(a) => Some(*a.ip()),
-            SocketAddr::V6(_) => None,
-        })
-    });
-    let why = match ip {
+    let why = match resolved(host) {
         None => "does not resolve to an IPv4 address",
         Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
         Some(ip) => return (ip, port).into(),

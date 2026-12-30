@@ -40,6 +40,15 @@ pub struct Superblock {
 }
 
 impl Superblock {
+    /// Every directory that this build writes has its role on record.
+    pub fn track_role(&mut self) {
+        self.flags |= ROLE_TRACKED;
+    }
+
+    pub fn tracks_role(&self) -> bool {
+        self.flags & ROLE_TRACKED != 0
+    }
+
     pub(crate) fn new(uuid: [u8; 16]) -> Superblock {
         Superblock {
             flags: ROLE_TRACKED,
@@ -193,7 +202,7 @@ pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ha-hold", "links_generation", "node", "placement"] {
+    for n in ["links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}

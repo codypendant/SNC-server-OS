@@ -19,9 +19,9 @@ use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
-use crate::replica::{About, Line, LinkStats, Receiver};
+use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
 use crate::seed;
-use crate::sender::{LEASE, Replica, Sender as Link};
+use crate::sender::{Greeting, LEASE, Replica, Sender as Link, greet};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
 use crate::sys::boot_ns;
@@ -341,6 +341,36 @@ pub struct Config {
     pub seed_from: Option<String>,
     /// The space a new directory joins; None: a new one.
     pub uuid: Option<[u8; 16]>,
+    /// Refuse a space that is there after all: nobody compared it with its standby's.
+    pub expect_new: bool,
+    /// Whether a primary may start, by what its standby answered for each shard. It ends the process if not.
+    pub compared: Option<Compared>,
+    /// What the operator says that a directory without a role is.
+    pub adopt: Option<Adopt>,
+}
+
+pub type Compared = Arc<dyn Fn(&[Probe]) + Send + Sync>;
+
+/// How long each shard of a standby has to answer that.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// A shard here and its standby's (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Probe {
+    pub next_lsn: u64,
+    /// None: it did not answer.
+    pub standby: Option<Greeting>,
+    /// The checksum here of the last record there; None: that record is not here.
+    pub here: Option<u32>,
+}
+
+/// Whether a space of that ID and term may be adopted as a primary's.
+pub type Judge = Arc<dyn Fn(&[u8; 16], u64) -> Result<(), String> + Send + Sync>;
+
+#[derive(Clone)]
+pub enum Adopt {
+    Primary(Judge),
+    Standby,
 }
 
 /// After a refound (docs/AFR_AUTHORITY_REFOUND.md 4.2): a directory that took its blocks from `old`, and used none at or
@@ -415,6 +445,9 @@ impl Default for Config {
             seeds: None,
             seed_from: None,
             uuid: None,
+            expect_new: false,
+            compared: None,
+            adopt: None,
         }
     }
 }
@@ -535,6 +568,82 @@ fn never_served(dir: &Path, sb: &Superblock) -> Result<bool, OpenError> {
         }
     }
     Ok(true)
+}
+
+fn slot_crc(shards: u16, epoch: u32) -> u32 {
+    let owners: Vec<u8> = (0..SLOTS as u16).flat_map(|slot| (slot % shards).to_le_bytes()).collect();
+    crc32c_from(u32::from(shards).wrapping_add(epoch - 1), &owners)
+}
+
+fn crc_of(about: &About, lsn: u64) -> Option<u32> {
+    let mut crc = None;
+    wal::read_range(&about.line.dir, about.shard, &about.uuid, lsn, lsn + 1, |r, at, _| {
+        crc = (at == lsn).then(|| u32_at(r, 0));
+        true
+    });
+    crc
+}
+
+pub(crate) fn one_copy(dir: &Path) -> OpenError {
+    OpenError::Unsupported(format!(
+        "a superblock copy in {} is missing or damaged, and a first lease block needs both (AD-2): if it is a standby \
+         whose role file reads \"standby\", restart it once as one to rewrite it; otherwise reseed it",
+        dir.display()
+    ))
+}
+
+/// The operator names the role of a directory from before roles, never another than the one on record
+/// (docs/LEGACY_ROLE.md).
+fn may_adopt(dir: &Path, adopt: &Adopt, standby: bool) -> Result<(), OpenError> {
+    let want = match adopt {
+        Adopt::Primary(_) if standby => {
+            return Err(OpenError::Unsupported("--adopt-role primary contradicts --standby".into()));
+        }
+        Adopt::Standby if !standby => {
+            return Err(OpenError::Unsupported(
+                "--adopt-role standby needs --standby (it adopts the directory to run as a standby)".into(),
+            ));
+        }
+        Adopt::Primary(_) => "primary",
+        Adopt::Standby => "standby",
+    };
+    let Some(sb) = read_superblock(dir)? else {
+        let why = format!("--adopt-role: {} has no superblock (nothing to adopt)", dir.display());
+        return Err(OpenError::Unsupported(why));
+    };
+    let role = node::role_name(dir);
+    if (role != "missing" || sb.tracks_role()) && role != want {
+        return Err(OpenError::Unsupported(format!(
+            "--adopt-role {want}: data directory {} already has role {role} (a recorded role is never overridden)",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Whether a primary may start on what was a standby's, or may have been.
+fn take_over(dir: &Path, cfg: &Config, sb: &Superblock, legacy: bool, verified: Option<u64>) -> Result<(), OpenError> {
+    if !legacy {
+        return verified.map(drop).ok_or_else(|| {
+            OpenError::Unsupported(
+                "this data directory may hold a standby's records and never verified its lease authority with a \
+                 primary: it does not start as a primary"
+                    .into(),
+            )
+        });
+    }
+    let Some(Adopt::Primary(judge)) = &cfg.adopt else {
+        return Err(OpenError::Unsupported(format!(
+            "legacy data directory {}: no role file and no role tracking (written by a binary from before role files), \
+             so it may hold a standby's prefix and does not start as a primary. Start it once with --standby \
+             [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's \
+             own disk (checked against the group's other members, then started through the start barrier)",
+            dir.display()
+        )));
+    };
+    judge(&sb.uuid, sb.term).map_err(OpenError::Unsupported)?;
+    eprintln!("snc: legacy data directory adopted as a primary's; start barrier before serving");
+    Ok(())
 }
 
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
@@ -664,9 +773,13 @@ fn recover_stream(
     Ok((objects, wal::ScanEnd { max_lease, ..end }))
 }
 
+pub fn read_superblock(dir: &Path) -> Result<Option<Superblock>, OpenError> {
+    space::read(dir).map_err(OpenError::Corrupt)
+}
+
 /// The newest there is, of a directory that was served.
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
-    match space::read(dir).map_err(OpenError::Corrupt)? {
+    match read_superblock(dir)? {
         Some(sb) => Ok(sb),
         None if !unfinished_init(dir, false)? => {
             if fs::symlink_metadata(dir.join("wal")).is_ok() {
@@ -836,6 +949,14 @@ impl Shard {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
+        if let Some(a) = &cfg.adopt {
+            may_adopt(dir, a, cfg.standby)?;
+        }
+        if cfg.expect_new && read_superblock(dir)?.is_some() {
+            return Err(OpenError::Unsupported(
+                "a superblock appeared after the restart checks found none; not checked against the standby".into(),
+            ));
+        }
         let seeded = match &cfg.seed_from {
             Some(from) if matches!(space::read(dir), Ok(None)) => {
                 let wal = fs::symlink_metadata(dir.join("wal")).is_ok();
@@ -892,25 +1013,38 @@ impl Shard {
         wal::streams(dir)?;
         refuse_counter(&sb)?;
         let verified = if entering { None } else { node::read_authority(dir)? };
-        if !standby && !node::is_primary(dir) {
-            let why = match verified {
-                Some(_) => "this data directory was a standby's: a start as a primary is not built yet for one",
-                None => {
-                    "this data directory may hold a standby's records and never verified its lease authority with a \
-                     primary: it does not start as a primary"
-                }
-            };
-            return Err(OpenError::Unsupported(why.into()));
-        }
         let rebind = rebinds(cfg, &sb, verified)?;
-        let fresh =
-            sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1 && (!standby || sb.active_ckpt == 0);
+        // It was a standby's, or may have been: it is a primary's once all it recovered is served as one.
+        let role = node::role_name(dir);
+        let taking_over = !standby && role != "primary";
+        let legacy = taking_over && role == "missing" && !sb.tracks_role();
+        if taking_over {
+            take_over(dir, cfg, &sb, legacy, verified)?;
+            eprintln!("snc: data directory role {role}: start barrier before serving");
+            if let Some(a) = verified {
+                if sb.lease_authority != 0 && sb.lease_authority != a {
+                    return Err(OpenError::Lease(
+                        "the lease authority is not the one this directory took blocks from".into(),
+                    ));
+                }
+                sb.lease_authority = a;
+            }
+        }
+        let fresh = !taking_over
+            && sb.lease_hi == 0
+            && sb.lease_authority == 0
+            && sb.next_lease == 1
+            && (!standby || sb.active_ckpt == 0);
         if standby {
             let on_record = [sb.lease_authority, verified.unwrap_or(0)];
             let ok = |a: u64| a == 0 || a == leases.authority() || rebind.is_some_and(|r| r.old == a);
             if !on_record.into_iter().all(ok) {
                 let why = "the lease authority is not the one this directory took blocks from";
                 return Err(OpenError::Lease(why.into()));
+            }
+        } else if taking_over && sb.lease_hi == 0 {
+            if !space::both_copies(dir)? {
+                return Err(one_copy(dir));
             }
         } else if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
             return Err(OpenError::Lease(
@@ -988,8 +1122,32 @@ impl Shard {
             .map(|(s, (_, end))| (end.hole, if s < shards { end.next_lsn } else { 1 })) // that stream goes
             .collect();
         let history = node::open_history(dir, history, fresh, remapped, standby, &ends)?;
+        let of_history = history;
+        let line = |orders| Arc::new(Line::new(dir, leases.authority(), of_history, verified.is_some(), orders));
+        let replica = cfg.replica.as_ref().filter(|_| !standby); // a standby's is for after its promotion
+        if let (Some(compared), Some(to)) = (&cfg.compared, replica) {
+            let line = line(channel().0);
+            let probe = |shard| {
+                let about = About {
+                    uuid: sb.uuid,
+                    shard,
+                    shards,
+                    slot_crc: slot_crc(shards, epoch),
+                    term: sb.term,
+                    line: line.clone(),
+                };
+                let next_lsn = ends.get(usize::from(shard)).map_or(1, |e| e.1);
+                let standby = greet(&about, to, PATIENCE);
+                let last = standby.filter(|g| g.status == 0 && (2..=next_lsn).contains(&g.next_lsn));
+                Probe { next_lsn, standby, here: last.and_then(|g| crc_of(&about, g.next_lsn - 1)) }
+            };
+            compared(&(0..shards).map(probe).collect::<Vec<_>>());
+        }
         if entering {
             node::enter_standby(dir)?;
+        }
+        if !legacy {
+            sb.track_role();
         }
         match block {
             Some(b) => sb.hold(b, shards),
@@ -1004,7 +1162,7 @@ impl Shard {
             eprintln!("snc: lease authority rebound to {:016x}", r.new);
         }
         let (orders, asked) = channel();
-        let line = Arc::new(Line::new(dir, leases.authority(), history, verified.is_some(), orders));
+        let line = line(orders);
         let block = block.unwrap_or(Block { lo: sb.lease_lo, hi: sb.lease_hi, authority: sb.lease_authority });
         space::write(dir, &mut sb)?;
         // Only now is the superblock that names the checkpoint surely on disk.
@@ -1030,8 +1188,7 @@ impl Shard {
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
-        let replica = cfg.replica.as_ref().filter(|_| !standby); // a standby's is for after its promotion
-        if replica.is_some() {
+        if replica.is_some() || taking_over {
             // What the last run of this primary let its standby serve may last that long.
             thread::sleep(Duration::from_nanos(LEASE).saturating_sub(began.elapsed()));
         }
@@ -1100,6 +1257,14 @@ impl Shard {
         (shards..was).try_for_each(|s| wal::remove_stream(dir, s))?;
         if let Some(at) = cfg.seeds {
             seed::serve(at, dir, line, all[0].progress.clone())?;
+        }
+        if taking_over {
+            if legacy {
+                checkpointer.sb.track_role();
+                space::write(dir, &mut checkpointer.sb)?;
+            }
+            node::write_role(dir, false)?;
+            eprintln!("snc: start barrier done: serving as a primary");
         }
         checkpointer.first = before_serving;
         checkpointer.remapped = remapped;
@@ -1313,12 +1478,11 @@ impl Shard {
     }
 
     fn about(&self) -> About {
-        let owners: Vec<u8> = (0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()).collect();
         About {
             uuid: self.space_uuid(),
             shard: self.id,
             shards: self.shards,
-            slot_crc: crc32c_from(u32::from(self.shards).wrapping_add(self.map_epoch - 1), &owners),
+            slot_crc: slot_crc(self.shards, self.map_epoch),
             term: self.term,
             line: self.line.clone().expect("a space on disk"),
         }

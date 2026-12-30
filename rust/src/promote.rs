@@ -10,7 +10,7 @@ use crate::ckpt::Checkpointer;
 use crate::lease::Leases;
 use crate::node;
 use crate::sender::Replica;
-use crate::shard::{OpenError, Shard, refuse_counter};
+use crate::shard::{OpenError, Shard, one_copy, refuse_counter};
 use crate::space;
 use crate::sys::boot_ns;
 use crate::wal::fatal;
@@ -70,11 +70,7 @@ impl Checkpointer {
         };
         refuse_counter(&self.sb)?;
         if !space::both_copies(&self.dir)? {
-            return Err(OpenError::Unsupported(format!(
-                "a superblock copy in {} is missing or damaged, and a first lease block needs both (AD-2): if it is a \
-                 standby whose role file reads \"standby\", restart it once as one to rewrite it; otherwise reseed it",
-                self.dir.display()
-            )));
+            return Err(one_copy(&self.dir));
         }
         if !self.line.known.lock().unwrap().verified {
             return refuse(

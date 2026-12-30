@@ -43,27 +43,27 @@ pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
 #[doc(hidden)]
-pub use node::{open_history, read_history};
+pub use node::{hold, open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use promote::{Order, Team};
 #[doc(hidden)]
 pub use readiness::{Ask, Did, Heard, Held, Seen, Talk, Why};
 pub use replica::LinkStats;
-pub use sender::Replica;
+pub use sender::{Greeting, Replica};
 #[doc(hidden)]
 pub use sender::{PAUSED, READS, STALLED};
 #[doc(hidden)]
 pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
-    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Rebind, Reply,
-    Shard, Stats, init, init_with, owner, recover, replay,
+    Admission, Adopt, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Probe,
+    Rebind, Reply, Shard, Stats, init, init_with, owner, read_superblock, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]
 pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
-pub use space::{Placement, check_placement};
+pub use space::{Placement, Superblock, check_placement};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_signal};
 pub use types::Status;

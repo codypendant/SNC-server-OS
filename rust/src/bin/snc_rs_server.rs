@@ -7,6 +7,7 @@ use std::net::{SocketAddrV4, TcpListener};
 use std::path::Path;
 use std::process::{abort, exit};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::channel;
 use std::thread;
 
@@ -14,8 +15,8 @@ use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Checkpointer, Config, OpenError, Order, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover,
-    set_backlog, wait_signal,
+    Checkpointer, Config, OpenError, Order, Replica, Shard, Talk, allowed_cpus, block_stop_signals, pin_to_cpu,
+    recover, set_backlog, wait_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -28,6 +29,8 @@ mod control;
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
 mod gauges;
+#[path = "snc_rs_server/start.rs"]
+mod start;
 #[path = "snc_rs_server/witnesses.rs"]
 mod witnesses;
 #[path = "snc_rs_server/worker.rs"]
@@ -43,8 +46,8 @@ fn main() {
         report(p);
         abort()
     }));
-    let flags = flags::parse(std::env::args_os().skip(1));
-    let (host, port, dir) = (flags.host, flags.port, flags.data_dir.as_deref());
+    let mut flags = flags::parse(std::env::args_os().skip(1));
+    let (host, port) = (flags.host, flags.port);
     let standby_at = if flags.standby_host_given {
         format!(", standby replication on {}", flags.standby_host)
     } else {
@@ -66,7 +69,12 @@ fn main() {
         .zip(&wakers)
         .map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|(call, e)| die(call, e)))
         .collect();
-    let standby = flags.standby;
+    let endpoint = Some(flags.admin_endpoint.clone()).filter(|e| !e.is_empty());
+    let endpoint = endpoint.unwrap_or_else(|| format!("{host}:{}", flags.admin_port));
+    let mut who = Witnesses { all: flags.witnesses.clone(), space: String::new(), endpoint, old: false };
+    let mut cfg = Config::default();
+    let begun = start::decide(&mut flags, &mut who, &mut cfg);
+    let (dir, standby) = (flags.data_dir.as_deref(), flags.standby);
     let links = standby.into_iter().flat_map(|base| (0..flags.shards).map(move |s| base.wrapping_add(s)));
     let links: Vec<TcpListener> = links
         .map(|p| {
@@ -87,7 +95,7 @@ fn main() {
         );
         exit(1);
     }
-    let members = if flags.leases.is_empty() { flags.witnesses.clone() } else { flags.leases };
+    let members = if flags.leases.is_empty() { flags.witnesses } else { flags.leases };
     let leases = Leases::from_witnesses(flags.lease_authority, members);
     let allowed = allowed_cpus().unwrap_or_default();
     // Not being able to pin is no error.
@@ -111,7 +119,7 @@ fn main() {
         seeds: (flags.seed_port != 0).then(|| SocketAddrV4::new(flags.host, flags.seed_port)),
         seed_from: flags.seed_from,
         uuid: flags.space_uuid,
-        ..Config::default()
+        ..cfg
     };
     let notify = |s: u16| {
         let waker = wakers[usize::from(s)].clone();
@@ -169,6 +177,12 @@ fn main() {
         }
     }
     let progress = shards[0].progress().clone();
+    let not_ready = begun.not_ready.load(Relaxed);
+    if not_ready != 0 {
+        let term = progress.term.load(Relaxed);
+        progress.record.name(term);
+        progress.record.alone(term, true);
+    }
     let cfg = worker::Config {
         mint_local: flags.mint_local,
         group_commit: flags.group_commit,
@@ -209,13 +223,10 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         let (ask_no_more, stopped) = channel();
-        let witnesses = (!flags.witnesses.is_empty() && checkpointer.is_some()).then(|| {
-            let endpoint = Some(flags.admin_endpoint).filter(|e| !e.is_empty());
-            let endpoint = endpoint.unwrap_or_else(|| format!("{host}:{}", flags.admin_port));
-            Witnesses { all: flags.witnesses, space: uuid, endpoint, old: false }
-        });
+        let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {
-            let duty = Duty::new(who, Desks(desks.clone()), progress);
+            let talk = Talk::started(not_ready, begun.known);
+            let duty = Duty::new(who, Desks(desks.clone()), progress, talk);
             thread::spawn(move || duty.run(stopped))
         });
         let control = checkpointer.map(|ckpt| {
@@ -247,16 +258,24 @@ fn say(line: std::fmt::Arguments) {
 
 /// Says why it does not start as snc_server does, with its exit status.
 fn refuse(e: OpenError, dir: Option<&Path>) -> ! {
-    let dir = dir.unwrap_or(Path::new("")).display();
     let why = match e {
         OpenError::Io(e) => storage(&errno(&e)),
         OpenError::Storage(m) => storage(&format!("{m} (errno 0)")),
-        OpenError::InUse => format!("data directory {dir} is in use by another engine (its lock is held)"),
-        OpenError::NotInitialized | OpenError::AlreadyInitialized => format!("no valid SNC superblock in {dir}"),
-        OpenError::Unsupported(m) | OpenError::Corrupt(m) | OpenError::Lease(m) | OpenError::Placement(m) => m,
+        e => text(e, dir),
     };
     eprintln!("snc_server: not started: {why}");
     exit(1)
+}
+
+fn text(e: OpenError, dir: Option<&Path>) -> String {
+    let dir = dir.unwrap_or(Path::new("")).display();
+    match e {
+        OpenError::Io(e) => errno(&e),
+        OpenError::Storage(m) => m,
+        OpenError::InUse => format!("data directory {dir} is in use by another engine (its lock is held)"),
+        OpenError::NotInitialized | OpenError::AlreadyInitialized => format!("no valid SNC superblock in {dir}"),
+        OpenError::Unsupported(m) | OpenError::Corrupt(m) | OpenError::Lease(m) | OpenError::Placement(m) => m,
+    }
 }
 
 fn storage(m: &str) -> ! {
