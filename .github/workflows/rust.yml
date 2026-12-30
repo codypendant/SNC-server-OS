@@ -67,10 +67,10 @@ jobs:
         run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
       - name: Ring calls answered as by the C++ ring
         run: SNC_CXX_RING="$GITHUB_WORKSPACE/build/ring_script" cargo test --release --test ring -- --ignored
-      - name: The C++ engine on what a killed first start leaves, and as the primary of a Rust standby
+      - name: The C++ engine on what a killed first start leaves, and in a pair with a Rust node
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
-            cargo test --release --features faults --test ckpt_kill --test standby -- --ignored
+            cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed -- --ignored
 
   differential:
     name: rust and C++ side by side
