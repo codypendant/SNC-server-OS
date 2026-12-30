@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
 use crate::clock::now_ns;
+use crate::followup::{FollowUps, Intake, IntakeGauges, Item, Parcel};
 use crate::id::{IdMap, Minter, ObjectId};
 use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
@@ -18,7 +19,8 @@ use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
 use crate::types::{
-    Apply, CATALOG, FIRST_USER_TYPE, OpDesc, Reject, Status, TypeDesc, is_index, largest_record, op_desc, type_desc,
+    Apply, CATALOG, FIRST_USER_TYPE, FollowUp, OpDesc, Pair, Reject, Status, TypeDesc, is_index, largest_record,
+    op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
@@ -107,6 +109,11 @@ impl Object {
         type_desc(self.type_id).expect("objects have registered types").key(&self.payload)
     }
 
+    /// What it has to send again after a start.
+    fn unfinished(&self) -> Vec<(ObjectId, FollowUp)> {
+        (type_desc(self.type_id).expect("objects have registered types").resume)(&self.payload)
+    }
+
     /// As a checkpoint holds it. None: deleted.
     pub(crate) fn image(&self, id: ObjectId) -> Option<Record<'_>> {
         (!self.deleted).then_some(Record {
@@ -158,6 +165,9 @@ pub struct Shard {
     index: Index,
     /// The newest connection that used each session held here (AFR-R-62).
     newest: IdMap<u64>,
+    follow_ups: FollowUps,
+    /// Recovered objects with something unfinished.
+    unfinished: Vec<ObjectId>,
     minter: Minter,
     block: Block,
     /// The superblock's; 0 in memory.
@@ -167,6 +177,7 @@ pub struct Shard {
     /// None in memory: what is applied counts as durable at once.
     wal: Option<Writer>,
     admission: Admission,
+    intake: Intake,
     stats: Stats,
     torn_tails: u64,
     ckpt: CkptConfig,
@@ -187,6 +198,7 @@ pub struct Config {
     /// Accept WAL files without an `io_fence` record: the kernel rebooted since they were written.
     pub io_fence_adopt: bool,
     pub admission: Admission,
+    pub intake: Intake,
     pub ckpt: CkptConfig,
 }
 
@@ -206,6 +218,11 @@ impl Default for Admission {
     }
 }
 
+/// Follow-ups here above which no client begins another change, C++'s `kEmitBacklog`.
+pub(crate) const BACKLOG: u64 = 1024;
+/// Recovered objects a turn sends again for.
+const PAGE: usize = 256;
+
 /// What one waiter counts for besides its result: C++'s sizeof(Waiter), so both refuse at the same load.
 const WAITER: u64 = 256;
 
@@ -215,6 +232,13 @@ pub struct Stats {
     pub refused_waiter: u64,
     /// Answers from a session among them.
     pub refused_replay: u64,
+    /// Requests refused for too many follow-ups: from another shard, and to begin an exchange.
+    pub refused_owner: u64,
+    pub refused_exchange: u64,
+    /// Times a follow-up found no room in the log.
+    pub gated: u64,
+    /// Recovered objects that sent again what they had open.
+    pub resumed: u64,
     pub waiters: u64,
     pub waiters_peak: u64,
     pub waiter_bytes: u64,
@@ -231,6 +255,7 @@ impl Default for Config {
             io_fence_wait: Duration::from_secs(120),
             io_fence_adopt: false,
             admission: Admission::default(),
+            intake: Intake::default(),
             ckpt: CkptConfig::default(),
         }
     }
@@ -734,8 +759,12 @@ impl Shard {
         let shard = |(s, (objects, end)): (u16, Recovered)| {
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             let mut index = Index::default();
+            let mut unfinished = Vec::new();
             for (id, o) in &objects {
                 index.insert(o.key(), *id);
+                if !o.unfinished().is_empty() {
+                    unfinished.push(*id);
+                }
             }
             Ok(Shard {
                 id: s,
@@ -744,12 +773,15 @@ impl Shard {
                 index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
+                follow_ups: FollowUps::new(s, shards, cfg.intake.window),
+                unfinished,
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
                 map_epoch: epoch,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
+                intake: cfg.intake,
                 stats: Stats { payload_bytes, ..Stats::default() },
                 torn_tails: end.torn_tails,
                 ckpt: cfg.ckpt,
@@ -774,7 +806,7 @@ impl Shard {
     }
 
     /// Shards that keep nothing on disk. Each start takes a fresh block, so an ID from an earlier one is not found.
-    pub fn in_memory(leases: &Leases, shards: u16, ckpt: CkptConfig) -> Result<Vec<Shard>, OpenError> {
+    pub fn in_memory(leases: &Leases, shards: u16, ckpt: CkptConfig, intake: Intake) -> Result<Vec<Shard>, OpenError> {
         let progress = Arc::new(Progress::new(&vec![0; shards.into()], ckpt.sync_tokens));
         let block = leases.take(shards.into(), &Superblock::new([0; 16]))?;
         let shard = |id: u16| Shard {
@@ -784,12 +816,15 @@ impl Shard {
             index: Index::default(),
             tombstones: VecDeque::new(),
             newest: IdMap::default(),
+            follow_ups: FollowUps::new(id, shards, intake.window),
+            unfinished: Vec::new(),
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
             map_epoch: 1,
             wal: None,
             admission: Admission::default(), // nothing ever waits
+            intake,
             stats: Stats::default(),
             torn_tails: 0,
             ckpt,
@@ -807,7 +842,12 @@ impl Shard {
     }
 
     fn durable(&self, lsn: u64) -> bool {
-        self.wal.as_ref().is_none_or(|w| lsn <= w.durable_lsn())
+        lsn <= self.on_disk()
+    }
+
+    /// What nothing need wait for: in memory, everything.
+    fn on_disk(&self) -> u64 {
+        self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn)
     }
 
     pub fn term(&self) -> u64 {
@@ -876,11 +916,50 @@ impl Shard {
     /// Does a little of the checkpoint under way, never waiting for the disk. Whether there was anything to do.
     pub fn step_checkpoint(&mut self) -> bool {
         let (Some(p), Some(log)) = (&mut self.part, &self.wal) else { return false };
-        let (did, over) = p.step(&self.objects, log, &self.ckpt, &mut self.parts, &self.progress.tokens);
+        let (did, over) = p.step(
+            &self.objects,
+            self.follow_ups.counts().now,
+            log,
+            &self.ckpt,
+            &mut self.parts,
+            &self.progress.tokens,
+        );
         if over {
             self.part = None;
         }
         did
+    }
+
+    pub fn intake_gauges(&self) -> IntakeGauges {
+        let (c, s, on) = (self.follow_ups.counts(), &self.stats, u64::from(self.intake.on));
+        IntakeGauges {
+            emits_now: c.now,
+            emits_peak: c.peak,
+            intake_wal_gate: if self.wal.is_some() { on } else { 0 },
+            intake_wal_cap_bytes: self.follow_up_cap(),
+            intake_need_bytes: Self::follow_up_need(),
+            intake_window: self.intake.window,
+            intake_exchange_gate: on,
+            intake_exchange_budget: on * self.intake.budget,
+            intake_owner_gate: on,
+            intake_link_hold_max: on * 1024, // for links between nodes, which come later
+            intake_gate_open: self.room_for_follow_up().into(),
+            intake_gated: s.gated,
+            intake_refused_exchange: s.refused_exchange,
+            intake_refused_owner: s.refused_owner,
+            intake_exchanges_live: c.live,
+            intake_exchanges_live_peak: c.live_peak,
+            intake_exchanges_started: c.started,
+            intake_exchanges_ended: c.ended,
+            intake_staged_now: c.staged,
+            intake_staged_peak: c.staged_peak,
+            intake_window_outstanding: c.there,
+            intake_window_waits: c.window_waits,
+            intake_resume_active: (!self.unfinished.is_empty()).into(),
+            intake_resume_passes: 1, // of the start
+            intake_resume_triggers: 1,
+            intake_resume_objects: s.resumed,
+        }
     }
 
     pub fn part_gauges(&self) -> &PartGauges {
@@ -907,6 +986,7 @@ impl Shard {
             self.unhold(WAITER);
         }
         self.index.settle(self.durable_lsn());
+        self.follow_ups.settle(self.on_disk());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -1026,9 +1106,10 @@ impl Shard {
 
     /// `p` carries `BadArgs`; an application rejection turns it into `App`.
     fn rejected(rej: Reject, mut p: Pending) -> Pending {
-        if let Reject::App(code) = rej {
-            p.reply.status = Status::App;
-            p.reply.app_code = code;
+        match rej {
+            Reject::BadArgs => {}
+            Reject::TooLarge => p.reply.status = Status::TooLarge,
+            Reject::App(code) => (p.reply.status, p.reply.app_code) = (Status::App, code),
         }
         p
     }
@@ -1111,6 +1192,21 @@ impl Shard {
             (p.reply.id, p.reply.version, p.wait_lsn) = (id, 0, 0);
         }
         Some(p)
+    }
+
+    /// The answer to a numbered request that ran before, also when nothing new may run. `what`: the operation, or the type
+    /// to create.
+    pub fn repeat(
+        &mut self,
+        seq: Seq,
+        create: bool,
+        what: u32,
+        target: ObjectId,
+        expected_version: u64,
+        args: &[u8],
+    ) -> Option<Pending> {
+        let request = request_hash(create, what, target, expected_version, args);
+        self.replay(seq, request, if create { ObjectId::NULL } else { target })
     }
 
     /// Logs that the session's last request is this one, in one atomic group with the `rest` bytes that follow. A
@@ -1234,7 +1330,7 @@ impl Shard {
             }
             return p;
         }
-        let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let mutation = desc.filter(|(_, op)| !matches!(op.apply, Apply::Create(_) | Apply::Delete));
         let seq = opts.session.filter(|_| mutation.is_some());
         let seq = seq.map(|s| (s, request_hash(false, op_id, id, opts.expected_version, args)));
         if let Some((s, request)) = seq
@@ -1244,6 +1340,7 @@ impl Shard {
         }
         let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
         let (wal, waiter) = match mutation {
+            Some((_, OpDesc { apply: Apply::Reply(_) | Apply::Unlogged(_), .. })) => (0, if lazy { 0 } else { WAITER }),
             // Its own record and that of a second object of this shard, which a transfer writes too.
             Some((t, op)) => {
                 let waits = opts.durability == Durability::Durable;
@@ -1273,23 +1370,29 @@ impl Shard {
         };
         let (mut lsn, mut version) = (obj.last_lsn, obj.version);
         let (t, op) = match desc {
-            Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
-            _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
+            None | Some((_, OpDesc { apply: Apply::Create(_) | Apply::Delete, .. })) => {
+                return self.observed(Status::UnknownOp, id, 0, lsn, lazy);
+            }
+            Some(known) => known,
         };
         if t.type_id != obj.type_id {
             return self.observed(Status::TypeMismatch, id, 0, lsn, lazy);
         }
-        if args.len() > op.max_args {
-            return self.observed(Status::BadArgs, id, 0, lsn, lazy);
+        if args.len() > op.max_args || matches!(op.apply, Apply::Reply(_) | Apply::Unlogged(_)) {
+            return self.observed(Status::BadArgs, id, 0, lsn, lazy); // no client may call a follow-up
         }
         if opts.expected_version != 0 && opts.expected_version != version {
             return self.observed(Status::VersionConflict, id, version, lsn, lazy);
+        }
+        let second = if let Apply::Pair(p) = &op.apply { (p.second)(args) } else { None };
+        if second == Some(id) {
+            return self.observed(Status::BadArgs, id, version, lsn, lazy);
         }
         if let Err(rej) = (op.validate)(&obj.payload, args) {
             return Self::rejected(rej, self.observed(Status::BadArgs, id, version, lsn, lazy));
         }
         let mut result = Vec::new();
-        let wait = match op.apply {
+        let wait = match &op.apply {
             Apply::Read(read) => {
                 read(&obj.payload, args, &mut result);
                 if opts.allow_undurable { 0 } else { lsn }
@@ -1317,7 +1420,21 @@ impl Shard {
                 }
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
-            Apply::Create(_) | Apply::Delete => unreachable!(),
+            Apply::Pair(p) => {
+                let second = second.expect("validated");
+                (version, lsn) = match self.run_pair(id, p, second, args, seq, &mut result) {
+                    Ok(made) => made,
+                    Err((Some(rej), seen)) => {
+                        return Self::rejected(rej, self.observed(Status::BadArgs, id, version, seen, lazy));
+                    }
+                    Err((None, seen)) => {
+                        self.stats.refused_exchange += 1;
+                        return self.observed(Status::Overloaded, id, version, seen, lazy);
+                    }
+                };
+                if opts.durability == Durability::Durable { lsn } else { 0 }
+            }
+            Apply::Create(_) | Apply::Delete | Apply::Reply(_) | Apply::Unlogged(_) => unreachable!("refused above"),
         };
         if result.len() > op.max_result {
             eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
@@ -1327,6 +1444,161 @@ impl Shard {
         p.reply.durable = self.durable(lsn);
         p.reply.result = result;
         p
+    }
+
+    /// Changes `id`, and `second` with it if this shard owns that; else that is a follow-up's to change. The new version
+    /// and its LSN, or why not (None: too many exchanges) and the LSN that was decided on.
+    fn run_pair(
+        &mut self,
+        id: ObjectId,
+        p: &Pair,
+        second: ObjectId,
+        args: &[u8],
+        seq: Option<(Seq, u64)>,
+        result: &mut Vec<u8>,
+    ) -> Result<(u64, u64), (Option<Reject>, u64)> {
+        let (here, full) = (self.owns(second), self.exchanges_full());
+        let [obj, other] = self.objects.get_disjoint_mut([&id, &second]);
+        let obj = obj.expect("looked up by run");
+        let other = other.filter(|_| here);
+        let seen = other.as_ref().map_or(0, |o| o.last_lsn).max(obj.last_lsn);
+        let mut other = other.filter(|o| !o.deleted && o.type_id == obj.type_id);
+        (p.validate)(&obj.payload, other.as_ref().map(|o| &o.payload[..]), args).map_err(|rej| (Some(rej), seen))?;
+        if other.is_none() && full {
+            return Err((None, seen));
+        }
+        let version = obj.version + 1;
+        let before = obj.payload.len();
+        let sends = (p.apply)(version, &mut obj.payload, other.as_mut().map(|o| &mut o.payload[..]), args, result);
+        self.stats.payload_bytes += (obj.payload.len() - before) as u64;
+        obj.version = version;
+        let size = wal::record_size(obj.payload.len());
+        if let Some(o) = other {
+            o.version += 1;
+            let session = seq.map_or(0, |_| wal::record_size(session::SIZE));
+            o.log(&mut self.wal, RecType::Update, second, session + size);
+        }
+        if let Some((seq, request)) = seq {
+            self.remember(seq, request, id, version, size);
+        }
+        let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
+        if let Some(what) = sends {
+            self.follow_ups.begin(id, second, what, lsn, self.on_disk());
+        }
+        Ok((version, lsn))
+    }
+
+    fn exchanges_full(&self) -> bool {
+        self.intake.on && self.follow_ups.counts().live >= self.intake.budget
+    }
+
+    /// Too many follow-ups wait here for a new change to go before them.
+    pub fn crowded(&self) -> bool {
+        self.follow_ups.counts().now > BACKLOG
+    }
+
+    /// Whether what another shard sent is refused for that. `op_id`: None to create or delete.
+    pub fn refuses_forwarded(&mut self, op_id: Option<u32>) -> bool {
+        let refused = self.intake.on
+            && self.crowded()
+            && op_id.is_none_or(|op| op_desc(op).is_some_and(|(_, d)| !matches!(d.apply, Apply::Read(_))));
+        self.stats.refused_owner += u64::from(refused);
+        refused
+    }
+
+    /// What one follow-up may log: its target's record and one more.
+    fn follow_up_need() -> u64 {
+        2 * largest_record() as u64
+    }
+
+    /// Follow-ups log no more than this before a flush takes it.
+    fn follow_up_cap(&self) -> u64 {
+        let clients = self.admission.wal_buffer_bytes;
+        (2 * clients).max(clients + Self::follow_up_need())
+    }
+
+    /// Whether the log has room for one more follow-up. They come after clients' requests in the queue for the log but
+    /// may fill it further, so those never keep them out.
+    fn room_for_follow_up(&self) -> bool {
+        let active = self.wal.as_ref().map_or(0, |w| w.active_bytes() as u64);
+        !self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap()
+    }
+
+    /// Runs one.
+    fn follow_up(&mut self, i: Item) {
+        let answer = self.follow_up_answer(i);
+        let Some((what, lsn)) = answer else { return self.follow_ups.end(&i) };
+        let back = Item { source: i.target, target: i.source, what, origin: i.origin };
+        self.follow_ups.send(back, lsn, self.on_disk());
+    }
+
+    /// What goes back to its source, and the record that reflects.
+    fn follow_up_answer(&mut self, i: Item) -> Option<(FollowUp, u64)> {
+        let (t, op) = op_desc(i.what.op).expect("a follow-up to a known op");
+        let found = self.objects.get_mut(&i.target);
+        let seen = found.as_ref().map_or(0, |o| o.last_lsn);
+        let Some(obj) = found.filter(|o| !o.deleted && o.type_id == t.type_id) else {
+            // It waits until the delete is durable: undone by a crash, that would bring the target back (X-21).
+            let what = FollowUp { op: i.what.fail_op, fail_op: 0, args: i.what.args };
+            return (what.op != 0).then_some((what, seen));
+        };
+        let before = obj.payload.len() as u64;
+        let sends = match op.apply {
+            Apply::Reply(apply) => {
+                let what = apply(i.source, &mut obj.payload, i.what.args);
+                obj.version += 1;
+                let lsn = obj.log(&mut self.wal, RecType::Update, i.target, 0);
+                what.map(|what| (what, lsn))
+            }
+            Apply::Unlogged(apply) => {
+                apply(i.source, &mut obj.payload, i.what.args);
+                None
+            }
+            _ => unreachable!("a follow-up to an op that is none"),
+        };
+        debug_assert!((t.check)(&obj.payload));
+        self.stats.payload_bytes = self.stats.payload_bytes - before + obj.payload.len() as u64;
+        sends
+    }
+
+    /// Runs the follow-ups for this shard's own objects while the log has room, and has some of the recovered ones send
+    /// again what they have unfinished. Whether there was anything to do.
+    pub fn run_follow_ups(&mut self) -> bool {
+        let mut did = false;
+        for _ in 0..PAGE {
+            if self.exchanges_full() {
+                break;
+            }
+            let Some(source) = self.unfinished.pop() else { break };
+            did = true;
+            let Some(o) = self.objects.get(&source).filter(|o| !o.deleted) else { continue };
+            self.stats.resumed += 1;
+            // What it shows now may be newer than its last record, so it waits for the log as it stands.
+            let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
+            for (target, what) in o.unfinished() {
+                self.follow_ups.begin(source, target, what, lsn, self.on_disk());
+            }
+        }
+        for _ in 0..self.follow_ups.counts().staged {
+            if !self.room_for_follow_up() {
+                self.stats.gated += 1;
+                break;
+            }
+            did = true;
+            let i = self.follow_ups.next().expect("as many as counted");
+            self.follow_up(i);
+        }
+        did
+    }
+
+    /// What goes to that shard now.
+    pub fn parcel(&mut self, shard: u16) -> Parcel {
+        self.follow_ups.parcel(shard)
+    }
+
+    /// What came from that shard. Its follow-ups run with `run_follow_ups`.
+    pub fn arrive(&mut self, from: u16, p: Parcel) {
+        self.follow_ups.arrive(from, p);
     }
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {

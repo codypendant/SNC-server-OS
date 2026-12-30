@@ -14,7 +14,7 @@ use crate::ckpt::{self, Done, PART_MAGIC, Place};
 use crate::clock::now_ns;
 use crate::id::{IdMap, ObjectId};
 use crate::pacer::{self, Pacer, Signals};
-use crate::shard::Object;
+use crate::shard::{BACKLOG, Object};
 use crate::wal::{self, BLOCK, Writer, fatal, fault};
 use crate::xxh3::Xxh3;
 
@@ -24,8 +24,6 @@ const CHUNK: usize = 1 << 20;
 const CHUNK_RESERVE: usize = CHUNK + (64 << 10);
 /// Objects of a step without pacing.
 const UNPACED: usize = 256;
-/// Follow-ups a shard may let wait.
-const BACKLOG: u64 = 1024;
 const O_DSYNC: i32 = 0o10_000;
 
 /// How checkpoints share the shards and the disk with the clients.
@@ -359,6 +357,7 @@ impl PartWriter {
     pub fn step(
         &mut self,
         objects: &IdMap<Object>,
+        follow_ups: u64,
         log: &Writer,
         c: &CkptConfig,
         g: &mut PartGauges,
@@ -376,7 +375,7 @@ impl PartWriter {
             }
         }
         let now = now_ns();
-        self.pace(now, log.stats().flush_ewma_us as u64, c, g);
+        self.pace(now, log.stats().flush_ewma_us as u64, follow_ups, c, g);
         if self.phase == Phase::Walk {
             did |= self.walk(now, objects, log, c, g);
         }
@@ -389,13 +388,13 @@ impl PartWriter {
         (did, false)
     }
 
-    fn pace(&mut self, now: u64, wal_ewma: u64, c: &CkptConfig, g: &mut PartGauges) {
+    fn pace(&mut self, now: u64, wal_ewma: u64, backlog: u64, c: &CkptConfig, g: &mut PartGauges) {
         let (past, age) = (self.pacer.past_target, self.pacer.age);
         let signals = Signals {
             now,
             wal_ewma,
             wal_baseline: g.latest.ckpt_wal_baseline_us,
-            backlog: 0,
+            backlog,
             backlog_cap: BACKLOG,
             done: g.latest.ckpt_walk_done,
             total: g.latest.ckpt_walk_total,

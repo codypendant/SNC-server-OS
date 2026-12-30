@@ -586,16 +586,17 @@ impl Node {
     }
 
     fn resources(&self) -> String {
-        let (mut heap, mut waiters, mut overflow, mut undurable) = (0, 0, 0, 0);
+        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log)
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, s.shard.intake_gauges().emits_now)
             });
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
             undurable += one.3;
+            emits += one.4;
         }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb = |key| -> i64 {
@@ -603,7 +604,7 @@ impl Node {
             line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
         };
         format!(
-            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight=0 emits_held=0 \
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
              repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
              disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
             kb("VmRSS:"),
@@ -613,7 +614,7 @@ impl Node {
         )
     }
 
-    /// The accounts served: how many and their total; with a name, each one's balance too, in that file.
+    /// The accounts served: how many, their total and what they have open; with a name, each one's balance too, in that file.
     fn audit(&self, name: &str) -> String {
         let to = match (&self.audit_dir, name) {
             (_, "") => None,
@@ -625,26 +626,28 @@ impl Node {
             (dir, _) => dir.as_ref(),
         };
         let list = to.is_some();
-        let (mut accounts, mut total, mut text) = (0u64, 0i64, String::new());
+        let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
-            let (n, sum, some) = d.ask(move |s| {
-                let (mut n, mut sum, mut text) = (0u64, 0i64, String::new());
+            let (n, sum, pending, some) = d.ask(move |s| {
+                let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
                     let cents = balance(&o.payload).0;
                     n += 1;
                     sum = sum.wrapping_add(cents);
+                    open += account::open_transfers(&o.payload);
                     if list {
                         let _ = writeln!(text, "{id} {cents}");
                     }
                 }
-                (n, sum, text)
+                (n, sum, open, text)
             });
             accounts += n;
             total = total.wrapping_add(sum);
+            open += pending;
             text += &some;
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} 0 1 0 0"),
+            Ok(()) => format!("AUDIT {accounts} {total} {open} 1 0 0"),
             Err(no) => no,
         }
     }

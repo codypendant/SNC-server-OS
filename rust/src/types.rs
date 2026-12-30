@@ -1,3 +1,4 @@
+use crate::id::ObjectId;
 use crate::{account, session};
 
 /// Wire values match the C++ engine's `snc::Status` (include/snc/types.h).
@@ -11,6 +12,7 @@ pub enum Status {
     BadArgs = 4,
     VersionConflict = 5,
     App = 6,
+    TooLarge = 7,
     Overloaded = 9,
     ReplayedOld = 13,
     NotOwner = 14,
@@ -20,6 +22,7 @@ pub enum Status {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reject {
     BadArgs,
+    TooLarge,
     App(u16),
 }
 
@@ -29,6 +32,38 @@ pub enum Apply {
     Mutate(fn(payload: &mut [u8], args: &[u8], result: &mut Vec<u8>)),
     Create(fn(payload: &mut [u8], args: &[u8])),
     Delete,
+    Pair(Pair),
+    /// Runs only as a follow-up of `source`, and may send one back there.
+    Reply(fn(source: ObjectId, payload: &mut Vec<u8>, args: [u64; 2]) -> Option<FollowUp>),
+    /// As `Reply`, but it logs nothing and sends nothing: a lost one is asked for again after a start.
+    Unlogged(fn(source: ObjectId, payload: &mut Vec<u8>, args: [u64; 2])),
+}
+
+/// A change that takes in a second object if its shard owns that too, in one atomic group. If not, it may send a
+/// follow-up there.
+pub struct Pair {
+    pub second: fn(args: &[u8]) -> Option<ObjectId>,
+    /// After the op's own `validate`.
+    #[allow(clippy::type_complexity)]
+    pub validate: fn(payload: &[u8], second: Option<&[u8]>, args: &[u8]) -> Result<(), Reject>,
+    /// `version`: the one this change makes.
+    #[allow(clippy::type_complexity)]
+    pub apply: fn(
+        version: u64,
+        payload: &mut Vec<u8>,
+        second: Option<&mut [u8]>,
+        args: &[u8],
+        result: &mut Vec<u8>,
+    ) -> Option<FollowUp>,
+}
+
+/// An op for another object to run once the change that sent it is durable (docs/TRANSFERS.md).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FollowUp {
+    pub op: u32,
+    /// Runs on the sender, with the same arguments, if there is no such object; 0: nothing does.
+    pub fail_op: u32,
+    pub args: [u64; 2],
 }
 
 /// Two phases (spec D5). `validate` also gets the payload shared; `apply` cannot fail once
@@ -56,6 +91,8 @@ pub struct TypeDesc {
     pub ops: &'static [OpDesc],
     /// Its index, at most one type's yet: the index's ID, and an object's key in it.
     pub index: Option<(u32, KeyOf)>,
+    /// What an object has unfinished, to be sent again after a start.
+    pub resume: fn(&[u8]) -> Vec<(ObjectId, FollowUp)>,
 }
 
 impl TypeDesc {
@@ -82,6 +119,15 @@ pub const CATALOG: [(u32, u16, &str); 3] =
 /// The largest record any type can have.
 pub fn largest_record() -> usize {
     TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()
+}
+
+pub fn is_read(op_id: u32) -> bool {
+    op_desc(op_id).is_some_and(|(_, op)| matches!(op.apply, Apply::Read(_)))
+}
+
+/// Whether it changes an object that exists.
+pub fn is_mutation(op_id: u32) -> bool {
+    op_desc(op_id).is_some_and(|(_, op)| !matches!(op.apply, Apply::Read(_) | Apply::Create(_) | Apply::Delete))
 }
 
 pub fn is_index(id: u32) -> bool {
