@@ -41,7 +41,7 @@ and 884 (corrections found by comparing, and tests).
 | PR | Not caught | Why |
 |---|---|---|
 | 869, 871, 872 | 4 of 94 changed nothing | the code was not needed and is gone |
-| 870 | 1 of 25: a shard that counts itself done at a stop while a lookup is out | an answer is lost only if the last shard finishes between two steps of one turn. I found no test that does not depend on timing |
+| 870 | 1 of 25: a shard that counts itself done at a stop while a lookup is out | an answer is lost only if the last shard finishes between two steps of one turn. I found no test that does not depend on timing. Caught since the pull request of section 3.4 |
 | 875 | 0 of 22 | |
 | 874 (C++) | 0 of 4 | |
 
@@ -82,7 +82,7 @@ reading both sources and the tests (READ).
 | Slow readers of the admin port | before PR 881 Rust gave 5 s after every partial write, C++ 5 s for the answer | as C++ (RUN, `test_server_cli.py c16`) |
 | Spacing of the gauges | at most a fifth of the loop; Rust before PR 881 only every 50 us | as C++ (READ) |
 | `intake_exchanges_live_peak`, `intake_staged_peak` | the first is looked at only before the next exchange, so it can stay one behind; the second leaves out a message run on arrival | the highest number there was |
-| `--waiter-budget-bytes`, when a lookup asks whether its part for another shard fits | a part of at most 16 bytes counts as nothing | counted as it is (READ) |
+| `--waiter-budget-bytes`, when a lookup asks whether its part for another shard fits | a part of at most 16 bytes counts as nothing | counted as it is (READ). As C++ since the pull request of section 3.4 |
 | A directory with a `lease_authority` file | starts | refused until Stage 4 |
 
 Those of Stage 1 and 2 are in their results and in `rust/README.md`.
@@ -93,8 +93,9 @@ Those of Stage 1 and 2 are in their results and in `rust/README.md`.
 cannot reach them: an unknown code, or one that only a transfer's own messages may use, is answered before any operation
 runs (READ, `shard.cpp` 617 to 633), and I found no arguments that make an account operation break a rule (READ). RUN,
 `experiments/rust_stage3_ops/any_op.py`: 35,680 requests with every code from 0 to 1100, with fitting and malformed
-arguments, get the same answers from both servers; after 60,000 more at once, with full outboxes, both still run. Three
-of the 19 exist only in debug builds of C++ (`an-admitted-op-appended…`, `op-changed-the-length…`, `op-declared-keeps…`).
+arguments, get the same status and code from both servers; after 60,000 more in batches of 2,000, with full outboxes,
+both still run. Three of the 19 exist only in debug builds of C++ (`an-admitted-op-appended…`, `op-changed-the-length…`,
+`op-declared-keeps…`).
 
 `fatal.shard.a-follow-up-emitted-more-than-ef0f`, `fatal.shard.a-follow-up-emitted-to-a-3341`,
 `fatal.shard.a-follow-up-was-emitted-to-546e`, `fatal.shard.a-resume-hook-emitted-more-than-2a9b`,
@@ -178,6 +179,26 @@ none catches (section 2.1), and makes Rust weigh a lookup's small part as C++ do
 `contract.shard.gauges.publish-interval`, `default.server.admin_port`, `time.admin_loop.run`, `time.gauges.read`,
 `contract.shard.refund-waits-for-delete`, `contract.shard.unlogged-op`, `contract.snc_server.audit.file`,
 `file..audit-`
+
+### 3.4 What became of the 50
+
+**31 have a test that runs on both servers** (`test_server_cli.py` c16, c17 and c18, `test_retry_refund.py` own, and the
+tests of `rust/tests/`). Rust now weighs a lookup's small part as C++ does, and
+`a_stop_answers_a_lookup_that_waits_for_another_shard` catches the broken build of #870.
+
+**No Stage 3 test on both servers can show the other 19.** Each needs cody's yes, or waits for its stage:
+
+| Rows | Why |
+|---|---|
+| `field.snc_server.RESOURCES.wal_unacked`, `reply.snc_server.no-unknown-request-e8df`, `text.snc_server.no-unknown-request-e8df` | need a standby or a witness: Stage 4 |
+| `field.snc_server.RESOURCES.emits_held`, `gauge.intake_resume_owed`, `gauge.intake_resume_coalesced`, `gauge.intake_resume_restarts` | need a link to another node: Stage 5 |
+| `field.snc_server.HEALTH.ckpt_sync_writes`, `gauge.ckpt_sync_writes`, `gauge.ckpt_sync_writes_total` | count the checkpoint writes that C++ makes in place when it cannot hand them to io_uring. Rust has no such second way and shows 0 |
+| `text.shard.snapshot-e940` | the phase begins and ends within one turn of the shard, before anything is published |
+| `text.snc_server.dsync-legacy-776d` | the old way of syncing, which Rust does not take over (RB-4) |
+| `config.followup_wal_cap_bytes`, `const.snc.kMaxEmitArgs` | only a program that uses the C++ library reaches them, as in S3-7 |
+| `const.session.kSessionCreateOp` | the number is never on the wire or on disk |
+| `const.gauges.kPublishNs`, `contract.shard.gauges.publish-interval`, `time.gauges.read` | waits of 50 to 100 us inside the process; a client sees only the result |
+| `time.admin_loop.run` | two waits of 10 ms. The one after a failed accept has a test (c17); the other follows a failed `poll`, which Rust does not call |
 
 ## 4. C++ code in the stage's area that no shared test runs
 

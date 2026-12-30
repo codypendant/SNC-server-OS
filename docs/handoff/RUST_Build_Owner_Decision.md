@@ -152,3 +152,18 @@ rule. Both corrections go into Rust and C++. The C++ PR comes back to you to mer
   Rust already does?". The card said: "I open one C++ PR. Codex and Duet review it, and it merges only after your
   separate merge tap." The two are S3-5, a received transfer that stays on record once its source is deleted, and S3-6,
   a refund that turns a full balance negative (PR 871).
+- 2026-12-30 01:57:59 UTC: cody chose "Merge PR 874", the pull request with both.
+
+## Stage 3 accepted, the design of Stage 4 started (2026-12-30)
+
+07:27:55 UTC: cody chose "Accept all, start Stage 4 design" on a card that asked "Accept Rust Stage 3, start designing
+Stage 4, and merge PR 888?". The card said: "S3-7 to S3-10 are yes. 888 merges once green. 50 open tests come in one more
+PR before any Stage 4 code; any row no test can show comes back to you by name." So, as `docs/RUST_STAGE3_RESULT.md`
+recommends them:
+
+- S3-7: the 42 rows named in its section 3.2 are exempt, for a server on its own. `layout.account.SeqArgs` is open again
+  in Stage 5, where those bytes travel between nodes.
+- S3-8: the differences of its section 3.1.
+- S3-9: the go for the design of Stage 4, and only for that. The TLS library (RB-6) is a question of its own.
+- S3-10: the 55 rows named in its section 3.3 are accepted as they are. They keep their state in the list, because
+  accepted is not shown.
