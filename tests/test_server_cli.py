@@ -921,11 +921,14 @@ def c17(work, lease):
                 env=os.environ | {"LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "rename:2"})
     try:
         fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
-        assert facts("HEALTH")["leases"] == facts("STATUS")["leases"] != "0-0"
+        block = facts("HEALTH")["leases"]
+        assert block == facts("STATUS")["leases"]
 
         # Records: each operation is one flush of its own here.
         a, b = (rr.Client(base + s) for s in (0, 1))
         near, far = a.create(100), b.create(100)
+        lo, hi = map(int, block.split("-"))
+        assert [struct.unpack("<Q", i[:8])[0] & (1 << 56) - 1 for i in (near, far)] == [lo, lo + 1] and lo + 1 < hi, block
 
         def logged():
             lsns = lambda: [fact("GAUGES", f"s{s}.wal_next_lsn") for s in (0, 1)]  # noqa: E731
@@ -989,12 +992,17 @@ def c17(work, lease):
 
         # No descriptor left for a new connection.
         c = Kept(admin)
-        used = max(int(f) for f in os.listdir(f"/proc/{node.p.pid}/fd")) + 1
+        # The limit is the lowest free number: an accept that waits already holds one that /proc does not show.
+        used = {int(f) for f in os.listdir(f"/proc/{node.p.pid}/fd")}
+        used = min(set(range(len(used) + 1)) - used)
         limit = resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, (used, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
         waiting = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(used)]
         time.sleep(0.3)
         failed = lambda: int(re.search(r" adm_accept_fail=(\d+)", c.ask(b"K 1 HEALTH").decode())[1])  # noqa: E731
-        assert failed() > 0
+        was, t = failed(), time.monotonic()
+        time.sleep(1)
+        rate = (failed() - was) / (time.monotonic() - t)
+        assert 50 < rate <= 105, (was, rate)  # it rests 10 ms after each
         resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, limit)
         for s in waiting:
             s.close()
