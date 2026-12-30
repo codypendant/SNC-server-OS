@@ -430,6 +430,14 @@ def case_takeover(work, auth):
         f.write(bytes(fc.SB_SPACING + fc.SB_SLOT))
     n.leaves(1, r"^snc_server: not started: a superblock copy in \S+ is missing or damaged, and a first lease block needs both "
              r"\(AD-2\)", args=n.base)
+    shutil.rmtree(n.dir)
+    shutil.copytree(kept, n.dir)
+    other = witness_state.Authority(BUILD, work)
+    try:
+        base = [dict(zip(auth.args, other.args)).get(a, a) for a in n.base]
+        n.leaves(1, "the lease authority is not the one this directory took blocks from", args=base)
+    finally:
+        other.stop()
 
 
 def case_adopt(work, auth):
@@ -449,6 +457,13 @@ def case_adopt(work, auth):
              r"standby\)$", "--adopt-role", "standby", args=n.base)
     n.leaves(1, r"^snc_server: not started: --adopt-role standby: data directory \S+ already has role primary \(a recorded role "
              r"is never overridden\)$", *standby, "--adopt-role", "standby", args=n.base)
+    kept = f"{work}/tracked"
+    shutil.copytree(n.dir, kept)
+    assert set(flags_of(n.dir, clear=True).values()) == {1}
+    n.leaves(1, r"already has role primary \(a recorded role is never overridden\)$", *standby, "--adopt-role", "standby",
+             args=n.base)
+    shutil.rmtree(n.dir)
+    os.rename(kept, n.dir)
     os.remove(f"{n.dir}/role")
     n.leaves(1, r"already has role missing \(a recorded role is never overridden\)$", "--adopt-role", "primary", args=n.base)
     assert set(flags_of(n.dir, clear=True).values()) == {1}
