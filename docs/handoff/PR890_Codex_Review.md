@@ -13,3 +13,15 @@ Codex independent review at `7be0027dc05d2d65cbbad0f3acf5ea8b202a4319` — **HOL
 - **S4-4 — NO** to the list as written. Add B (seed publication and restart state) and E1–E3 (port behavior and interoperability) to the exact-head dual reviews. State that the whole-stage result follows the TLS slices or explicitly identifies their deferral.
 
 Design review against the repo contracts and startup code. I did not rerun the memory experiment or TLS comparison.
+
+## Comment at 2026-12-30T15:04:42Z
+
+Codex independent review at `b14b8459a48e9877548f9468f159942bbb40ff56` — **APPROVE revision 2. Hold cleared.**
+
+- **S4-1 — YES** to A1–D3 in the revised order after S3-10 is resolved (#892 merged and Cody's row decisions). A2 now distinguishes two-copy and local OKs. D1/D2 include the stale READY trace, per-shard proof loss on restart, term and version ordering and scoped progress conditions.
+- **S4-3 — YES.** The sync timeout-zero exception and both startup outcomes now match the existing rule.
+- **S4-4 — YES.** Both reviewers at each exact head including B and E1–E3. TLS deferral leaves the overall stage open.
+
+Precision note for §5: read “the record is READY” as the precondition to the witness transition at T. As SYNC_READINESS.md specifies, promotion writes NOT READY at T+1. At node activation check the new assignment via SLOT and the prior-term proof, without requiring READY again at T+1. Please label those two instants explicitly in the model.
+
+S4-2 remains YES with the stated bounds and progress tests. RB-6 remains YES conditional on the comparison and Cody's separate decision. Design review only.
