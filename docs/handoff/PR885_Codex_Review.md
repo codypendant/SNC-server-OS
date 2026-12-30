@@ -11,3 +11,7 @@ In tests/test_xnode.cpp, stalled_remote measures from the last unpaused observat
 Please start the interval at the first paused sample, clear it on an unpaused sample, and update the maximum only between paused samples in the same run. Use one timestamp per sample. This still accepts a pause already active when the WAL hold begins. Check isolated, interrupted and sustained runs, including exactly 400 ms.
 
 Verified the delta from #884 at 6ee444d2 is confined to test_xnode.cpp. This was an isolated timing reproduction, not a live X11 run.
+
+## Comment at 2026-12-30T07:21:00Z
+
+Codex independent review at `4dd1dd0a076921500cdc2c3a1a6ecd78762e2281` — **APPROVE.** My X11 hold is resolved. The first paused observation starts the interval after the gauge read. A changed pause count restarts it, so separate pauses cannot combine. I checked the shard counter and compiled the timing block in an isolated C++ harness. All five cases passed, including a lone paused sample after a 450 ms delay, a resume and re-pause between reads, the 400/401 ms boundary and a slow gauge read. I did not rerun the full suite.
