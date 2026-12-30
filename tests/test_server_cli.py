@@ -833,6 +833,9 @@ def c16(work, lease):
         fc.wait(lambda: fact("HEALTH", "adm_write_evicted") >= 1, "the oldest closed")
         # HEALTH's own answer needs a place too, so it closes another.
         assert fact("HEALTH", "adm_out") <= 64 and fact("HEALTH", "adm_out_hw") == 64
+        gone = fact("HEALTH", "adm_write_evicted")
+        took = lambda s: len(s.makefile("rb").read())  # noqa: E731
+        assert all(took(s) < whole // 2 for s in slow[:gone]) and took(slow[32]) > whole // 2  # the oldest, no other
         slow[-1].settimeout(1)
         while time.time() - t < 3:  # one that takes a little at a time gets no longer
             slow[-1].recv(64)
@@ -840,7 +843,7 @@ def c16(work, lease):
         fc.wait(lambda: fact("HEALTH", "adm_out") <= 1, "the others closed")
         assert 4.8 < time.time() - t < 7.5, time.time() - t
         late, gone = fact("HEALTH", "adm_write_timeouts"), fact("HEALTH", "adm_write_evicted")
-        assert late + gone == 65 and late > 50, (late, gone)
+        assert late + gone == 64 and late > 50, (late, gone)  # one took its answer
         for s in slow:
             s.close()
         said = re.findall(r"^T \d+ \d+ admin_write_timeout sent=(\d+) of=(\d+)$", open(log).read(), re.M)

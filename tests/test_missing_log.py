@@ -97,6 +97,7 @@ class Server:
             self.started.append(self.p)
         self.shards = shards
         self.out = ""
+        self.later = []  # the lines after the start
         self.up = False
         for line in self.p.stdout:
             self.out += line
@@ -105,7 +106,7 @@ class Server:
                 self.up = self.p.poll() is None
                 break
         if self.up:
-            threading.Thread(target=self.p.stdout.read, daemon=True).start()
+            threading.Thread(target=self.later.extend, args=(self.p.stdout,), daemon=True).start()
         else:
             self.p.wait()
 
