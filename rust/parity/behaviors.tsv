@@ -106,9 +106,9 @@ const.account.kEmailIndex	kEmailIndex = 1	include/snc/types/account.h:9	AFR_R36_
 const.account.kMaxEntries	kMaxEntries = 1024	include/snc/types/account.h:87	TRANSFERS	test_s1_admission.cpp test_xnode.cpp	yes	3		
 const.account.kMaxOutbox	kMaxOutbox = 64	include/snc/types/account.h:86	TRANSFERS	test_s1_admission.cpp	yes	3		
 const.account.kTypeId	kTypeId = 256	include/snc/types/account.h:8	none	test_afr_r33.cpp test_ckpt_stale.cpp +25	yes	1		
-const.admin_loop.kHalfMax	kHalfMax = 256	tools/admin_loop.h:86	HEALTH_DECOUPLING	none	partial	3		
+const.admin_loop.kHalfMax	kHalfMax = 256	tools/admin_loop.h:86	HEALTH_DECOUPLING	none	yes	3		
 const.admin_loop.kKeepIdleCap	kKeepIdleCap = 64	tools/admin_loop.h:92	HEALTH_DECOUPLING	none	partial	3		
-const.admin_loop.kKeepIdleMs	kKeepIdleMs = 30000	tools/admin_loop.h:91	HEALTH_DECOUPLING	none	partial	3		
+const.admin_loop.kKeepIdleMs	kKeepIdleMs = 30000	tools/admin_loop.h:91	HEALTH_DECOUPLING	none	yes	3		
 const.admin_loop.kKeptPerPeer	kKeptPerPeer = 8	tools/admin_loop.h:93	HEALTH_DECOUPLING	none	no	3		
 const.admin_loop.kLineMax	kLineMax = 64 * 1024	tools/admin_loop.h:88	HEALTH_DECOUPLING	none	partial	3		
 const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		
@@ -235,7 +235,7 @@ contract.account.withdraw.insufficient	A withdrawal above the balance answers E_
 contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
 contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
-contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		if (strict && nl + 1 != got.size()) return false;
+contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	partial	4		if (strict && nl + 1 != got.size()) return false;
 contract.client.expired-session-in-doubt	An expired session is reported to the caller as in doubt, and new requests use a new session	src/net/client.cpp:410	RETRIES	test_net.cpp	no	none		l.session = ObjectID{}; l.next_seq = 1;
 contract.client.failover-resends	After a failover the client resends every unanswered request in order with its first sequence number	src/net/client.cpp:287	RETRIES	test_net.cpp	no	none		for (std::size_t i = 0; i < l.unanswered.size() - l.held; ++i) {
 contract.client.held-behind-open	Requests wait in order behind the OPEN of their shard's session	src/net/client.cpp:236	RETRIES	test_net.cpp	no	none		const bool hold = sessions_ && (l.held > 0 || (seq && l.session.is_null()));
@@ -602,7 +602,7 @@ default.node_link.release_ns	release_ns = 3'000'000'000	src/core/node_link.h:87	
 default.paxos.deadline_ms	deadline_ms = 3000 | deadline_ms = 1000 (2 places)	tools/paxos.h:256	PAXOS_BALLOTS	none	partial	4		
 default.replication.retain_bytes	retain_bytes = 1ull << 30	src/core/replication.h:144	REPLICATION	none	no	4		
 default.server.accept_loss	snc_server starts with accept_loss = false	tools/snc_server.cpp:483	none	none	no	4		
-default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	partial	3		
+default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	yes	3		
 default.server.admin_port	snc_server starts with admin_port = 0	tools/snc_server.cpp:481	none	none	partial	3		
 default.server.cfg.expected_objects	snc_server starts with cfg.expected_objects = 1000000	tools/snc_server.cpp:476	none	none	no	none		
 default.server.cfg.init	snc_server starts with cfg.init = true	tools/snc_server.cpp:478	none	none	no	0		
@@ -811,7 +811,7 @@ exit.paxos.2.paxos-state-file-not-starting-docs-5cf2	paxos exits 2 after: paxos:
 exit.paxos.3.paxos-cannot-save-state-stopping-before-e031	paxos exits 3 after: paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:569	PAXOS_BALLOTS	none	yes	4		
 exit.server.0.total-requests-forwarded-frames-recv-frames-f801	server exits 0 after: total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2622	none	none	no	none		
 exit.server.0.versions-5e30	server exits 0 after: --versions	tools/snc_server.cpp:532	none	none	no	none		
-exit.server.1.cannot-listen-on-admin-port-7416	server exits 1 after: cannot listen on admin port %s:%u: %s	tools/snc_server.cpp:1952	HEALTH_DECOUPLING	none	partial	3		
+exit.server.1.cannot-listen-on-admin-port-7416	server exits 1 after: cannot listen on admin port %s:%u: %s	tools/snc_server.cpp:1952	HEALTH_DECOUPLING	none	yes	3		
 exit.server.1.control-3fbf	server exits 1 after: control: %s	tools/snc_server.cpp:964	CONTROL_PLANE	test_cluster.cpp test_control.py +9	no	5		
 exit.server.1.control-this-data-directory-holds-another-9a02	server exits 1 after: control: this data directory holds another space than its group's	tools/snc_server.cpp:1683	CORE_CONTRACTS 13A	none	no	5		
 exit.server.1.rejoin-cannot-move-the-data-directory-8d0f	server exits 1 after: rejoin: cannot move the data directory aside	tools/snc_server.cpp:1331	CONTROL_PLANE	none	no	4		
@@ -1087,20 +1087,20 @@ field.snc_server.GAUGES.wal_flush_age_ms	GAUGES field wal_flush_age_ms=%llu	tool
 field.snc_server.GAUGES.wal_replay_records	GAUGES field wal_replay_records=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.HEALTH.adm_accept_fail	HEALTH field adm_accept_fail=%llu	tools/snc_server.cpp:1915	HEALTH_DECOUPLING	test_health_baseline.py test_port_auth_admin.py	partial	3		
 field.snc_server.HEALTH.adm_busy	HEALTH field adm_busy=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
-field.snc_server.HEALTH.adm_evicted	HEALTH field adm_evicted=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py +2	partial	3		
+field.snc_server.HEALTH.adm_evicted	HEALTH field adm_evicted=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py +2	yes	3		
 field.snc_server.HEALTH.adm_half	HEALTH field adm_half=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	partial	3		
 field.snc_server.HEALTH.adm_half_hw	HEALTH field adm_half_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_port_auth_admin.py	partial	3		
-field.snc_server.HEALTH.adm_keep_full	HEALTH field adm_keep_full=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	partial	3		
-field.snc_server.HEALTH.adm_keep_ok	HEALTH field adm_keep_ok=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
-field.snc_server.HEALTH.adm_kept	HEALTH field adm_kept=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
-field.snc_server.HEALTH.adm_kept_evicted	HEALTH field adm_kept_evicted=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
-field.snc_server.HEALTH.adm_kept_idle_closed	HEALTH field adm_kept_idle_closed=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	partial	3		
-field.snc_server.HEALTH.adm_kept_proto	HEALTH field adm_kept_proto=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
+field.snc_server.HEALTH.adm_keep_full	HEALTH field adm_keep_full=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	yes	3		
+field.snc_server.HEALTH.adm_keep_ok	HEALTH field adm_keep_ok=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
+field.snc_server.HEALTH.adm_kept	HEALTH field adm_kept=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
+field.snc_server.HEALTH.adm_kept_evicted	HEALTH field adm_kept_evicted=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
+field.snc_server.HEALTH.adm_kept_idle_closed	HEALTH field adm_kept_idle_closed=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	yes	3		
+field.snc_server.HEALTH.adm_kept_proto	HEALTH field adm_kept_proto=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
 field.snc_server.HEALTH.adm_out	HEALTH field adm_out=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
 field.snc_server.HEALTH.adm_out_hw	HEALTH field adm_out_hw=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
-field.snc_server.HEALTH.adm_q	HEALTH field adm_q=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	partial	3		
-field.snc_server.HEALTH.adm_q_hw	HEALTH field adm_q_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	partial	3		
-field.snc_server.HEALTH.adm_timeouts	HEALTH field adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	partial	3		
+field.snc_server.HEALTH.adm_q	HEALTH field adm_q=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	yes	3		
+field.snc_server.HEALTH.adm_q_hw	HEALTH field adm_q_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
+field.snc_server.HEALTH.adm_timeouts	HEALTH field adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
 field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
 field.snc_server.HEALTH.adm_write_failed	HEALTH field adm_write_failed=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
 field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
@@ -1241,7 +1241,7 @@ flag.server.--move-unit-bytes	snc_server --move-unit-bytes (2 places)	tools/snc_
 flag.server.--move-unit-us	snc_server --move-unit-us (3 places)	tools/snc_server.cpp:632	MIGRATION_FAIL_CLOSED	test_s1.py	no	5		
 flag.server.--move-units	snc_server --move-units	tools/snc_server.cpp:624	MIGRATION_FAIL_CLOSED	test_profile_check.py test_s1.py	no	5		
 flag.server.--move-window-bytes	snc_server --move-window-bytes	tools/snc_server.cpp:632	MIGRATION_FAIL_CLOSED	none	no	5		
-flag.server.--no-keep	snc_server --no-keep	tools/snc_server.cpp:623	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp test_health_baseline.py	partial	3		
+flag.server.--no-keep	snc_server --no-keep	tools/snc_server.cpp:623	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp test_health_baseline.py	yes	3		
 flag.server.--no-mint-local	snc_server --no-mint-local	tools/snc_server.cpp:537	none	none	yes	1		
 flag.server.--node-id	snc_server --node-id	tools/snc_server.cpp:604	none	test_cluster_shards.py test_control.py +6	no	5		
 flag.server.--objects	snc_server --objects	tools/snc_server.cpp:534	none	test_afr_r33.py test_async_failover.py +32	no	none		
@@ -2175,13 +2175,13 @@ text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:
 text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:406	TRANSFERS	none	no	3		
 text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:400	TRANSFERS	none	no	3		
 text.admin_loop.admin-d033	admin	tools/admin_loop.h:496	HEALTH_DECOUPLING	none	no	3		
-text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	partial	3		
+text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	yes	3		
 text.admin_loop.move-3bf0	MOVE	tools/admin_loop.h:765	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +5	no	3		
 text.admin_loop.no-busy-ec8d	NO busy (2 places)	tools/admin_loop.h:906	HEALTH_DECOUPLING	test_admin_loop.cpp test_health.py	yes	3		
-text.admin_loop.no-keep-full-5c4a	NO keep full	tools/admin_loop.h:867	HEALTH_DECOUPLING	test_admin_loop.cpp test_kept_move.py +1	partial	3		
-text.admin_loop.no-line-too-long-41b6	NO line too long	tools/admin_loop.h:840	HEALTH_DECOUPLING	none	partial	3		
-text.admin_loop.no-stopping-52f0	NO stopping (2 places)	tools/admin_loop.h:931	HEALTH_DECOUPLING	none	partial	3		
-text.admin_loop.ok-keep-5577	OK keep	tools/admin_loop.h:874	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	partial	3		
+text.admin_loop.no-keep-full-5c4a	NO keep full	tools/admin_loop.h:867	HEALTH_DECOUPLING	test_admin_loop.cpp test_kept_move.py +1	yes	3		
+text.admin_loop.no-line-too-long-41b6	NO line too long	tools/admin_loop.h:840	HEALTH_DECOUPLING	none	yes	3		
+text.admin_loop.no-stopping-52f0	NO stopping (2 places)	tools/admin_loop.h:931	HEALTH_DECOUPLING	none	yes	3		
+text.admin_loop.ok-keep-5577	OK keep	tools/admin_loop.h:874	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	yes	3		
 text.admin_loop.on-the-admin-port-d582	on the admin port	tools/admin_loop.h:741	HEALTH_DECOUPLING	test_health.py test_port_auth_admin.py	no	3		
 text.client.a-replay-refused-for-ms-1764	a replay refused for … ms	src/net/client.cpp:462	RETRIES	none	no	none		
 text.client.another-shard-count-fea2	another shard count	src/net/client.cpp:176	RETRIES	test_baseline_ha.py test_two_copy.py +1	no	none		
