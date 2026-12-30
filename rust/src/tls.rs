@@ -889,6 +889,8 @@ pub struct Port {
     listener: TcpListener,
     acceptor: Acceptor,
     epoll: Epoll,
+    /// While this says so it accepts nothing (tests).
+    pub held: fn() -> bool,
 }
 
 impl Port {
@@ -897,7 +899,7 @@ impl Port {
         epoll.add(listener.as_raw_fd(), EPOLLIN, 0)?;
         epoll.add(acceptor.fd(), EPOLLIN, 0)?;
         listener.set_nonblocking(true)?;
-        Ok(Port { listener, acceptor, epoll })
+        Ok(Port { listener, acceptor, epoll, held: || false })
     }
 
     /// Waits for the next connection whose handshake ended well. An error is one of `accept`.
@@ -908,6 +910,9 @@ impl Port {
                 return Ok(one);
             }
             self.epoll.wait(None)?;
+            while (self.held)() {
+                thread::sleep(Duration::from_millis(5));
+            }
             match self.listener.accept() {
                 Ok((s, SocketAddr::V4(from))) => self.acceptor.add(s, *from.ip()),
                 Ok(_) => {}

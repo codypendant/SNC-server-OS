@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use snc_core::account::{self, balance};
 use snc_core::tls::{self, Accepted, Chan, Port, Stream};
-use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, trace};
+use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, boot_ns, trace};
 
 use crate::audit::{self, AuditDir};
 use crate::control::{Desks, Timed};
@@ -46,10 +46,13 @@ const SLOW: Duration = Duration::from_millis(20);
 /// A witness's PROMOTE is refused (tests).
 static HOLD: AtomicBool = AtomicBool::new(false);
 
+/// Until when no connection is accepted (tests).
+static ACCEPT_HOLD: AtomicU64 = AtomicU64::new(0);
+
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "DROP-ANSWERS", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -250,7 +253,8 @@ impl Node {
 }
 
 pub fn start(listener: TcpListener, node: Node) -> io::Result<Arc<Node>> {
-    let port = Port::new(listener, "admin", Chan::Admin, tls::MEMBER | tls::OPERATOR)?;
+    let mut port = Port::new(listener, "admin", Chan::Admin, tls::MEMBER | tls::OPERATOR)?;
+    port.held = || boot_ns() < ACCEPT_HOLD.load(Relaxed);
     let node = Arc::new(node);
     let of = node.clone();
     thread::spawn(move || serve(port, &of));
@@ -839,6 +843,14 @@ impl Node {
                 _ => return "NO DEBUG CKPT-HOLD commit|sync 1|0, or ?".into(),
             }
             return format!("OK at_commit={}", u8::from(HELD.reached.load(Relaxed)));
+        }
+        if let Some(ms) = what.strip_prefix("ACCEPT-HOLD ") {
+            let Some(ms) = ms.trim().parse().ok().filter(|&ms: &u64| ms <= 600_000) else {
+                return "NO DEBUG ACCEPT-HOLD <ms>".into();
+            };
+            ACCEPT_HOLD.store(boot_ns() + ms * 1_000_000, Relaxed);
+            crate::say(format_args!("debug: admin accept held for {ms} ms"));
+            return "OK".into();
         }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
