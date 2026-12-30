@@ -4,7 +4,6 @@ pub mod ha;
 pub mod net;
 pub mod paxos;
 pub mod serve;
-mod trace;
 
 use std::io::Write;
 

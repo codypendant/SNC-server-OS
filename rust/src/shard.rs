@@ -200,6 +200,16 @@ pub struct Config {
     pub admission: Admission,
     pub intake: Intake,
     pub ckpt: CkptConfig,
+    pub rebind: Option<Rebind>,
+}
+
+/// After a refound (docs/AFR_AUTHORITY_REFOUND.md 4.2): a directory that took its blocks from `old`, and used none at or
+/// above `floor`, goes on with those of `new`.
+#[derive(Clone, Copy, Debug)]
+pub struct Rebind {
+    pub old: u64,
+    pub new: u64,
+    pub floor: u64,
 }
 
 /// What a shard lets wait for the disk before it answers `Overloaded` (docs/S1_ADMISSION.md). Whatever finds nothing
@@ -257,6 +267,7 @@ impl Default for Config {
             admission: Admission::default(),
             intake: Intake::default(),
             ckpt: CkptConfig::default(),
+            rebind: None,
         }
     }
 }
@@ -278,6 +289,29 @@ pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(
     Ok(space::write(dir, &mut sb)?)
 }
 
+/// The rebind this directory still needs: None if it was not asked for, or done before.
+fn rebinds(cfg: &Config, sb: &Superblock) -> Result<Option<Rebind>, OpenError> {
+    let refuse = |m: &str| Err(OpenError::Lease(format!("--rebind-authority: this directory records {m}")));
+    match (cfg.rebind, sb.lease_authority) {
+        (Some(_), 0) => refuse("no lease authority to rebind"),
+        (Some(r), a) if a != r.old && a != r.new => refuse("another lease authority"),
+        (r, a) => Ok(r.filter(|r| r.old == a)),
+    }
+}
+
+/// One above every lease the directory shows, also in what a checkpoint has made redundant.
+fn high_water(dir: &Path, sb: &Superblock, m: &Manifest) -> Result<u64, OpenError> {
+    let mut seen = 0;
+    let mut see = |r: &Record| seen = seen.max(r.id.lease());
+    (0..m.shards()).try_for_each(|s| m.load(dir, s, &sb.uuid, &mut see).map(drop))?;
+    for s in wal::streams(dir)? {
+        if let Some(&first) = wal::segments(dir, s)?.first() {
+            wal::scan(dir, s, &sb.uuid, first, &mut see)?;
+        }
+    }
+    Ok(sb.lease_hi.max(sb.next_lease).max(seen + 1))
+}
+
 /// Makes a space of generation 1, without a checkpoint and without a lease (rule N, docs/RUST_STAGE2_DESIGN.md), and
 /// takes the block it will hold. The caller holds the directory's lock.
 fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Block, OpenError> {
@@ -286,6 +320,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
         return Err(OpenError::AlreadyInitialized);
     }
     let mut sb = Superblock::new(space::random_uuid()?);
+    rebinds(cfg, &sb)?;
     let block = leases.take(shards.into(), &sb)?;
     if leftover {
         space::remove_files(dir)?;
@@ -676,6 +711,7 @@ impl Shard {
                     .into(),
             ));
         }
+        let rebind = rebinds(cfg, &sb)?;
         let fresh = sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1;
         if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
             return Err(OpenError::Lease(
@@ -715,6 +751,14 @@ impl Shard {
             return Err(OpenError::Unsupported(format!("the shard count of {} changed too often", dir.display())));
         };
         wal::adopt_spares(dir, &sb.uuid)?;
+        if let Some(r) = rebind {
+            if high_water(dir, &sb, &m)? > r.floor {
+                return Err(OpenError::Lease(
+                    "--rebind-authority: this directory used leases above the refound floor: reseed it".into(),
+                ));
+            }
+            sb.lease_authority = r.new;
+        }
         let mut recovered = recover_shards(dir, &sb.uuid, &m, |s| {
             if s < shards {
                 enter(s);
@@ -736,6 +780,9 @@ impl Shard {
         node::open_history(dir, history, fresh, remapped, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
+        if rebind.is_some() {
+            eprintln!("snc: lease authority rebound to {:016x}", block.authority);
+        }
         space::write(dir, &mut sb)?;
         // Only now is the superblock that names the checkpoint surely on disk.
         left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;

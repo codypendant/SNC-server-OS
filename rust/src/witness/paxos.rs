@@ -15,9 +15,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::net::ask;
-use super::trace::Caller;
 use super::{Line, complain, random_u64};
 use crate::sys;
+use crate::trace::Caller;
 use crate::wal::strerror;
 
 const ROUND: Duration = Duration::from_millis(300);
