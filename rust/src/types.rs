@@ -15,6 +15,8 @@ pub enum Status {
     TooLarge = 7,
     Overloaded = 9,
     Standby = 11,
+    /// A standby that serves reads has no leave from its primary now.
+    Stale = 12,
     ReplayedOld = 13,
     NotOwner = 14,
     /// This primary was replaced while the answer waited for its standby: the request may have taken effect or not.

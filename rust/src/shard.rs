@@ -227,6 +227,8 @@ struct Standby {
     alone: bool,
     /// How long that is. 0: for ever.
     patience: u64,
+    /// That is over, but the standby may still serve reads.
+    blocked: bool,
     /// The standby has held everything on this link, or did when it last was asked.
     paired: bool,
     /// It has held everything since this start, so all that was recovered.
@@ -242,6 +244,8 @@ pub struct PairStats {
     /// An OK now stands for both copies; or it waits.
     pub both: bool,
     pub waits: bool,
+    /// It would go on alone, but its standby may still serve reads.
+    pub blocked: bool,
     pub kept_bytes: u64,
     /// Records on this disk that the standby has not acknowledged.
     pub unacked: u64,
@@ -254,6 +258,7 @@ impl Standby {
 
     /// Goes on with the link, and with whether OKs wait for it. `here`: how far this node's disk is.
     fn poll(&mut self, here: u64, node: &Progress, shard: u16) -> bool {
+        self.link.lend(self.holds());
         let did = self.link.poll();
         if self.link.fenced() {
             node.fenced.store(true, Release);
@@ -274,7 +279,9 @@ impl Standby {
             node.unproven.fetch_sub(1, Release);
         }
         let away = self.link.down_since().filter(|_| !self.link.live());
-        if !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience) {
+        let overdue = !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience);
+        self.blocked = overdue && now < self.link.lent_until();
+        if overdue && !self.blocked {
             eprintln!("snc: shard {shard}: standby unreachable, continuing without it");
             self.alone = true;
         } else if self.alone && holds_all {
@@ -1221,7 +1228,7 @@ impl Shard {
         self.progress.keep[usize::from(self.id)].store(1, Relaxed);
         let (sync, patience) = (to.sync, to.timeout.as_nanos() as u64);
         let link = Link::new(self.about(), to, next)?;
-        self.pair = Some(Standby { link, sync, alone: false, patience, paired: false, proven: false });
+        self.pair = Some(Standby { link, sync, alone: false, patience, blocked: false, paired: false, proven: false });
         Ok(())
     }
 
@@ -1234,6 +1241,7 @@ impl Shard {
             alone: p.alone,
             both: p.holds() && both,
             waits: p.holds() && !both,
+            blocked: p.blocked,
             kept_bytes: p.link.kept_bytes(),
             unacked: w.durable_lsn().saturating_sub(p.link.acked()),
         })
@@ -1299,10 +1307,21 @@ impl Shard {
         }
     }
 
-    /// Has a standby's shard take its primary's records on this socket, with `poll_link`.
-    pub fn listen(&mut self, on: TcpListener) -> io::Result<()> {
-        self.receiver = Some(Receiver::new(on, self.about())?);
+    /// Has a standby's shard take its primary's records on this socket, with `poll_link`. `reads`: how long each leave to
+    /// serve reads is that it asks for; 0: it serves none.
+    pub fn listen(&mut self, on: TcpListener, reads: Duration) -> io::Result<()> {
+        self.receiver = Some(Receiver::new(on, self.about(), reads.as_nanos() as u64)?);
         Ok(())
+    }
+
+    /// What a node that is no primary answers a client's request, unless it is a read that it may serve now.
+    pub fn standby_refuses(&self, read: bool) -> Option<Status> {
+        let r = self.receiver.as_ref().filter(|r| read && r.reads() && self.standby);
+        match r {
+            _ if !self.is_standby() => None,
+            None => Some(Status::Standby),
+            Some(r) => (!r.may_read()).then_some(Status::Stale),
+        }
     }
 
     pub(crate) fn adopt_term(&mut self, term: u64) {
@@ -1373,7 +1392,7 @@ impl Shard {
         let here = self.receiver.as_ref().and_then(Receiver::quiet);
         let Some(p) = &self.pair else { return here };
         let away = p.link.down_since().filter(|_| p.holds() && p.patience != 0);
-        let left = away.map(|t| Duration::from_nanos((t + p.patience).saturating_sub(boot_ns())));
+        let left = away.map(|t| Duration::from_nanos((t + p.patience).max(p.link.lent_until()).saturating_sub(boot_ns())));
         [here, left, p.link.quiet()].into_iter().flatten().min()
     }
 

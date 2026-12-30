@@ -44,9 +44,13 @@ impl Two {
     }
 
     fn start(&self, i: usize, flags: &[&str]) -> Node {
+        self.start_with(i, &NEVER_ALONE, flags)
+    }
+
+    fn start_with(&self, i: usize, alone: &[&str], flags: &[&str]) -> Node {
         let ([port, _, seeds], to) = (self.ports[i], format!("127.0.0.1:{}", self.ports[1 - i][1]));
         let seeds = seeds.to_string();
-        let all = [&["--replica-of", &to, "--seed-port", &seeds, "--checkpoint-s", "0.2"][..], &NEVER_ALONE, flags];
+        let all = [&["--replica-of", &to, "--seed-port", &seeds, "--checkpoint-s", "0.2"][..], alone, flags];
         Node::spawn(&self.bins[i], &self.dir(i), port, &self.auth, &all.concat(), &[]).up()
     }
 
@@ -266,7 +270,7 @@ fn a_primary_that_was_away_acknowledges_nothing_after_a_takeover() {
         signal(&old, "-CONT");
         late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         for _ in 0..20 {
-            let r = try_resp(&mut late).unwrap();
+            let r = try_resp(&mut late).unwrap_or_else(|e| panic!("{e} {}\n{}\n{}", old.log(), new.log(), admin(&old, "STATUS")));
             assert_ne!(r.status, Status::Ok as u16);
             late.write_all(&what).unwrap();
             sleep(Duration::from_millis(20));
@@ -276,5 +280,86 @@ fn a_primary_that_was_away_acknowledges_nothing_after_a_takeover() {
         let _s = all.standby(0, true, &id);
         c.to(&new);
         c.check(&new);
+    }
+}
+
+/// A standby with leave from its primary shows every write that this one has acknowledged, and nothing without it. The
+/// primary goes on alone only once that leave is over.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
+    for bins in [[rust_bin(), rust_bin()], [cxx_bin(), rust_bin()], [rust_bin(), cxx_bin()]] {
+        let all = Two::new("take-reads", bins);
+        let p = all.start_with(0, &ALONE, &[]);
+        let id = uuid(&p);
+        let (links, from) = (all.ports[1][1].to_string(), format!("127.0.0.1:{}", all.ports[0][2]));
+        let flags = ["--standby", &links, "--space-uuid", &id, "--seed-from", &from, "--standby-reads", "2000"];
+        let s = all.start(1, &flags);
+        until(&p, "achievable=ha");
+        let mut c = Lanes::new(&p, 1);
+        let on = |shard: u16, f: Vec<u8>| {
+            call(&mut TcpStream::connect(("127.0.0.1", s.port + shard)).unwrap(), f).status
+        };
+        let read = |id| frame(1, 0, OP_GET_BALANCE, 0, id, 0, &[]);
+        let start = Instant::now();
+        while (0..2).any(|i| on(0, read(c.accounts[i].0)) != Status::Ok as u16) {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", s.log());
+        }
+        let mut conns = (0..SHARDS).map(|i| TcpStream::connect(("127.0.0.1", s.port + i)).unwrap()).collect::<Vec<_>>();
+        for i in 0..500 {
+            // Its own shard's and the other's.
+            let (to, at) = (c.accounts[i % 4].0, i / 4 % 2);
+            let r = call(&mut c.conns[0], frame(1, 0, OP_DEPOSIT, 0, to, 0, &amount_args(1, 1)));
+            assert_eq!(r.status, Status::Ok as u16);
+            c.accounts[i % 4].1 += 1;
+            let r = call(&mut conns[at], read(to));
+            assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &c.accounts[i % 4].1.to_le_bytes()[..]), "{i}");
+        }
+        let (id, none) = (c.accounts[0].0, ObjectId::NULL);
+        let lookup = [&8u64.to_le_bytes()[..], b"0@x"].concat();
+        for (i, f) in [
+            frame(1, 0, OP_DEPOSIT, 0, id, 0, &amount_args(1, 1)),
+            frame(1, 0, 99, 0, id, 0, &[]),
+            frame(2, 0, TYPE_ID, 0, none, 0, &create_args(1, 1, b"a@b", b"n")),
+            frame(3, 0, 0, 0, id, 0, &[]),
+            frame(6, 0, EMAIL_INDEX, 0, none, 0, &lookup),
+            frame(7, 0, 0, 0, none, 0, &[]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for shard in 0..SHARDS {
+                assert_eq!(on(shard, f.clone()), Status::Standby as u16, "{i} {shard}");
+            }
+        }
+        // It hangs with a leave of 2 s: the primary would go on alone after 300 ms.
+        signal(&s, "-STOP");
+        let gone = Instant::now();
+        c.conns[0].write_all(&frame(1, 0, OP_DEPOSIT, 0, id, 0, &amount_args(1, 1))).unwrap();
+        until(&p, "live=0");
+        until(&p, "blocked=2");
+        assert_eq!(try_resp(&mut c.conns[0]).unwrap().status, Status::Ok as u16);
+        assert!(gone.elapsed() >= Duration::from_millis(1400), "{:?}", gone.elapsed());
+        until(&p, "degraded=2");
+        assert!(p.status("blocked=0"));
+        signal(&s, "-CONT");
+        let r = call(&mut conns[0], read(id));
+        assert!(r.status == Status::Stale as u16 || r.body[..8] == (c.accounts[0].1 + 1).to_le_bytes(), "{r:?}");
+        c.accounts[0].1 += 1;
+        until(&p, "achievable=ha");
+        let start = Instant::now();
+        while on(1, read(id)) != Status::Ok as u16 {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", s.log());
+        }
+        // Without its primary it has no leave.
+        drop(p);
+        let start = Instant::now();
+        while on(1, read(id)) == Status::Ok as u16 {
+            assert!(start.elapsed() < Duration::from_millis(2500));
+        }
+        assert_eq!(on(1, read(id)), Status::Stale as u16);
+        promote(&s);
+        let r = call(&mut conns[0], read(id));
+        assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &c.accounts[0].1.to_le_bytes()[..]));
     }
 }

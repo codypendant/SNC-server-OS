@@ -160,7 +160,7 @@ fn main() {
         };
         say(format_args!("space uuid {uuid}{role}"));
         for (s, l) in shards.iter_mut().zip(links) {
-            s.listen(l).unwrap_or_else(|e| die("the replication listener", e));
+            s.listen(l, flags.standby_reads).unwrap_or_else(|e| die("the replication listener", e));
         }
     }
     let progress = shards[0].progress().clone();

@@ -25,7 +25,7 @@ pub(crate) const HEADER: usize = 24;
 
 /// Kinds of frame.
 pub(crate) const RECORDS: u32 = 0;
-const LEASE: u32 = 1;
+pub(crate) const LEASE: u32 = 1;
 pub(crate) const PING: u32 = 2;
 const PROVEN: u32 = 3;
 
@@ -91,6 +91,8 @@ pub(crate) struct Receiver {
     link: Option<Link>,
     buf: Vec<u8>,
     stats: LinkStats,
+    /// How long it asks to serve reads each time; 0: it does not.
+    reads: u64,
     /// The newest term that was asked for.
     newer: u64,
     /// It follows no primary any more, and stays to tell the old one.
@@ -116,6 +118,9 @@ struct Link {
     left: usize,
     greeted: bool,
     owed: Owed,
+    /// How long it asks to serve reads each time, and until when it may.
+    reads: u64,
+    may_read: u64,
     watched: u32,
 }
 
@@ -127,18 +132,23 @@ struct Owed {
     acked: u64,
     /// The time in a ping that is not answered yet.
     ping: u64,
+    /// When it last asked to serve reads.
+    asked: u64,
 }
 
 impl Owed {
-    /// `durable`: the last record that this disk holds.
-    fn send(&mut self, durable: u64, mut to: impl Write) -> io::Result<()> {
+    /// `durable`: the last record that this disk holds. `reads`: how long it asks to serve reads each time; 0: it does not.
+    fn send(&mut self, durable: u64, reads: u64, mut to: impl Write) -> io::Result<()> {
         loop {
             if self.out.is_empty() {
-                if durable <= self.acked && self.ping == 0 {
+                let now = if reads == 0 { 0 } else { boot_ns() };
+                let asks = reads != 0 && now >= self.asked + reads / 4;
+                if durable <= self.acked && self.ping == 0 && !asks {
                     return Ok(());
                 }
+                self.asked = now;
                 self.acked = self.acked.max(durable);
-                self.out = [self.acked, 0, 0, take(&mut self.ping)].iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.out = [self.acked, now, reads, take(&mut self.ping)].iter().flat_map(|v| v.to_le_bytes()).collect();
             }
             match to.write(&self.out) {
                 Ok(n) => drop(self.out.drain(..n)),
@@ -294,8 +304,8 @@ fn bad() -> Ended {
 }
 
 impl Link {
-    fn new(s: TcpStream) -> Link {
-        Link { s, start: 0, end: 0, left: 0, greeted: false, owed: Owed::default(), watched: EPOLLIN }
+    fn new(s: TcpStream, reads: u64) -> Link {
+        Link { s, start: 0, end: 0, left: 0, greeted: false, owed: Owed::default(), reads, may_read: 0, watched: EPOLLIN }
     }
 
     /// Takes the control frames and the whole groups that are here, while the log has room.
@@ -320,7 +330,8 @@ impl Link {
                         self.owed.ping = self.owed.ping.max(first);
                     }
                     PROVEN if len == 0 => stats.proven |= last == term && first <= shard.durable_lsn(),
-                    LEASE if len == 0 => {}
+                    // It counts from when this node asked. The two clocks may run a little apart.
+                    LEASE if len == 0 => self.may_read = self.may_read.max(first.saturating_add(self.reads / 10 * 9)),
                     _ => return Err(Some("a frame of an unknown kind from the primary".into())),
                 }
                 self.start += HEADER;
@@ -350,7 +361,7 @@ impl Link {
         let (next, _) = shard.log_end();
         if !self.greeted && shard.durable_lsn() + 1 >= next {
             // The primary counts what the answer names as acknowledged, so all of it is durable.
-            self.owed = Owed { out: about.answer(0, shard), acked: next - 1, ping: 0 };
+            self.owed = Owed { out: about.answer(0, shard), acked: next - 1, ping: 0, asked: 0 };
             self.greeted = true;
         }
         let mut did = false;
@@ -374,7 +385,7 @@ impl Link {
             }
         }
         if self.greeted {
-            self.owed.send(shard.durable_lsn(), &self.s).map_err(|_| None)?;
+            self.owed.send(shard.durable_lsn(), self.reads, &self.s).map_err(|_| None)?;
         }
         // The poll is level-triggered, so what will not be read must leave it.
         let read = if self.greeted && !shard.log_full() { EPOLLIN } else { 0 };
@@ -388,7 +399,7 @@ impl Link {
 }
 
 impl Receiver {
-    pub fn new(listener: TcpListener, about: About) -> io::Result<Receiver> {
+    pub fn new(listener: TcpListener, about: About, reads: u64) -> io::Result<Receiver> {
         listener.set_nonblocking(true)?;
         set_backlog(&listener, PENDING as i32)?;
         let epoll = Epoll::new()?;
@@ -402,6 +413,7 @@ impl Receiver {
             link: None,
             buf: vec![0; BUFFER],
             stats: LinkStats::default(),
+            reads,
             newer: 0,
             fencing: false,
             granted: boot_ns() + LEASE_NS,
@@ -421,6 +433,15 @@ impl Receiver {
         self.fencing = true;
     }
 
+    pub fn reads(&self) -> bool {
+        self.reads != 0
+    }
+
+    /// Its primary acknowledges nothing now that this node lacks.
+    pub fn may_read(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| boot_ns() < l.may_read)
+    }
+
     pub fn granted(&self) -> u64 {
         self.granted
     }
@@ -437,7 +458,10 @@ impl Receiver {
     /// How long nothing happens here by itself.
     pub fn quiet(&self) -> Option<Duration> {
         let ends = self.pending.iter().map(|p| p.end).chain(self.resting.map(|t| t + ACCEPT_REST));
-        ends.min().map(|t| t.saturating_duration_since(Instant::now()))
+        let end = ends.min().map(|t| t.saturating_duration_since(Instant::now()));
+        let ask = self.link.as_ref().filter(|l| l.reads != 0 && l.greeted && l.owed.out.is_empty());
+        let ask = ask.map(|l| Duration::from_nanos((l.owed.asked + l.reads / 4).saturating_sub(boot_ns())));
+        end.into_iter().chain(ask).min()
     }
 
     /// Takes in what arrived and answers. Whether there was anything to do.
@@ -536,7 +560,7 @@ impl Receiver {
             match verdict {
                 Verdict::Admit => {
                     self.about.say(format_args!("replication link from {}", p.from));
-                    self.link = Some(Link::new(p.s));
+                    self.link = Some(Link::new(p.s, self.reads));
                     self.stats.connects += 1;
                 }
                 Verdict::Refuse(why) => drop((&p.s).write(&self.about.answer(why, shard))),
@@ -594,14 +618,14 @@ mod tests {
     fn while_the_primary_does_not_read_the_answers_become_one() {
         for room in 0..100 {
             let mut to = Room(room, Vec::new());
-            let mut owed = Owed { out: vec![9; 32], acked: 4, ping: 0 };
+            let mut owed = Owed { out: vec![9; 32], acked: 4, ping: 0, asked: 0 };
             for i in 1..=1000 {
                 owed.ping = 100 + i;
-                owed.send(4 + i / 2, &mut to).unwrap();
+                owed.send(4 + i / 2, 0, &mut to).unwrap();
                 assert!(owed.out.len() <= 32, "{i} answers later {} bytes wait", owed.out.len());
             }
             to.0 = usize::MAX;
-            owed.send(504, &mut to).unwrap();
+            owed.send(504, 0, &mut to).unwrap();
             let (first, all) = to.1.split_at(32);
             assert_eq!((first, all.len() % 32, owed.out.len()), (&[9; 32][..], 0, 0));
             let answers: Vec<_> = all.chunks(32).map(|a| (le64(a), le64(&a[24..]))).collect();

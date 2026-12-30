@@ -648,7 +648,7 @@ impl Node {
 
     fn status(&self) -> String {
         let term = self.progress.term.load(Acquire);
-        let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits) = (0, 0, 0, 0, 0, 0);
+        let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits, mut blocked) = (0, 0, 0, 0, 0, 0, 0);
         for d in self.desks.iter() {
             let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
             let (waiters, link, pair) = d.ask(ask);
@@ -659,6 +659,7 @@ impl Node {
             alone += usize::from(pair.alone);
             both += usize::from(pair.both);
             waits += usize::from(pair.waits);
+            blocked += usize::from(pair.blocked);
         }
         let (n, role) = (self.desks.len(), self.role());
         if self.progress.term.load(Acquire) != term {
@@ -673,7 +674,7 @@ impl Node {
             _ => "local",
         };
         format!(
-            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked=0 epoch=1 leases={} unproven=0 \
+            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch=1 leases={} unproven=0 \
              proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
             term,
             self.uuid,
@@ -686,7 +687,7 @@ impl Node {
 
     fn resources(&self) -> String {
         let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
-        let (mut kept, mut unacked, mut alone) = (0, 0, 0);
+        let (mut kept, mut unacked, mut alone, mut blocked) = (0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
@@ -696,7 +697,8 @@ impl Node {
             });
             kept += one.5.kept_bytes;
             unacked += one.5.unacked;
-            alone += u8::from(one.5.alone);
+            alone += u32::from(one.5.alone);
+            blocked += u32::from(one.5.blocked);
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
@@ -710,7 +712,7 @@ impl Node {
         };
         format!(
             "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
-             repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked=0 degraded={alone} \
+             repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked={blocked} degraded={alone} \
              disk_readers={} disk_queued={} disk_queued_hwm={} disk_started={} disk_stopped_on_cancel={} \
              ckpt_running={} ckpts={}",
             kb("VmRSS:"),
