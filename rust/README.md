@@ -85,7 +85,8 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   checks the Hello as C++ does, writes the primary's records to its log byte for byte and applies them. It acknowledges
   only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
   `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
-  `E_STANDBY`. Not built yet: seeding, a newer term, promotion, witnesses.
+  `E_STANDBY`. A newer term it takes on: the superblock names it, and every shard has left the older primary, before
+  any answers the new one (AFR-R-60). Not built yet: witnesses.
 - **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
   as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
   `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
@@ -97,6 +98,14 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   (`--seed-from HOST:PORT`), one at a time. The checkpoint stays until it is sent, and the log from it on until a standby
   is past it, for at most an hour. The superblock is written last, so a directory whose seeding was cut short does not
   start and is not seeded over (`tests/seed.rs`, `tests/test_seed_link.py`).
+- **Promotion** (`src/promote.rs`): `PROMOTE` or SIGUSR1. Every shard leaves the old primary, waits until its disk holds
+  all it has and every leave that it gave is over, and only then does the superblock name the next term and a fresh lease
+  block. Refused, it stays a standby; cut short, it is promoted again after a start (`tests/takeover.rs`,
+  `tests/test_standby_link.py`). One thread writes the superblock, so no checkpoint runs beside it. With `--replica-of`
+  it then has a standby of its own. Without witnesses nothing tells an old primary that was away, until it asks its
+  standby: until then it may serve a stale read, as in C++, and acknowledges nothing that needs both copies.
+- **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
+  goes on alone only once that leave is over.
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
