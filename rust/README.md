@@ -42,6 +42,11 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   runs as a follow-up can only answer its source, and one that logs nothing can send nothing. A follow-up leaves for
   another shard once all it reflects is durable, a refund for a deleted recipient too (S3-2). After a start the accounts with
   something open send it again, 256 of them a turn.
+- **Limits on follow-ups** (`src/followup.rs`, `docs/FOLLOWUP_INTAKE_DESIGN.md`). A follow-up and its answers are one
+  exchange, of which one message exists at a time. A shard refuses a transfer that would begin one beyond 1,024 (X); has
+  at most 64 follow-ups at another that has not begun them (W); and runs them only while its log has room beyond what
+  clients may fill (H). While more than 1,024 wait on a shard, it takes no new change from any client. What C++ keeps in
+  counters both shards read, here goes along with the messages: how many were begun, and how many exchanges ended.
 - **Checkpoints** (`src/ckpt.rs`, `src/part.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so
   often. Each shard walks its objects between requests, and a thread per part writes, digests (our own XXH3-64,
   `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
@@ -105,7 +110,6 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
-| D-5 | No bounds on follow-ups under way (`docs/FOLLOWUP_INTAKE_DESIGN.md`) | accepted behavioral difference | the next slice |
 | D-6 | `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
@@ -171,7 +175,8 @@ Where it still differs from `snc_server` started the same way:
 - Of the first checkpoint of a new space, `GAUGES` says only that there was one: it is taken before there are shards.
 - One thread writes a part, one chunk after another: `--ckpt-window` bounds what waits for it, where C++ has that many
   writes at the disk at once.
-- Gauges of what is not built (`intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
+- Gauges of what is not built (`xnode_*`) read 0, also those that show C++'s settings. `intake_resume_objects` counts the
+  accounts that had something open; C++ counts all it looked at.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 

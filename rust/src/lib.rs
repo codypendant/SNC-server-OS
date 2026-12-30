@@ -32,7 +32,7 @@ pub mod testdir;
 pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
 pub use ckpt::{Manifest, Part};
-pub use followup::Item;
+pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
 #[doc(hidden)]
@@ -53,6 +53,6 @@ pub use space::{Placement, check_placement};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
-pub use types::is_index;
+pub use types::{is_index, is_mutation, is_read};
 #[doc(hidden)]
 pub use xxh3::hash;
