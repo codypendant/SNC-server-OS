@@ -1065,7 +1065,7 @@ fatal.storage.write-failed-7037	write failed:	src/core/storage.cpp:90	WAL_FORMAT
 field.migrate.TEXT.authority	TEXT field authority=%llx	tools/migrate.h:139	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_afr_r33.py +29	no	5		
 field.snc_server.GAUGES.ckpt	GAUGES field ckpt=%s	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	yes	3		
 field.snc_server.GAUGES.ckpt_age_ms	GAUGES field ckpt_age_ms=%llu (2 places)	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_ckpt_failover.py test_gauges_admin.py	partial	3		
-field.snc_server.GAUGES.ckpt_done	GAUGES field ckpt_done=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_two_copy.py	partial	3		
+field.snc_server.GAUGES.ckpt_done	GAUGES field ckpt_done=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_two_copy.py	yes	3		
 field.snc_server.GAUGES.ckpt_last_commit_ms	GAUGES field ckpt_last_commit_ms=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.ckpt_last_ms	GAUGES field ckpt_last_ms=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 field.snc_server.GAUGES.ckpt_last_reclaim_ms	GAUGES field ckpt_last_reclaim_ms=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	none	partial	3		
@@ -1076,16 +1076,16 @@ field.snc_server.GAUGES.ckpt_seq	GAUGES field ckpt_seq=%llu	tools/snc_server.cpp
 field.snc_server.GAUGES.committed_start_lsn	GAUGES field committed_start_lsn=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	yes	3		
 field.snc_server.GAUGES.consistent	GAUGES field consistent=%d	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	partial	3		
 field.snc_server.GAUGES.shards	GAUGES field shards=%u	tools/snc_server.cpp:211	none	test_afr_r33.cpp test_baseline_ha.py +43	yes	3		
-field.snc_server.GAUGES.sync_tokens_active	GAUGES field sync_tokens_active=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.sync_tokens_active_peak	GAUGES field sync_tokens_active_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.sync_tokens_grants	GAUGES field sync_tokens_grants=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
+field.snc_server.GAUGES.sync_tokens_active	GAUGES field sync_tokens_active=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
+field.snc_server.GAUGES.sync_tokens_active_peak	GAUGES field sync_tokens_active_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
+field.snc_server.GAUGES.sync_tokens_grants	GAUGES field sync_tokens_grants=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
 field.snc_server.GAUGES.sync_tokens_k	GAUGES field sync_tokens_k=%u	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
-field.snc_server.GAUGES.sync_tokens_releases	GAUGES field sync_tokens_releases=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.sync_tokens_requests	GAUGES field sync_tokens_requests=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
+field.snc_server.GAUGES.sync_tokens_releases	GAUGES field sync_tokens_releases=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
+field.snc_server.GAUGES.sync_tokens_requests	GAUGES field sync_tokens_requests=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
 field.snc_server.GAUGES.sync_tokens_wait_max_us	GAUGES field sync_tokens_wait_max_us=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.sync_tokens_waiting	GAUGES field sync_tokens_waiting=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.sync_tokens_waiting_peak	GAUGES field sync_tokens_waiting_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
-field.snc_server.GAUGES.syncs_inflight	GAUGES field syncs_inflight=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp	partial	3		
+field.snc_server.GAUGES.sync_tokens_waiting	GAUGES field sync_tokens_waiting=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
+field.snc_server.GAUGES.sync_tokens_waiting_peak	GAUGES field sync_tokens_waiting_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	yes	3		
+field.snc_server.GAUGES.syncs_inflight	GAUGES field syncs_inflight=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp	yes	3		
 field.snc_server.GAUGES.syncs_inflight_peak	GAUGES field syncs_inflight_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp	yes	3		
 field.snc_server.GAUGES.wal_flush_age_ms	GAUGES field wal_flush_age_ms=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.wal_replay_records	GAUGES field wal_replay_records=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
@@ -1109,20 +1109,20 @@ field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	to
 field.snc_server.HEALTH.adm_write_failed	HEALTH field adm_write_failed=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
 field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	yes	3		
 field.snc_server.HEALTH.cert_days	HEALTH field cert_days=%ld	tools/snc_server.cpp:1926	HEALTH_DECOUPLING	test_port_auth.py test_port_auth_admin.py +1	no	4		
-field.snc_server.HEALTH.ckpt	HEALTH field ckpt=%s	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	partial	3		
+field.snc_server.HEALTH.ckpt	HEALTH field ckpt=%s	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	yes	3		
 field.snc_server.HEALTH.ckpt_age_ms	HEALTH field ckpt_age_ms=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_ckpt_failover.py test_gauges_admin.py	partial	3		
-field.snc_server.HEALTH.ckpt_catchup	HEALTH field ckpt_catchup=%llu	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+field.snc_server.HEALTH.ckpt_catchup	HEALTH field ckpt_catchup=%llu	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 field.snc_server.HEALTH.ckpt_done	HEALTH field ckpt_done=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_gauges_admin.py test_two_copy.py	yes	3		
 field.snc_server.HEALTH.ckpt_io	HEALTH field ckpt_io=%s	tools/snc_server.cpp:1880	CORE_CONTRACTS 13A	test_gauges_admin.py test_pilot.py	yes	3		
 field.snc_server.HEALTH.ckpt_last_ms	HEALTH field ckpt_last_ms=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
-field.snc_server.HEALTH.ckpt_past_target	HEALTH field ckpt_past_target=%llu	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+field.snc_server.HEALTH.ckpt_past_target	HEALTH field ckpt_past_target=%llu	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 field.snc_server.HEALTH.ckpt_slow_phase	HEALTH field ckpt_slow_phase=%s	tools/snc_server.cpp:1884	CORE_CONTRACTS 13A	none	partial	3		
-field.snc_server.HEALTH.ckpt_slow_shard	HEALTH field ckpt_slow_shard=%d	tools/snc_server.cpp:1884	CORE_CONTRACTS 13A	none	partial	3		
-field.snc_server.HEALTH.ckpt_slow_sync	HEALTH field ckpt_slow_sync=%s	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	partial	3		
-field.snc_server.HEALTH.ckpt_state	HEALTH field ckpt_state=%s	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
-field.snc_server.HEALTH.ckpt_sync_active	HEALTH field ckpt_sync_active=%llu	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	partial	3		
+field.snc_server.HEALTH.ckpt_slow_shard	HEALTH field ckpt_slow_shard=%d	tools/snc_server.cpp:1884	CORE_CONTRACTS 13A	none	yes	3		
+field.snc_server.HEALTH.ckpt_slow_sync	HEALTH field ckpt_slow_sync=%s	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	yes	3		
+field.snc_server.HEALTH.ckpt_state	HEALTH field ckpt_state=%s	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
+field.snc_server.HEALTH.ckpt_sync_active	HEALTH field ckpt_sync_active=%llu	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	yes	3		
 field.snc_server.HEALTH.ckpt_sync_k	HEALTH field ckpt_sync_k=%u	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	yes	3		
-field.snc_server.HEALTH.ckpt_sync_waiting	HEALTH field ckpt_sync_waiting=%llu	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	partial	3		
+field.snc_server.HEALTH.ckpt_sync_waiting	HEALTH field ckpt_sync_waiting=%llu	tools/snc_server.cpp:1896	CORE_CONTRACTS 13A	none	yes	3		
 field.snc_server.HEALTH.ckpt_sync_writes	HEALTH field ckpt_sync_writes=%llu	tools/snc_server.cpp:1880	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 field.snc_server.HEALTH.epoch	HEALTH field epoch=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_baseline_move.py test_cluster.cpp +14	no	5		
 field.snc_server.HEALTH.leases	HEALTH field leases=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_cluster.cpp test_control.py +14	yes	3		
@@ -1134,7 +1134,7 @@ field.snc_server.HEALTH.stall_shard	HEALTH field stall_shard=%u	tools/snc_server
 field.snc_server.HEALTH.term	HEALTH field term=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r42.cpp test_backup_restore.py +25	partial	3		
 field.snc_server.HEALTH.uuid	HEALTH field uuid=%s	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r33.cpp test_afr_r42.cpp +18	yes	3		
 field.snc_server.RESOURCES.blocked	RESOURCES field blocked=%u	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +7	no	4		
-field.snc_server.RESOURCES.ckpt_running	RESOURCES field ckpt_running=%u	tools/snc_server.cpp:2152	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	partial	3		
+field.snc_server.RESOURCES.ckpt_running	RESOURCES field ckpt_running=%u	tools/snc_server.cpp:2152	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	yes	3		
 field.snc_server.RESOURCES.ckpts	RESOURCES field ckpts=%llu	tools/snc_server.cpp:2152	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py +1	yes	3		
 field.snc_server.RESOURCES.degraded	RESOURCES field degraded=%u	tools/snc_server.cpp:2152	none	test_afr_r33.py test_backup_restore.py +15	no	4		
 field.snc_server.RESOURCES.disk_queued	RESOURCES field disk_queued=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py	no	4		
@@ -1143,10 +1143,10 @@ field.snc_server.RESOURCES.disk_readers	RESOURCES field disk_readers=%llu	tools/
 field.snc_server.RESOURCES.disk_started	RESOURCES field disk_started=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py +1	no	4		
 field.snc_server.RESOURCES.disk_stopped_on_cancel	RESOURCES field disk_stopped_on_cancel=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py	no	4		
 field.snc_server.RESOURCES.emits_held	RESOURCES field emits_held=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	partial	3		
-field.snc_server.RESOURCES.emits_in_flight	RESOURCES field emits_in_flight=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_create_ids.cpp +6	partial	3		
+field.snc_server.RESOURCES.emits_in_flight	RESOURCES field emits_in_flight=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_create_ids.cpp +6	yes	3		
 field.snc_server.RESOURCES.heap_live	RESOURCES field heap_live=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
 field.snc_server.RESOURCES.hwm_kb	RESOURCES field hwm_kb=%ld	tools/snc_server.cpp:2152	none	test_gauges_admin.py	partial	3		
-field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	partial	3		
+field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	yes	3		
 field.snc_server.RESOURCES.repl_retained	RESOURCES field repl_retained=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	no	4		
 field.snc_server.RESOURCES.rss_kb	RESOURCES field rss_kb=%ld	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	partial	3		
 field.snc_server.RESOURCES.waiters	RESOURCES field waiters=%llu	tools/snc_server.cpp:2152	none	test_backup_restore.py test_baseline_ha.py +3	yes	3		
@@ -1166,7 +1166,7 @@ field.snc_server.STATUS.shards	STATUS field shards=%u	tools/snc_server.cpp:2115	
 field.snc_server.STATUS.term	STATUS field term=%llu	tools/snc_server.cpp:2115	none	test_afr_r42.cpp test_backup_restore.py +25	partial	3		
 field.snc_server.STATUS.unproven	STATUS field unproven=%llu	tools/snc_server.cpp:2115	none	test_fail_closed.py test_gauges_admin.py +4	no	5		
 field.snc_server.STATUS.uuid	STATUS field uuid=%s	tools/snc_server.cpp:2115	none	test_afr_r33.cpp test_afr_r42.cpp +18	yes	3		
-field.snc_server.STATUS.writes_waiting	STATUS field writes_waiting=%llu	tools/snc_server.cpp:2115	none	test_two_copy.py	partial	3		
+field.snc_server.STATUS.writes_waiting	STATUS field writes_waiting=%llu	tools/snc_server.cpp:2115	none	test_two_copy.py	yes	3		
 file..audit-	file or directory .audit-	tools/snc_server.cpp:339	none	none	partial	3		
 file..lock	file or directory .lock	src/core/links_generation.cpp:70	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 file..stale-	file or directory .stale-	tools/snc_server.cpp:1328	none	test_promote_guard.py	no	4		
@@ -1295,7 +1295,7 @@ flag.witness.--standby	snc_witness --standby	tools/snc_witness.cpp:716	CONTROL_P
 flag.witness.--state	snc_witness --state	tools/snc_witness.cpp:741	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +19	yes	4		
 flag.witness.--tls-dir	snc_witness --tls-dir	tools/snc_witness.cpp:757	PORT_AUTHENTICATION_DESIGN	test_listen_exposure.py test_port_auth.py +1	no	4		
 gauge.ckpt_age_state	GAUGES field ckpt_age_state	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
-gauge.ckpt_buf_bytes	GAUGES field ckpt_buf_bytes	include/snc/gauges.h:298	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+gauge.ckpt_buf_bytes	GAUGES field ckpt_buf_bytes	include/snc/gauges.h:298	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_buf_bytes_peak	GAUGES field ckpt_buf_bytes_peak	include/snc/gauges.h:298	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_bytes_issued	GAUGES field ckpt_bytes_issued	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_bytes_written	GAUGES field ckpt_bytes_written	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
@@ -1320,17 +1320,17 @@ gauge.ckpt_past_target	GAUGES field ckpt_past_target	include/snc/gauges.h:294	CO
 gauge.ckpt_past_target_count	GAUGES field ckpt_past_target_count	include/snc/gauges.h:294	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_phase	GAUGES field ckpt_phase	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	yes	3		
 gauge.ckpt_phase_since_ns	GAUGES field ckpt_phase_since_ns	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
-gauge.ckpt_pressure	GAUGES field ckpt_pressure	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
-gauge.ckpt_seq	GAUGES field ckpt_seq	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_gauges_admin.py test_s6.py	partial	3		
+gauge.ckpt_pressure	GAUGES field ckpt_pressure	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
+gauge.ckpt_seq	GAUGES field ckpt_seq	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_gauges_admin.py test_s6.py	yes	3		
 gauge.ckpt_started_ns	GAUGES field ckpt_started_ns	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_step_max_ns	GAUGES field ckpt_step_max_ns	include/snc/gauges.h:296	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_step_max_objects	GAUGES field ckpt_step_max_objects	include/snc/gauges.h:296	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
-gauge.ckpt_sync_state	GAUGES field ckpt_sync_state	include/snc/gauges.h:301	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+gauge.ckpt_sync_state	GAUGES field ckpt_sync_state	include/snc/gauges.h:301	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_sync_tokens	GAUGES field ckpt_sync_tokens	include/snc/gauges.h:301	CORE_CONTRACTS 13A	test_gauges_admin.py test_pilot.py +1	yes	3		
 gauge.ckpt_sync_writes	GAUGES field ckpt_sync_writes	include/snc/gauges.h:300	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_sync_writes_total	GAUGES field ckpt_sync_writes_total	include/snc/gauges.h:300	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_target_ms	GAUGES field ckpt_target_ms	include/snc/gauges.h:294	CORE_CONTRACTS 13A	test_gauges_admin.py test_s2_pacing.cpp	yes	3		
-gauge.ckpt_token_acquired	GAUGES field ckpt_token_acquired	include/snc/gauges.h:302	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+gauge.ckpt_token_acquired	GAUGES field ckpt_token_acquired	include/snc/gauges.h:302	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_token_ticket	GAUGES field ckpt_token_ticket	include/snc/gauges.h:302	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_token_wait_ewma_us	GAUGES field ckpt_token_wait_ewma_us	include/snc/gauges.h:302	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_token_wait_last_us	GAUGES field ckpt_token_wait_last_us	include/snc/gauges.h:301	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
@@ -1354,7 +1354,7 @@ gauge.ckpt_write_lat_max_us	GAUGES field ckpt_write_lat_max_us	include/snc/gauge
 gauge.ckpt_writes_inflight	GAUGES field ckpt_writes_inflight	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_writes_inflight_peak	GAUGES field ckpt_writes_inflight_peak	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.emits_now	GAUGES field emits_now	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	yes	3		
-gauge.emits_peak	GAUGES field emits_peak	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py test_s6.py	partial	3		
+gauge.emits_peak	GAUGES field emits_peak	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py test_s6.py	yes	3		
 gauge.gather_overloaded	GAUGES field gather_overloaded	include/snc/gauges.h:282	none	test_gauges_admin.py	yes	3		
 gauge.index_pending	GAUGES field index_pending	include/snc/gauges.h:325	AFR_R36_INDEX_DESIGN	none	partial	3		
 gauge.intake_exchange_budget	GAUGES field intake_exchange_budget	include/snc/gauges.h:304	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
@@ -1376,7 +1376,7 @@ gauge.intake_refused_exchange	GAUGES field intake_refused_exchange	include/snc/g
 gauge.intake_refused_owner	GAUGES field intake_refused_owner	include/snc/gauges.h:305	none	test_gauges_admin.py	yes	3		
 gauge.intake_resume_active	GAUGES field intake_resume_active	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
 gauge.intake_resume_coalesced	GAUGES field intake_resume_coalesced	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
-gauge.intake_resume_objects	GAUGES field intake_resume_objects	include/snc/gauges.h:310	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_resume_objects	GAUGES field intake_resume_objects	include/snc/gauges.h:310	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
 gauge.intake_resume_owed	GAUGES field intake_resume_owed	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
 gauge.intake_resume_passes	GAUGES field intake_resume_passes	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
 gauge.intake_resume_restarts	GAUGES field intake_resume_restarts	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
@@ -1390,7 +1390,7 @@ gauge.intake_window_outstanding	GAUGES field intake_window_outstanding	include/s
 gauge.intake_window_waits	GAUGES field intake_window_waits	include/snc/gauges.h:307	none	test_gauges_admin.py	partial	3		
 gauge.link_accounting_refusals	GAUGES field link_accounting_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode.cpp	no	5		
 gauge.link_version_refusals	GAUGES field link_version_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode_proc.py	no	5		
-gauge.pending_now	GAUGES field pending_now	include/snc/gauges.h:292	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.pending_now	GAUGES field pending_now	include/snc/gauges.h:292	none	test_baseline_ha.py test_gauges_admin.py	yes	3		
 gauge.pending_peak	GAUGES field pending_peak	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	yes	3		
 gauge.published_ns	GAUGES field published_ns	include/snc/gauges.h:326	none	test_baseline_ha.py test_gauges.cpp +1	partial	3		
 gauge.refused_followup	GAUGES field refused_followup	include/snc/gauges.h:282	FOLLOWUP_INTAKE_DESIGN	test_gauges.cpp test_gauges_admin.py +2	yes	3		
@@ -1399,11 +1399,11 @@ gauge.refused_replay	GAUGES field refused_replay	include/snc/gauges.h:292	none	t
 gauge.refused_ring	GAUGES field refused_ring	include/snc/gauges.h:282	none	test_create_ids.cpp test_gauges.cpp +3	yes	3		
 gauge.refused_waiter	GAUGES field refused_waiter	include/snc/gauges.h:282	none	test_gauges_admin.py test_intake.cpp +1	yes	3		
 gauge.refused_wal_buffer	GAUGES field refused_wal_buffer	include/snc/gauges.h:282	none	test_gauges_admin.py test_intake.cpp +1	yes	3		
-gauge.waiter_bytes_now	GAUGES field waiter_bytes_now	include/snc/gauges.h:283	none	test_gauges_admin.py	partial	3		
-gauge.waiter_bytes_peak	GAUGES field waiter_bytes_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	partial	3		
-gauge.waiters_now	GAUGES field waiters_now	include/snc/gauges.h:283	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.waiter_bytes_now	GAUGES field waiter_bytes_now	include/snc/gauges.h:283	none	test_gauges_admin.py	yes	3		
+gauge.waiter_bytes_peak	GAUGES field waiter_bytes_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	yes	3		
+gauge.waiters_now	GAUGES field waiters_now	include/snc/gauges.h:283	none	test_baseline_ha.py test_gauges_admin.py	yes	3		
 gauge.waiters_peak	GAUGES field waiters_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	yes	3		
-gauge.wal_active_bytes_now	GAUGES field wal_active_bytes_now	include/snc/gauges.h:285	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.wal_active_bytes_now	GAUGES field wal_active_bytes_now	include/snc/gauges.h:285	none	test_baseline_ha.py test_gauges_admin.py	yes	3		
 gauge.wal_active_bytes_peak	GAUGES field wal_active_bytes_peak	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
 gauge.wal_buffer_cap_bytes	GAUGES field wal_buffer_cap_bytes	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
 gauge.wal_direct	GAUGES field wal_direct	include/snc/gauges.h:285	none	test_gauges.cpp test_gauges_admin.py +1	yes	3	AFR-R-54	
@@ -1414,7 +1414,7 @@ gauge.wal_flush_since_ns	GAUGES field wal_flush_since_ns	include/snc/gauges.h:28
 gauge.wal_flushes	GAUGES field wal_flushes	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
 gauge.wal_next_lsn	GAUGES field wal_next_lsn	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges.cpp +3	yes	3		
 gauge.wal_present	GAUGES field wal_present	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
-gauge.wal_undurable	GAUGES field wal_undurable	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.wal_undurable	GAUGES field wal_undurable	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	yes	3		
 gauge.xnode_accounting	GAUGES field xnode_accounting	include/snc/gauges.h:311	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 gauge.xnode_bind_mismatch	GAUGES field xnode_bind_mismatch	include/snc/gauges.h:315	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	5		
 gauge.xnode_bindings	GAUGES field xnode_bindings	include/snc/gauges.h:314	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode_proc.py	no	5		
@@ -2466,7 +2466,7 @@ text.snc_server.cluster-the-placement-map-5a5b	--cluster…the placement map	too
 text.snc_server.conflict-with-the-standby-4fba	conflict with the standby: …	tools/snc_server.cpp:1451	CONTROL_PLANE	none	no	4		
 text.snc_server.crash-2fc7	crash (2 places)	tools/snc_server.cpp:769	none	none	no	none		
 text.snc_server.debug-ckpt-hold-ee5c	DEBUG CKPT-HOLD ?	tools/snc_server.cpp:2058	none	test_ckpt_failover.py	no	none		
-text.snc_server.degraded-6dc2	degraded	tools/snc_server.cpp:1872	none	none	partial	3		
+text.snc_server.degraded-6dc2	degraded	tools/snc_server.cpp:1872	none	none	yes	3		
 text.snc_server.drop-aa20	drop	tools/snc_server.cpp:2075	none	none	no	none		
 text.snc_server.dsync-8476	dsync	tools/snc_server.cpp:720	none	none	no	exempt		
 text.snc_server.dsync-legacy-776d	dsync…legacy	tools/snc_server.cpp:1881	none	none	partial	3		
@@ -2518,17 +2518,17 @@ text.snc_server.stage-ac5d	stage	tools/snc_server.cpp:2075	none	none	no	none
 text.snc_server.standby-863a	standby	tools/snc_server.cpp:749	LEGACY_ROLE	none	no	4		
 text.snc_server.status-7168	STATUS (2 places)	tools/snc_server.cpp:1292	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	no	4		
 text.snc_server.sync-tokens-k-sync-tokens-requests-a79e	sync_tokens_k=%u sync_tokens_requests=%llu sync_tokens_grants=%llu sync_tokens_releases=%llu sync_tokens_active=%llu sync_tokens_waiting=%llu sync_tokens_active_peak=%llu sync_tokens_waiting_peak=%llu sync_tokens_wait_max_us=%llu syncs_inflight=%llu syncs_inflight_peak=%llu	tools/snc_server.cpp:223	CORE_CONTRACTS 13A	none	yes	3		
-text.snc_server.syncing-72df	syncing	tools/snc_server.cpp:1895	none	none	partial	3		
+text.snc_server.syncing-72df	syncing	tools/snc_server.cpp:1895	none	none	yes	3		
 text.snc_server.term-d2a5	term= (2 places)	tools/snc_server.cpp:1301	CONTROL_PLANE	test_backup_restore.py test_baseline_retry.py +7	no	4		
 text.snc_server.thp-d329	thp	tools/snc_server.cpp:845	none	none	no	none		
-text.snc_server.token-ee97	token	tools/snc_server.cpp:1895	none	none	partial	3		
+text.snc_server.token-ee97	token	tools/snc_server.cpp:1895	none	none	yes	3		
 text.snc_server.unchecked-cee4	unchecked	tools/snc_server.cpp:756	AFR_D02_SB_PLACEMENT_DESIGN	none	yes	0		
 text.snc_server.unknown-s-a-standby-primary-at-739d	unknown…s…a standby…primary at term …not primary	tools/snc_server.cpp:1311	CONTROL_PLANE	test_primary_lease.py test_promote_guard.py	no	4		
 text.snc_server.unreachable-408e	unreachable	tools/snc_server.cpp:1313	CONTROL_PLANE	none	no	4		
 text.snc_server.uuid-094a	uuid= (2 places)	tools/snc_server.cpp:1300	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +7	no	4		
 text.snc_server.vmhwm-4702	VmHWM:	tools/snc_server.cpp:2145	none	none	partial	3		
 text.snc_server.vmrss-4cc1	VmRSS:	tools/snc_server.cpp:2144	none	none	partial	3		
-text.snc_server.warn-4c8e	warn	tools/snc_server.cpp:1872	none	none	partial	3		
+text.snc_server.warn-4c8e	warn	tools/snc_server.cpp:1872	none	none	yes	3		
 text.snc_witness.127-0-0-1-0-0-d6be	127.0.0.1…0.0.0.0	tools/snc_witness.cpp:825	none	none	partial	4		
 text.snc_witness.127-0-0-1-4b84	127.0.0.1	tools/snc_witness.cpp:831	none	none	yes	4		
 text.snc_witness.after-78dd	after=	tools/snc_witness.cpp:487	CONTROL_PLANE	test_fail_closed.py test_health.py +5	yes	4		
