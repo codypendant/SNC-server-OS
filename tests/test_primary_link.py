@@ -561,6 +561,18 @@ def case_apart(work, auth):
     return p
 
 
+def case_little(work, auth):
+    """However little may stay in memory, what was just written goes from there to a standby that keeps up."""
+    p = Primary(work, auth, *WAITS, "--replica-retain-mib", "0")
+    n = p.linked()
+    for _ in range(5):
+        s = p.ask(OPEN)
+        n.until(end_of_log(p))
+        assert answered(s)[0] == OK
+    assert " disk_started=0 " in fc.ask(p.admin, "RESOURCES"), fc.ask(p.admin, "RESOURCES")
+    return p
+
+
 def case_gone(work, auth):
     """Records that a checkpoint has removed cannot be sent, and it says so."""
     p = Primary(work, auth, *ALONE)
