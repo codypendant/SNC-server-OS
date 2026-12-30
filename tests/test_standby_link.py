@@ -674,9 +674,21 @@ def case_promote(work, auth):
 
 
 def case_signal(work, auth):
-    """SIGUSR1 asks for the same. A promotion that has nobody to wait for does not wait."""
+    """SIGUSR1 asks for the same. It waits for what its last run may have let its primary do, and not without a reason."""
     n = Standby(work, auth)
     n.connect()
+    n.kill()
+    kept = f"{work}/kept"
+    shutil.copytree(f"{work}/d", kept)
+    since = time.monotonic()
+    n.start()
+    started = time.monotonic() - since
+    took = promoted(n)
+    assert started + took > 0.9, (started, took)
+    n.kill()
+    shutil.rmtree(f"{work}/d")
+    os.rename(kept, f"{work}/d")
+    n.start()
     time.sleep(1.1)
     assert promoted(n, "SIGUSR1") < 0.8
     return n
