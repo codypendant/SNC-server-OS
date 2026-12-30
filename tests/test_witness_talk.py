@@ -259,7 +259,7 @@ def case_away(work, auth):
     was = used()
     time.sleep(2)
     assert used() - was < 0.5, used() - was
-    assert "blocked=2" in fc.ask(p.admin, "STATUS")
+    assert all("blocked=2" in fc.ask(p.admin, verb) for verb in ("STATUS", "RESOURCES"))
     return p
 
 

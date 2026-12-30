@@ -594,6 +594,22 @@ def case_reduced(work, auth):
     return n
 
 
+def case_asks(work, auth):
+    """It asks for its leave to serve reads in time although the primary sends nothing, and rests meanwhile."""
+    n = Standby(work, auth, "--standby-reads", "1200")
+    used = lambda: sum(int(t) for t in open(f"/proc/{n.proc.pid}/stat").read().split()[13:15]) / os.sysconf("SC_CLK_TCK")
+    s, _ = n.connect()
+    was, asked = used(), []
+    for _ in range(8):
+        durable, at, reads, ping = struct.unpack("<QQQQ", s.recv(32, socket.MSG_WAITALL))
+        assert (durable, reads, ping) == (0, 1200 * 10**6, 0)
+        asked.append(at / 1e9)
+    apart = [b - a for a, b in zip(asked, asked[1:])]
+    assert min(apart) >= 0.3 and sum(apart) < 2.6, apart
+    assert used() - was < 0.5, used() - was
+    return n
+
+
 def promoted(n, how="PROMOTE"):
     """How long that took."""
     since = time.monotonic()
