@@ -80,6 +80,13 @@ def case_serve(work, auth):
     assert struct.pack("<Q", h.next_lease) in sb and h.next_lease > 1, h.__dict__
     assert [h.seq] == checkpoints(p.dir)[-1:]
     sent = files(s, h.files)
+    s.sendall(b"\1")
+    part = f"{p.dir}/ckpt/{h.seq:016d}/s000.tmp"  # what an attempt that failed left
+    open(part, "w").close()
+    s, h = request(p.seeds, p.uuid, p.authority)
+    assert h.files == len(sent)
+    os.remove(part)
+    sent = files(s, h.files)
     assert {n: b for n, _, b in sent} == held(p, h.seq) and len(sent) == h.files > 1
     s.sendall(b"\1")
     p.says(f"seed of checkpoint {h.seq} sent")
@@ -129,11 +136,14 @@ def case_kept(work, auth):
             assert pl.answered(s)[0] == pl.OK
 
     follow(1)
-    seq, end = checkpoints(p.dir)[-1], pl.end_of_log(p)
-    while checkpoints(p.dir)[-1] == seq:
-        n.follow(0.05)
-    s, h = request(p.seeds, p.uuid, p.authority)
-    assert h.seq == seq + 1
+    while True:
+        seq, end = checkpoints(p.dir)[-1], pl.end_of_log(p)
+        while checkpoints(p.dir)[-1] == seq:
+            n.follow(0.05)
+        s, h = request(p.seeds, p.uuid, p.authority)
+        if h.seq == seq + 1:
+            break
+        s.close()  # too late for the one after it
     n.s.close()
     pl.fill(p, 70)  # into the next part of the log
     last = pl.end_of_log(p)
@@ -165,6 +175,24 @@ def case_kept(work, auth):
     n.log = [(last, 0)]
     was = pl.segments(p)
     fc.wait(lambda: n.follow(0.1) or pl.segments(p)[0] > end + 1, f"the log goes: {was}")
+
+    # It comes back with less than it had: the log stays from there while it is linked and goes on.
+    pl.fill(p, 70)
+    now = pl.end_of_log(p)
+    n.s.close()
+    n = p.fresh(next_lsn=now + 1, crc=pl.crc_of(p, now))
+    p.shows(live="1")
+    n.s.close()
+    n = p.fresh(next_lsn=last + 1, crc=pl.crc_of(p, last))
+    seq = checkpoints(p.dir)[-1]
+    at = got = last
+    while checkpoints(p.dir)[-1] < seq + 2:
+        p.ask(OPEN)
+        f = n.frame()
+        got = f[2] if f[0] == pl.RECORDS else got
+        at = min(at + 1, got)  # slowly
+        n.ack(at, f[1] if f[0] == pl.PING else 0)
+    assert pl.segments(p)[0] <= at + 1 < now, (pl.segments(p), at, now)
     return p
 
 
@@ -225,6 +253,8 @@ def case_fetch(work, auth):
         (dict(authority=good.authority ^ 1), whole, "seed: the primary names another lease authority (L1-E)"),
         (dict(term=2**64 - 1), whole, "seed: the primary's term is not a valid one"),
         (dict(next_lease=2), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
+        (dict(next_lease=2**32), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
+        *([(dict(files=good.files + 1), whole + packed([(b".x", 0, b"")]), cut)] if pl.rust() else []),
         (dict(history=bytes(16)), whole, "seed: the primary sent no history (AFR-R-33)"),
         ({}, whole[:-1], cut), ({}, whole[:20], cut), ({}, b"", cut),
         (dict(files=0), b"", cut),
@@ -252,6 +282,15 @@ def case_fetch(work, auth):
         [t.join() for t in some]
     assert codes == {i: -6 if "history" in why else 1 for i, (_, _, why) in enumerate(bad)}, codes
 
+    for at, why in [("nowhere", "seed_from takes host:port"), ("no.such.host.invalid:1", "seed: cannot resolve no.such"),
+                    ("192.0.2.1:1", "seed: 192.0.2.1:1 is not loopback, and without --tls-dir every channel is loopback")]:
+        f = Fetch(work, auth, f"at{len(at)}", extra=["--seed-from", at, "--standby-host", "127.0.0.1"])
+        assert f.proc.wait(20) == 1 and why in f.text(), (at, f.text())
+    f = Fetch(work, auth, "new", p.uuid)  # it has not minted an ID yet
+    s, _ = f.asked()
+    s.sendall(good.packed(next_lease=1) + whole)
+    assert pl.exactly(s, 1) == b"\1"
+
     # Not ready is asked again. What it got is then what it was sent, and it asks no more.
     f = Fetch(work, auth, "good")
     for _ in range(3):
@@ -259,13 +298,15 @@ def case_fetch(work, auth):
         assert asked == (MAGIC, bytes(16), p.authority)
         s.sendall(good.packed(status=3, files=0))
     s, _ = f.asked()
-    s.sendall(good.packed() + whole)
+    s.sendall(good.packed(term=5, next_lease=2**33) + whole)
     assert pl.exactly(s, 1) == b"\1"
+    sb = open(f"{f.dir}/superblock.a", "rb").read()
+    assert struct.pack("<Q", 2**33) in sb and struct.pack("<Q", good.authority) in open(f"{f.dir}/lease_authority", "rb").read()
     said = f"snc: seeded from 127.0.0.1:{f.at}: checkpoint {good.seq}, {good.files} files, "
     fc.wait(lambda: said in f.text(), f"{said}: {f.text()}")
     fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
     st = dict(x.split("=") for x in fc.ask(f.admin, "STATUS").split())
-    assert bytes.fromhex(st["uuid"]) == p.uuid, st
+    assert (bytes.fromhex(st["uuid"]), st["term"]) == (p.uuid, "5"), st
     f.proc.kill()
     f.proc.wait()
     f.start()
@@ -299,8 +340,10 @@ def case_half(work, auth):
     f.l.listen(4)
     f.l.settimeout(20)
     s, _ = f.asked()
-    s.sendall(good.packed() + whole)
+    s.sendall(good.packed(term=5, next_lease=2**33) + whole)
     assert pl.exactly(s, 1) == b"\1"
+    sb = open(f"{f.dir}/superblock.a", "rb").read()
+    assert struct.pack("<Q", 2**33) in sb and struct.pack("<Q", good.authority) in open(f"{f.dir}/lease_authority", "rb").read()
     return p
 
 
