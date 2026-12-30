@@ -249,6 +249,7 @@ def case_fetch(work, auth):
     sent = files(s, good.files)
     s.sendall(b"\1")
     whole = packed(sent)
+    sent.sort(key=lambda f: f[0].startswith(b"part"))  # C++ takes a part under any name
     name, size, data = sent[0]
     cut = "seed: transfer failed"
     bad = [
