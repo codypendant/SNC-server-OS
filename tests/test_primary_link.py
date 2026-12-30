@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import test_fail_closed as fc
@@ -190,6 +191,21 @@ def end_of_log(p):
     while was != (was := last()):
         time.sleep(0.1)
     return was
+
+
+def segments(p):
+    """The first LSN of each part of shard 0's log."""
+    return sorted(int(f[:-4], 16) for f in os.listdir(f"{p.dir}/wal/s000") if f != "spare.tmp")
+
+
+def crc_of(p, lsn):
+    """The checksum of that record in shard 0's log; the frames around it are 72 bytes."""
+    log = open(f"{p.dir}/wal/s000/{max(f for f in segments(p) if f <= lsn):016x}.wal", "rb").read()
+    at = 0
+    while at := log.index(struct.pack("<Q", lsn), at + 1):
+        crc, size = struct.unpack_from("<II", log, at - 8)
+        if size > 72 and crc == fc.crc32c(log[at - 4:at - 8 + size]):
+            return crc
 
 
 def case_hello(work, auth):
@@ -551,6 +567,71 @@ def case_gone(work, auth):
     assert n.closed()
     p.says("shard 0: standby unreachable, continuing without it")
     assert waits(p.links[0], 1.5), "it dials a standby it cannot help"
+
+    # No log stays for that one, and the last record that a standby has does, or it could not be told from another log.
+    assert answered(p.ask(OPEN))[0] == OK
+    p.kill()
+    p.start(*ALONE, "--checkpoint-s", "0.2")
+    n, was = p.linked(), segments(p)
+    p.says("standby shard 0 needs WAL records no longer on disk: reseed it", 2)
+    fc.wait(lambda: segments(p) and segments(p)[0] > was[0], f"the log goes: {was} {segments(p)}")
+    p.kill()
+    p.start(*ALONE)
+    p.ask(OPEN)
+    last = end_of_log(p)
+    crc = crc_of(p, last)
+    p.kill()
+    p.start(*ALONE, "--checkpoint-s", "0.2")
+    for _ in range(2):
+        n = p.linked(next_lsn=last + 1, crc=crc)
+        n.log = [(last, crc)]
+        n.follow(1.2)
+        assert segments(p)[0] <= last, segments(p)
+        n.s.close()
+    assert p.text().count("reseed it") == 2, p.text()
+    return p
+
+
+def case_stop(work, auth):
+    """A primary that is told to stop waits until its standby has everything."""
+    p = Primary(work, auth, *WAITS)
+    n = p.linked()
+    s = p.ask(OPEN)
+    n.until(end_of_log(p), ack=False)
+    p.proc.send_signal(signal.SIGTERM)
+    assert waits(s, 0.5) and p.proc.poll() is None, "it left a standby without its last write"
+    n.ack(n.log[-1][0])
+    assert answered(s)[0] == OK
+    assert p.proc.wait(20) == 0
+    p.start(*WAITS)
+    return p
+
+
+def case_replaced(work, auth):
+    """Everything asked while it finds out that it was replaced is answered, on whichever shard it is."""
+    p = Primary(work, auth, *WAITS, shards=2)
+    both = [p.linked(0), p.linked(1)]
+    made = p.ask(CREATE, fc.ACCOUNT, args=NEW)
+    both[0].until(end_of_log(p))
+    target = answered(made)[1]
+    read = struct.pack("<IBBHIIQ16sQ", 48, EXEC, 0, 0, fc.OP_GET_BALANCE, 0, 1, target, 0) * 100
+    said, done = [], []
+
+    def reads():
+        s = socket.create_connection(("127.0.0.1", p.port + 1), 5)
+        s.settimeout(5)
+        while not said or said[-1] != STANDBY:
+            s.sendall(read)
+            said.extend(answered(s)[0] for _ in range(100))
+        done.append(1)
+
+    threads = [threading.Thread(target=reads) for _ in range(4)]
+    [t.start() for t in threads]
+    fc.wait(lambda: len(said) > 2000, "reads")
+    both[0].s.close()
+    p.dialed(0).answer(status=3)
+    [t.join(20) for t in threads]
+    assert len(done) == 4 and set(said) - {FENCED} == {OK, STANDBY}, (done, set(said))
     return p
 
 
