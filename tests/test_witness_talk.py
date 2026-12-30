@@ -444,9 +444,12 @@ def case_most(work, auth):
     stop = keeps(p, p.linked())
     p.shows(live="1")
 
-    def only(*slots):
+    def say(*slots):
         for w, s in zip(p.witnesses, slots):
             w.says = lambda line, s=s: s if line.startswith("SLOT") else r(line)
+
+    def only(*slots):
+        say(*slots)
         before = len(p.w.asked)
         fc.wait(lambda: len(p.w.asked) > before + 2, "it asks")
         return once(p, OPEN)[0]
@@ -457,7 +460,8 @@ def case_most(work, auth):
                   (good, "NO ambiguous identity", good), (r.slot(slot=1),) * 3, (old, old, old),
                   (good.replace(f"{p.uuid} 0", f"{p.uuid} 1"),) * 3, (good.replace(p.uuid, "0" * 32),) * 3]:
         assert only(*slots) == STALE, slots
-    assert only(old, None, good) == OK
+    say(old, None, good)
+    fc.wait(lambda: once(p, OPEN)[0] == OK, "two of three name it")
     stop()
     return p
 
