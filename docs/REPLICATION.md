@@ -139,11 +139,11 @@ primary shard i                              standby shard i
   atomic group at a time, so a frame may be larger than its memory. A record
   with more than 1 MiB of payload, or a group of more than 4 records, ends
   the link. While its log has `--wal-buffer-budget-bytes` or more waiting for
-  the disk, it reads no more and TCP slows the primary. A shard thus holds at
-  most the budget, one group above it and one receive buffer (5 MiB). If its
-  disk stands still for longer than the lease, the primary's questions wait
-  unread, and a primary with witnesses answers reads `E_STALE` until NOT
-  READY is on record.
+  the disk, it takes no more: its receive buffer (5 MiB) fills, and TCP slows
+  the primary. A shard thus holds at most the budget, one group above it and
+  that buffer. If its disk stands still for longer than the lease, the
+  primary's questions wait unread, and a primary with witnesses answers reads
+  `E_STALE` until NOT READY is on record.
 
 ### What STATUS says about copies
 

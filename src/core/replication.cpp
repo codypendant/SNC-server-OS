@@ -1095,7 +1095,7 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
   }
   // What the full log left here first, then what has come.
   bool good = take(durable_lsn), ended = false;
-  if (good && !full()) {
+  if (good) {
     std::memmove(in_.data(), in_.data() + in_off_, in_len_ - in_off_);
     in_len_ -= in_off_;
     in_off_ = 0;
