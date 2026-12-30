@@ -221,6 +221,32 @@ def case_lease(work, auth):
     return p
 
 
+def case_short(work, auth):
+    """It is ready only while its standby holds all that its own disk does, and lets it serve."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000")
+    ready = lambda: [l for l in p.w.lines() if l.startswith("READY")]
+    n = p.linked()
+    s = p.ask(OPEN)
+    last = pl.end_of_log(p)
+    n.until(last, ack=False)  # its pings are answered
+    for _ in range(3):
+        kind, at, _, _ = n.frame()
+        assert kind == pl.PING
+        n.ack(0, at)
+    assert pl.waits(s) and not ready(), ready()
+    n.s.close()
+    time.sleep(1)
+    n = p.fresh(next_lsn=last + 1, crc=n.log[-1][1])
+    assert pl.answered(s)[0] == OK
+    time.sleep(0.4)
+    assert not ready(), ready()
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    stop()
+    return p
+
+
 def case_answers(work, auth):
     """Each answer that the witnesses can give, the lost ones too, and what it asks next."""
     r = Record()

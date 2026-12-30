@@ -1256,7 +1256,7 @@ impl Shard {
             both: serves && p.holds() && both,
             waits: !serves || (p.holds() && !both),
             blocked: p.blocked,
-            ready: p.holds() && !p.blocked && p.link.holds(w.durable_lsn()) && boot_ns() < p.link.lease_until(),
+            ready: !p.blocked && p.link.holds(w.durable_lsn()) && boot_ns() < p.link.lease_until(),
             regressed: p.link.regressed(),
             kept_bytes: p.link.kept_bytes(),
             unacked: w.durable_lsn().saturating_sub(p.link.acked()),
