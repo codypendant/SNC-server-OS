@@ -1,6 +1,7 @@
 #include "snc/types/account.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <limits>
 
 #include "snc/snc.h"
@@ -65,14 +66,22 @@ void get_balance_apply(OpCtx& c, ByteView) {
   c.set_result(&r, sizeof(r));
 }
 
+const OutEntry* outbox(const AccountV1* a) { return reinterpret_cast<const OutEntry*>(a + 1); }
+
+// Whether the balance can take it, and every refund that may still come besides.
+bool has_room(const AccountV1* a, i64 amount) {
+  __extension__ using Wide = __int128;
+  Wide sum = Wide{a->balance_cents} + amount;
+  for (u16 i = 0; i < a->n_out; ++i) sum += outbox(a)[i].amount;
+  return sum <= std::numeric_limits<i64>::max();
+}
+
 // deposit / withdraw
 Status deposit_validate(OpCtx& c, const ObjectHeader& h, ByteView args) {
   if (!args_are<AmountArgs>(args)) return Status::E_BAD_ARGS;
   auto a = args_as<AmountArgs>(args);
   if (a.amount_cents <= 0) return Status::E_BAD_ARGS;
-  if (acct(h)->balance_cents > std::numeric_limits<i64>::max() - a.amount_cents) {
-    return c.reject(kAppOverflow);
-  }
+  if (!has_room(acct(h), a.amount_cents)) return c.reject(kAppOverflow);
   return Status::OK;
 }
 void deposit_apply(OpCtx& c, ByteView args) {
@@ -138,7 +147,6 @@ Status delete_validate(OpCtx& c, const ObjectHeader& h, ByteView) {
 // are few and short-lived, so lists are scanned and kept dense.
 
 OutEntry* outbox(AccountV1* a) { return reinterpret_cast<OutEntry*>(a + 1); }
-const OutEntry* outbox(const AccountV1* a) { return reinterpret_cast<const OutEntry*>(a + 1); }
 InEntry* inbox(AccountV1* a) { return reinterpret_cast<InEntry*>(outbox(a) + a->n_out); }
 const InEntry* inbox(const AccountV1* a) {
   return reinterpret_cast<const InEntry*>(outbox(a) + a->n_out);
@@ -201,9 +209,9 @@ void emit_settle(OpCtx& c, const ObjectID& to, u64 seq, u8 code) {
   SettleArgs s{seq, code};
   c.emit(to, kOpXferSettle, ByteView(&s, sizeof(s)));
 }
-void emit_seq(OpCtx& c, const ObjectID& to, OpID op, u64 seq) {
+void emit_seq(OpCtx& c, const ObjectID& to, OpID op, u64 seq, OpID fail_op = 0) {
   SeqArgs a{seq};
-  c.emit(to, op, ByteView(&a, sizeof(a)));
+  c.emit(to, op, ByteView(&a, sizeof(a)), fail_op);
 }
 
 // Follow-ups take their peer from the emitting object; a client cannot
@@ -224,9 +232,7 @@ Status transfer_validate(OpCtx& c, const ObjectHeader& h, ByteView args) {
   const AccountV1* a = acct(h);
   if (a->balance_cents < t.amount) return c.reject(kAppInsufficientFunds);
   if (const ObjectHeader* to = c.local(t.to, kTypeId)) {
-    if (acct(*to)->balance_cents > std::numeric_limits<i64>::max() - t.amount) {
-      return c.reject(kAppOverflow);
-    }
+    if (!has_room(acct(*to), t.amount)) return c.reject(kAppOverflow);
     return Status::OK;  // both change here, in one op: no follow-up, no exchange
   }
   if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
@@ -276,13 +282,28 @@ void credit_apply(OpCtx& c, ByteView args) {
     emit_settle(c, from, ca.seq, kSettleRetry);
     return;
   }
-  bool ok = ca.amount > 0 && a->balance_cents <= std::numeric_limits<i64>::max() - ca.amount;
+  bool ok = ca.amount > 0 && has_room(a, ca.amount);
   a = add_in(c, InEntry{from, ca.seq, static_cast<u8>(ok), {}});
   if (ok) {
     a->balance_cents += ca.amount;
     a->op_count += 1;
   }
   emit_settle(c, from, ca.seq, ok ? kSettleOk : kSettleRefused);
+}
+
+// False if the balance has no room for it, which only a server from before has_room can leave behind: the entry stays,
+// and the next start tries again.
+bool refund(OpCtx& c, int i) {
+  AccountV1* a = acct(c);
+  const i64 amount = outbox(a)[i].amount;
+  if (a->balance_cents > std::numeric_limits<i64>::max() - amount) {
+    std::fprintf(stderr, "snc: a refund of %lld waits: the balance is too full; tried again at the next start\n",
+                 static_cast<long long>(amount));
+    return false;
+  }
+  a->balance_cents += amount;
+  remove_out(c, i);
+  return true;
 }
 
 // settle: the destination's answer, on the source.
@@ -296,8 +317,9 @@ void settle_apply(OpCtx& c, ByteView args) {
     if (i >= 0) emit_credit(c, outbox(a)[i]);
     return;
   }
-  if (i >= 0) {
-    if (s.code == kSettleRefused) a->balance_cents += outbox(a)[i].amount;
+  if (i >= 0 && s.code == kSettleRefused) {
+    if (!refund(c, i)) return;
+  } else if (i >= 0) {
     remove_out(c, i);
   }
   emit_seq(c, c.source(), kOpXferForget, s.seq);
@@ -310,8 +332,7 @@ void bounced_apply(OpCtx& c, ByteView args) {
   AccountV1* a = acct(c);
   int i = find_out(a, ca.seq);
   if (i < 0 || !(outbox(a)[i].to == c.source())) return;
-  a->balance_cents += outbox(a)[i].amount;
-  remove_out(c, i);
+  refund(c, i);
 }
 
 // forget: the source has durably dropped its entry; so can we.
@@ -321,7 +342,8 @@ void forget_apply(OpCtx& c, ByteView args) {
   if (i >= 0) remove_in(c, i);
 }
 
-// query: after a restart, the destination asks whether to keep its entry.
+// query: after a restart, the destination asks whether to keep its entry
+// (a source deleted since has none: forget is the fail op).
 // Still in the outbox: the settle was lost (with a node link, while only
 // the destination restarted), so ask for it again with the credit.
 void query_apply(OpCtx& c, ByteView args) {
@@ -338,7 +360,7 @@ void query_apply(OpCtx& c, ByteView args) {
 void resume(OpCtx& c) {
   const AccountV1* a = acct(c);
   for (u16 i = 0; i < a->n_out; ++i) emit_credit(c, outbox(a)[i]);
-  for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq);
+  for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq, kOpXferForget);
 }
 
 }  // namespace

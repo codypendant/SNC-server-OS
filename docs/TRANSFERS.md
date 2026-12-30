@@ -91,7 +91,7 @@ no recovery code of their own.
 | `settle` | A | only from the entry's `to`. ok: remove entry; refused: refund, remove entry; retry: resend `credit` | `forget` to B (not on retry) |
 | `bounced` | A | B does not exist or is not an account: refund, remove entry | none |
 | `forget` | B | remove inbox entry (A, seq) | none |
-| `query` | A | outbox lacks seq: nothing to keep; has it: the settle was lost | `forget` to B; or `credit` to B again |
+| `query` | A | outbox lacks seq, or A is deleted since: nothing to keep; has it: the settle was lost | `forget` to B; or `credit` to B again |
 
 Each step is idempotent, so any message can be repeated. Each emit
 waits for its own record to be durable, so no step's effect is visible
@@ -124,6 +124,9 @@ comes back and B's resume sends `query`, which ends in `forget` again.
   rejects with `kAppBusy` past that). Inbox entries are bounded by the
   senders' outboxes.
 - An account with entries cannot be deleted.
+- A deposit, a credit or an incoming transfer must leave room for every refund that may still come, else it answers
+  `kAppOverflow`. An account that an older server let grow fuller keeps the entry of a refund that does not fit; a
+  line in the log says so, and a start after a withdrawal pays it.
 - Three WAL records and three messages per transfer when A and B are on
   different shards (transfer, credit and settle records; credit, settle
   and forget messages). When they share a shard the transfer is
