@@ -6,6 +6,7 @@
 // after the timeout; a standby that needs records no longer retained is
 // reported lost. Every engine runs in a forked child (one engine per
 // process); the parent only forks, waits and compares.
+#include <arpa/inet.h>
 #include <errno.h>
 #include <sched.h>
 #include <signal.h>
@@ -1192,6 +1193,68 @@ void test_hung() {
   rm_rf(pd + " " + sd);
 }
 
+// 9b. A standby that takes the Hello and never answers, its connection left
+// open (power lost right after accept): the primary drops the link after the
+// timeout and dials again, no sooner.
+void test_silent_hello() {
+  std::string pd = temp_dir("p");
+  std::vector<int> listeners;
+  for (u16 s = 0; s < kShards; ++s) {
+    int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+    int one = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u16>(g_port + s));
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)), 0);
+    CHECK_EQ(::listen(fd, 64), 0);
+    listeners.push_back(fd);
+  }
+  pid_t pid = fork_child();
+  if (pid == 0) {
+    Engine eng(primary_config(pd, true, true, 300));
+    eng.start();
+    ::pause();
+    _exit(0);
+  }
+  using Clock = std::chrono::steady_clock;
+  std::vector<std::vector<Clock::time_point>> at(kShards);
+  std::vector<int> held;
+  const auto until = Clock::now() + std::chrono::seconds(10);
+  auto done = [&] {
+    for (const auto& v : at)
+      if (v.size() < 3) return false;
+    return true;
+  };
+  while (!done() && Clock::now() < until) {
+    for (u16 s = 0; s < kShards; ++s) {
+      for (int c; (c = ::accept(listeners[s], nullptr, nullptr)) >= 0;) {
+        at[s].push_back(Clock::now());
+        held.push_back(c);
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ::kill(pid, SIGKILL);
+  ::waitpid(pid, nullptr, 0);
+  for (int fd : held) ::close(fd);
+  for (int fd : listeners) ::close(fd);
+  rm_rf(pd);
+  for (u16 s = 0; s < kShards; ++s) {
+    if (at[s].size() < 3) {
+      std::printf("silent hello: shard %u dialed %zu time(s) in 10 s\n", s, at[s].size());
+      CHECK(false);
+    }
+    const double gap = std::chrono::duration<double>(at[s][2] - at[s][0]).count();
+    if (gap < 0.6) {
+      std::printf("silent hello: shard %u dialed three times in %.3fs, inside two timeouts\n", s, gap);
+      CHECK(false);
+    }
+  }
+  std::printf("silent hello: an unanswered Hello is dropped and dialed again\n");
+}
+
 // 10. Reads on the standby: under a lease from its sync primary, a read on
 // the standby sees every deposit the primary acknowledged before it; with
 // the primary stopped the lease runs out and reads answer E_STALE.
@@ -1968,6 +2031,7 @@ int main() {
   test_promote();
   test_gated();
   test_hung();
+  test_silent_hello();
   test_standby_reads();
   test_lease_hold();
   test_primary_lease();
