@@ -669,6 +669,7 @@ impl State {
 
     /// Appends the answer if it is durable; else it waits.
     fn settle(&mut self, to: Asker, p: Pending, out: &mut Vec<u8>) -> bool {
+        let p = if to.shard == self.id { p } else { p.away() };
         match self.shard.ready(p) {
             Ok(r) => {
                 let flags = if r.durable { DURABLE } else { 0 } | if r.replayed { REPLAYED } else { 0 };
