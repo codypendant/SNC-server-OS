@@ -660,7 +660,7 @@ impl State {
             DELETE => self.shard.delete(c.id, c.opts),
             INDEX => {
                 let (max, key) = c.args.as_ref().split_at(LOOKUP_PREFIX);
-                self.shard.lookup(c.op, key, u32_at(max, 0) as usize)
+                self.shard.lookup(c.op, key, u32_at(max, 0) as usize, to.shard != self.id)
             }
             _ => unreachable!("checked where it arrived"),
         };

@@ -35,6 +35,7 @@
       timed out; RESOURCES while requests wait
   c17 what the admin port counts: answers under way, broken off and not accepted; memory; records in the log and those a
       start would read again; what each step of a transfer logs. AUDIT NAME: its file is the old or the new one, whole
+  c18 a client session not used for an hour goes at the next checkpoint, no earlier
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -833,11 +834,12 @@ def c16(work, lease):
             assert [fact("HEALTH", n) for n in ("adm_out", "adm_write_failed")] == [1, 0]
             s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         fc.wait(lambda: [fact("HEALTH", n) for n in ("adm_out", "adm_write_failed")] == [0, 1], "broken off")
-        slow, t = [], time.time()
+        slow, sent_at, t = [], [], time.time()
         for _ in range(65):
             s = socket.socket()
             s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1)
             s.connect(("127.0.0.1", admin))
+            sent_at.append(time.monotonic())
             s.sendall(b"GAUGES\n")
             slow.append(s)
             fc.wait(lambda: s.recv(1, socket.MSG_PEEK), "an answer begun")
@@ -857,9 +859,11 @@ def c16(work, lease):
         assert late + gone == 64 and late > 50, (late, gone)  # one took its answer
         for s in slow:
             s.close()
-        said = re.findall(r"^T \d+ \d+ admin_write_timeout sent=(\d+) of=(\d+)$", open(log).read(), re.M)
-        assert len(said) == late and all(0 < int(sent) < int(of) for sent, of in said), said
-        assert abs(int(said[0][1]) - whole) < whole // 4, (said[0], whole)
+        said = re.findall(r"^T (\d+) \d+ admin_write_timeout sent=(\d+) of=(\d+)$", open(log).read(), re.M)
+        assert len(said) == late and all(0 < int(sent) < int(of) for _, sent, of in said), said
+        assert abs(int(said[0][2]) - whole) < whole // 4, (said[0], whole)
+        waited = [int(ns) / 1e9 - began for (ns, *_), began in zip(said[-30:], sent_at[-30:])]
+        assert 5 <= min(waited) < 5.65, waited  # a socket's own timeout may come an eighth late (Linux timer wheel)
 
         assert ask_raw(admin, b"HEALT")[0] == b""
         for n in range(2, 7):
@@ -994,6 +998,41 @@ def c17(work, lease):
         resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, limit)
         for s in waiting:
             s.close()
+    finally:
+        node.kill()
+
+
+def c18(work, lease):
+    base, admin = free_ports(2)
+    later = f"{work}/later"
+    open(later, "w").close()
+    node = Node(["--shards", "1", "--port", str(base), "--admin-port", str(admin), "--data-dir", f"{work}/hour",
+                 "--checkpoint-s", "1", *lease], env=os.environ | {"LD_PRELOAD": f"{work}/fail_calls.so", "LATER": later})
+    try:
+        c = rr.Client(base)
+        a = c.create(0)
+        used, kept = c.ask(rr.OPEN)[3], c.ask(rr.OPEN)[3]
+        born = time.time()
+
+        def again(sid):  # the same request each time: answered from the session while there is one
+            return c.ask(rr.EXEC, rr.DEPOSIT, a, sid + struct.pack("<Q", 1) + rr.amount(1), rr.SEQUENCED)
+
+        assert again(used)[0] == 0 and again(used)[2] & 4
+
+        def at(seconds):  # since the sessions were made, and two checkpoints later
+            os.truncate(later, max(0, int(seconds - (time.time() - born))))
+            done = int(re.search(r"ckpts=(\d+)", fc.ask(admin, "RESOURCES"))[1])
+            fc.wait(lambda: int(re.search(r"ckpts=(\d+)", fc.ask(admin, "RESOURCES"))[1]) >= done + 2, "two checkpoints")
+
+        at(3580)
+        r = again(used)
+        assert r[0] == 0 and r[2] & 4, r
+        r = again(kept)  # its first change: now it was used
+        assert r[0] == 0 and not r[2] & 4, r
+        at(3605)
+        assert again(used)[0] == rr.EXPIRED
+        r = again(kept)
+        assert r[0] == 0 and r[2] & 4, r
     finally:
         node.kill()
 
@@ -1146,6 +1185,8 @@ def main():
         print("c16 slow and silent admin clients, RESOURCES")
         c17(work, auth.args)
         print("c17 what the admin port counts, AUDIT NAME's file")
+        c18(work, auth.args)
+        print("c18 a session's hour")
         print("test_server_cli: ok")
     finally:
         if node:

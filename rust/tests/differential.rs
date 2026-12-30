@@ -1356,6 +1356,22 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
         assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
         same_gauges(&both, "GAUGES");
     }
+    // The part of a lookup that goes to another shard counts for nothing up to 16 bytes: beside a deposit of 256 + 16
+    // there is room for its 256 only.
+    let both = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")].map(|(bin, name)| {
+        let flags = ["--waiter-budget-bytes", "530", "--group-commit-us", "300000"];
+        let mut e = Client::start_with(bin, &w.path().join(format!("{name}part")), &auth, 2, &flags);
+        e.entry = 1;
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id;
+        e.conns[1].write_all(&exec(OP_DEPOSIT, id, &amount_args(1, 1))).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        e.conns[0].write_all(&lookup("a@b", 10)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let held = e.fact("GAUGES", "s1.waiter_bytes_now");
+        e.conns[0].write_all(&lookup("a@b", 10)).unwrap();
+        (held, status(&mut e.conns[0]), status(&mut e.conns[0]), status(&mut e.conns[1]))
+    });
+    assert_eq!(both, [(528, 9, 0, 0); 2]); // the one refused does not wait
 }
 
 fn exec(op: u32, target: ObjectId, args: &[u8]) -> Vec<u8> {

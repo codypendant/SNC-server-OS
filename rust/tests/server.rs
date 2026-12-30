@@ -521,6 +521,27 @@ fn it_stops_with_requests_between_shards_on_their_way() {
     }
 }
 
+/// The part of a lookup that waits for another shard's log when the server is told to stop still reaches the client.
+#[test]
+fn a_stop_answers_a_lookup_that_waits_for_another_shard() {
+    let dir = TestDir::new("stop-lookup");
+    for round in 0..5 {
+        let mut srv = Server::start_with(&dir, "unlimited", &["--shards", "2", "--group-commit-us", "20000000"]);
+        let (mut near, mut far) = (srv.connect_to(0), srv.connect_to(1));
+        let key = format!("{round}@b");
+        let create = account::create_args(0, 1, key.as_bytes(), b"n");
+        far.write_all(&frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &create)).unwrap();
+        sleep(Duration::from_millis(50));
+        let find = [&9u32.to_le_bytes()[..], &[0; 4], key.as_bytes()].concat();
+        near.write_all(&frame(6, 0, account::EMAIL_INDEX, 2, ObjectId::NULL, 0, &find)).unwrap();
+        sleep(Duration::from_millis(50));
+        assert!(Command::new("kill").arg(srv.0.id().to_string()).status().unwrap().success());
+        let (made, found) = (read_resp(&mut far), read_resp(&mut near));
+        assert_eq!((made.status, found.status, found.body), (0, 0, made.id.to_bytes().to_vec()));
+        assert!(srv.0.wait().unwrap().success());
+    }
+}
+
 /// Clients that never pause cannot hold up a stop.
 #[test]
 fn it_stops_under_requests_that_never_end() {
