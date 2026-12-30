@@ -540,7 +540,7 @@ def case_disk(work, auth):
 
 
 def case_given_up(work, auth):
-    """The disk is read no further for a standby that is gone."""
+    """The disk is read at low priority, on any processor, and no further for a standby that is gone."""
     p = Primary(work, auth, *ALONE)
     p.says("shard 0: standby unreachable, continuing without it")
     assert all(answered(p.ask(OPEN))[0] == OK for _ in range(3))
@@ -550,6 +550,9 @@ def case_given_up(work, auth):
     n = p.linked()
     disk = lambda: re.findall(r"disk_(?:readers|started|stopped_on_cancel)=(\d+)", fc.ask(p.admin, "RESOURCES"))
     fc.wait(lambda: disk() == ["1", "1", "0"], disk())
+    threads = {t: os.getpriority(os.PRIO_PROCESS, t) for t in map(int, os.listdir(f"/proc/{p.proc.pid}/task"))}
+    reader, = (t for t, nice in threads.items() if nice == 10)
+    assert os.sched_getaffinity(reader) == os.sched_getaffinity(0)
     n.s.close()
     p.dialed()
     fc.ask(p.admin, "DEBUG CATCHUP-STALL 0")
