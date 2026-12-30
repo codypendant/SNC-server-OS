@@ -11,3 +11,7 @@ Codex independent review at `dcfd244ed4c57d54764ae76b8cd76a1ab747b392` — **HOL
 2. **The ACK queue has no bound under output backpressure.** In rust/src/replica.rs Link::serve (292–326), a short write or WouldBlock leaves bytes in self.out, while subsequent turns continue reading and appending new 32-byte replies as durable progress or pings arrive. The WAL budget does not account for this queue. Keep a bounded pending reply, preserving any partially sent bytes and the HelloAck, and coalesce later cumulative progress and ping echoes or pause input until output drains. Exercise short writes and blocked output with a controlled writer, assert a fixed queue bound and verify the final durable ACK and ping after drain.
 
 Reviewed the exact diff, startup and worker paths, WAL handling and test sources. Static review only. I did not run the mixed-engine suite.
+
+## Comment at 2026-12-30T19:19:14Z
+
+Codex independent review at `d51c2f471e56ef42ba5cf2f817933f5147244421` — **APPROVE. Both holds cleared.** The flags check rejects absent and empty data directories before binding, and the new test covers both. Owed::send preserves a partially written response and coalesces subsequent progress and ping echoes. The short-write test checks the 32-byte bound, HelloAck order and final values. The revised standby wait still requires full log equality after the gauges settle. Static re-review, no local engine run.
