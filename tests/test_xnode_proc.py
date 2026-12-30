@@ -226,7 +226,6 @@ def print_failover_evidence(c):
             print(f"-- {name}\n" + "".join(f.readlines()[-25:]), flush=True)
 
 
-GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 SETUP_TRIES = 3
 
 
@@ -294,7 +293,8 @@ def x7(work, stop_not_kill=False):
             fc.wait(lambda: ready_state(c, got[0]), "group 1 READY again", timeout=60)
             said = [l.strip() for l in open(f"{c.work}/n3.log") if l.startswith("witness: ")]
             synced = next(i for i, l in enumerate(said) if "back in sync" in l)
-            assert all(l == GRANTED or "back in sync" in l for l in said[synced:]), f"node 3 said {said}"
+            said = [l for l in said[synced:] if "back in sync" not in l]
+            assert witness_state.only_grants(said), f"node 3 said {said}"
         else:
             raise AssertionError(f"node 3 NOT READY at each of {SETUP_TRIES} stops: {late}")
         if late:
