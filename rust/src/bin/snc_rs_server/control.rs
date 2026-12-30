@@ -11,6 +11,7 @@ use snc_core::lease::Leases;
 use snc_core::{Checkpointer, OpenError, Order, Replica, Shard, Team, boot_ns, now_s};
 
 use crate::say;
+use crate::witnesses::Witnesses;
 use crate::worker::Desk;
 
 /// What RESOURCES says of the checkpoints.
@@ -34,6 +35,13 @@ impl Team for Desks {
     }
 }
 
+pub const UNPROVEN: &str = "unproven: no primary of this term proved this standby in this process";
+
+/// Whether a primary of this term has shown this process that every shard here holds all that has an OK.
+pub fn is_proven(desks: &Desks) -> bool {
+    desks.each(|s| s.link().is_some_and(|l| l.proven)).into_iter().all(|yes| yes)
+}
+
 pub struct Control {
     pub ckpt: Checkpointer,
     pub every: Option<Duration>,
@@ -43,6 +51,9 @@ pub struct Control {
     pub leases: Leases,
     /// The standby of what is a standby now.
     pub replica: Option<Replica>,
+    pub witnesses: Option<Witnesses>,
+    /// The term it last said it does not take.
+    pub refused: Option<u64>,
 }
 
 pub struct Running {
@@ -75,8 +86,8 @@ impl Control {
                 match order {
                     Ok(Order::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                     Ok(Order::Adopt(term)) => self.ckpt.adopt(term, &self.desks),
-                    Ok(Order::Promote) => {
-                        if self.promote() {
+                    Ok(Order::Promote { term, force }) => {
+                        if self.promote(term, force) {
                             expire_from = boot_ns() + ttl;
                         }
                     }
@@ -90,9 +101,38 @@ impl Control {
         Running { orders, thread }
     }
 
-    fn promote(&mut self) -> bool {
+    /// Whatever was true when it was asked, this is where it counts.
+    fn may_promote(&self, who: &Witnesses, term: u64, force: bool) -> Result<(), String> {
+        if term == 0 {
+            return Err("SIGUSR1 without an accepted PROMOTE request".into());
+        }
+        if term != self.ckpt.term() + 1 {
+            return Err(format!("term {term} is not this node's term + 1"));
+        }
+        if !force && !is_proven(&self.desks) {
+            return Err(UNPROVEN.into());
+        }
+        let n = who.record()?;
+        let here = n.here && n.space == who.space && n.term == term;
+        here.then_some(()).ok_or_else(|| format!("the witnesses do not name this node primary at term {term}"))
+    }
+
+    fn promote(&mut self, term: u64, force: bool) -> bool {
         if !self.ckpt.is_standby() {
             return false; // asked twice
+        }
+        if let Some(who) = &self.witnesses {
+            if let Err(why) = self.may_promote(who, term, force) {
+                if self.refused.replace(term) != Some(term) {
+                    say(format_args!("promote refused: {why}"));
+                }
+                return false;
+            }
+            if force {
+                say(format_args!(
+                    "PROMOTE FORCE: promoting to term {term} without proof; acknowledged writes may be lost"
+                ));
+            }
         }
         match self.ckpt.promote(&self.leases, self.replica.clone(), &self.desks) {
             Ok(took) => {

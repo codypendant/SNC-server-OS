@@ -283,6 +283,7 @@ impl Standby {
             self.proven = true;
             node.unproven.fetch_sub(1, Release);
         }
+        let did = self.link.prove(ready.then_some(here)) || did;
         let away = self.link.down_since().filter(|_| !self.link.live());
         let overdue = !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience);
         self.blocked = overdue && (self.witnessed || now < self.link.lent_until());

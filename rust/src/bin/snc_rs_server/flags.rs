@@ -325,11 +325,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              writes (AFR-R-10)",
         );
     }
-    if replica.witnessed && f.standby.is_some() {
-        not_built("--standby with --witness", "guarded promotion");
-    }
     let made = |d: &PathBuf| ["superblock.a", "superblock.b"].iter().any(|f| d.join(f).exists());
-    if replica.witnessed && f.data_dir.as_ref().is_some_and(made) {
+    if replica.witnessed && f.standby.is_none() && f.data_dir.as_ref().is_some_and(made) {
         not_built("a restart with --witness", "restart check");
     }
     if !replica.host.is_empty() {

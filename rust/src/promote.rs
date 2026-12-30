@@ -20,8 +20,11 @@ use crate::wal::fatal;
 pub enum Order {
     /// Take on this term of a primary.
     Adopt(u64),
-    /// Become the primary.
-    Promote,
+    /// Become the primary of `term`; 0: a signal, which names none. `force`: without the proof that nothing is lost.
+    Promote {
+        term: u64,
+        force: bool,
+    },
     Stop,
 }
 
@@ -104,6 +107,9 @@ impl Checkpointer {
         space::write(&self.dir, &mut self.sb).unwrap_or_else(|e| fatal(DOING, e));
         node::write_role(&self.dir, false).unwrap_or_else(|e| fatal(DOING, e));
         self.progress.seeds.open(self.sb);
+        // The witnesses chose it, and hold NOT READY of this term.
+        self.progress.record.name(term);
+        self.progress.record.alone(term, true);
         // A transfer that is resumed reaches other shards, so none is before each keeps its log as a primary does.
         team.each(move |s| s.lead(term, block, to.clone()));
         self.progress.term.store(term, Release);

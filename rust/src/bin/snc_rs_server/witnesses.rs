@@ -17,6 +17,7 @@ const PATIENCE: Duration = Duration::from_millis(1500);
 const EVERY: Duration = Duration::from_millis(50);
 
 /// The witnesses of this node's group.
+#[derive(Clone)]
 pub struct Witnesses {
     pub all: Vec<SocketAddr>,
     pub space: String,
@@ -26,12 +27,12 @@ pub struct Witnesses {
 }
 
 /// What they have on record of the group.
-struct Named {
+pub struct Named {
     version: u64,
-    space: String,
-    term: u64,
+    pub space: String,
+    pub term: u64,
     /// The primary is this node.
-    here: bool,
+    pub here: bool,
     nodes: String,
 }
 
@@ -57,7 +58,7 @@ impl Witnesses {
     }
 
     /// What most of them have on record, or why that is not known.
-    fn record(&self) -> Result<Named, String> {
+    pub fn record(&self) -> Result<Named, String> {
         let mut answers: Vec<Named> = Vec::new();
         for w in &self.all {
             let Ok(r) = ask(w, &format!("SLOT {} {}\n", self.space, self.endpoint), PATIENCE) else { continue };
@@ -99,13 +100,16 @@ pub struct Duty {
     pub desks: Desks,
     pub progress: Arc<Progress>,
     talk: Talk,
+    /// The term that `talk` is about; `u64::MAX`: none yet.
+    term: u64,
     refused: bool,
     unnamed: bool,
 }
 
 impl Duty {
     pub fn new(who: Witnesses, desks: Desks, progress: Arc<Progress>) -> Duty {
-        Duty { who, desks, progress, talk: Talk::default(), refused: false, unnamed: false }
+        let term = if progress.standby.load(Relaxed) { u64::MAX } else { progress.term.load(Relaxed) };
+        Duty { who, desks, progress, talk: Talk::default(), term, refused: false, unnamed: false }
     }
 
     /// Until `stop` is closed.
@@ -135,6 +139,9 @@ impl Duty {
     /// Whether an answer changed something, so that the next request need not wait.
     fn step(&mut self) -> bool {
         let term = self.progress.term.load(Relaxed);
+        if std::mem::replace(&mut self.term, term) != term {
+            self.talk.promoted();
+        }
         let seen = self.seen();
         let Some(request) = self.talk.next(seen) else { return false };
         let (verb, after) = match request {

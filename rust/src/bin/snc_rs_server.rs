@@ -209,19 +209,21 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         let (ask_no_more, stopped) = channel();
-        let duty = (!flags.witnesses.is_empty() && checkpointer.is_some()).then(|| {
+        let witnesses = (!flags.witnesses.is_empty() && checkpointer.is_some()).then(|| {
             let endpoint = Some(flags.admin_endpoint).filter(|e| !e.is_empty());
             let endpoint = endpoint.unwrap_or_else(|| format!("{host}:{}", flags.admin_port));
-            let who = Witnesses { all: flags.witnesses, space: uuid, endpoint, old: false };
+            Witnesses { all: flags.witnesses, space: uuid, endpoint, old: false }
+        });
+        let duty = witnesses.clone().map(|who| {
             let duty = Duty::new(who, Desks(desks.clone()), progress);
             thread::spawn(move || duty.run(stopped))
         });
         let control = checkpointer.map(|ckpt| {
             let (every, session_ttl_s, desks) = (flags.checkpoint, flags.session_ttl_s, Desks(desks));
-            Control { ckpt, every, session_ttl_s, desks, timed, leases, replica }.start()
+            Control { ckpt, every, session_ttl_s, desks, timed, leases, replica, witnesses, refused: None }.start()
         });
         while wait_signal() {
-            let _ = orders.as_ref().map(|to| to.send(Order::Promote));
+            let _ = orders.as_ref().map(|to| to.send(Order::Promote { term: 0, force: false }));
         }
         drop(ask_no_more);
         if let Some(d) = duty {
