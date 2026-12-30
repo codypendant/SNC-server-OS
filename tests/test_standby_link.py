@@ -633,6 +633,24 @@ def case_span(work, auth):
     return n
 
 
+def case_apart(work, auth):
+    """Each shard has its own leave to serve reads, wherever the client asks."""
+    n = Standby(work, auth, "--standby-reads", "1000", shards=2)
+    ids = [next(o for o in map(oid, range(1, 99)) if slot(o) % 2 == shard) for shard in (0, 1)]
+    read = lambda shard, o: fc.request_once(n.port + shard, 1, fc.OP_GET_BALANCE, o, b"", 5)[0]
+    links = [n.connect(shard)[0] for shard in (0, 1)]
+    for s, o in zip(links, ids):
+        s.sendall(frame(record(1, CREATE, target=o)))
+    durable = 0
+    while durable != 1 or not asked:
+        durable, asked, _, _ = struct.unpack("<QQQQ", links[1].recv(32, socket.MSG_WAITALL))
+    links[1].sendall(frame(first=asked, kind=LEASE))
+    fc.wait(lambda: read(1, ids[1]) == fc.OK, "a read")
+    got = [[read(shard, o) for o in ids] for shard in (0, 1)]
+    assert got == [[fc.E_STALE, fc.OK]] * 2, got
+    return n
+
+
 def promoted(n, how="PROMOTE"):
     """How long that took."""
     since = time.monotonic()
