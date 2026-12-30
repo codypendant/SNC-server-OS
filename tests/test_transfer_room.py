@@ -115,7 +115,7 @@ def full(auth, work):
             settled(Client(n.base + 1), to, (MAX, 0, 1))
         if held:
             said = "snc: a refund of 100 waits: the balance is too full; tried again at the next start\n"
-            m.fc.wait(lambda: said in n.later, "the line in the log")
+            m.fc.wait(lambda: said in n.out + "".join(n.later), "the line in the log")
             assert c.ask(EXEC, DEPOSIT, a, amount(1))[:2] == (APP, OVERFLOW)
             assert Client(n.base + 1).ask(EXEC, TRANSFER, far, a + amount(1))[0] == 0
             settled(c, far, (5, 0, 0))
