@@ -2,7 +2,7 @@
 
 use std::fs;
 
-const SAME: [(&str, &str, &str, &str); 25] = [
+const SAME: [(&str, &str, &str, &str); 26] = [
     ("src/net/conn_set.cpp", "kOutSoft = 1u << 20;", "src/conn.rs", "OUT_SOFT: usize = 1 << 20;"),
     ("src/net/conn_set.cpp", "kOutHard = 8u << 20;", "src/conn.rs", "OUT_HARD: usize = 8 << 20;"),
     ("include/snc/snc.h", "wal_segment_bytes = 64ull << 20;", "src/shard.rs", "DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;"),
@@ -31,6 +31,7 @@ const SAME: [(&str, &str, &str, &str); 25] = [
         "let end = Instant::now() + Duration::from_secs(5);",
     ),
     ("include/snc/object_id.h", "kLeaseMask = (u64{1} << 56) - 1;", "src/lease.rs", "LEASE_END: u64 = 1 << 56;"),
+    ("src/core/shard.cpp", "4 * gauges_cost_ns_", "src/bin/snc_rs_server/worker.rs", "PUBLISH.max(4 * cost)"),
     ("tools/admin_loop.h", "kHalfMax = 256;", "src/bin/snc_rs_server/admin.rs", "HALF_MAX: usize = 256;"),
     (
         "tools/snc_server.cpp",
