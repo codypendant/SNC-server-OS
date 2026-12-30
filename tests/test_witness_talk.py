@@ -476,6 +476,27 @@ def case_older(work, auth):
     return p
 
 
+def case_told_once(work, auth):
+    """Refused by the witnesses while its standby is away, it asks on and says so once, each time that it is away."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    for times in (1, 2):
+        stop = keeps(p, n)
+        prints(p, r"standby back in sync \(READY after v=\d+\)", times)
+        r.instead = {"NOTREADY": "NO quorum"}
+        stop()
+        n.s.close()
+        asked = lambda: sum(l.startswith("NOTREADY") for l in p.w.lines())
+        was = asked()
+        fc.wait(lambda: asked() > was + 3, "it asks on")
+        assert p.text().count("durable writes wait") == times, p.text()
+        r.instead = {}
+        prints(p, "NOT READY recorded; writes wait for the standby", times)
+        n = p.fresh()
+    return p
+
+
 def case_flags(work, auth):
     """What cannot work with witnesses is refused, and makes nothing."""
     d = f"{work}/none"
