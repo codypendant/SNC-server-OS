@@ -1922,11 +1922,21 @@ void stalled_remote(const char* name, u32 stall_ms) {
     pauses0 = gauges(B, 1)[G_INTAKE_LINK_PAUSES];
     Engine::debug_hold_wal(1, true);  // B's shard 1 (A has no shard 1)
     const auto t0 = Clock::now();
+    auto paused_since = t0;
+    u64 pause = ~u64{0};
+    double paused_ms = 0;
     while (since(t0) * 1000 < stall_ms) {
       const ShardStats a = A.stats(0);
       const ShardStats b = B.stats(1);
       const EntryView v = entry(A, 1, 0, 1);
+      const auto before_read = Clock::now();
       const GaugeSnapshot gb = gauges(B, 1);
+      if (gb[G_INTAKE_LINK_PAUSED] == 0 || gb[G_INTAKE_LINK_PAUSES] != pause) {
+        pause = gb[G_INTAKE_LINK_PAUSES];
+        paused_since = Clock::now();
+      } else {
+        paused_ms = std::max(paused_ms, std::chrono::duration<double, std::milli>(before_read - paused_since).count());
+      }
       CHECK_MSG(a.exchanges_live < bound_live, "%s: live_A %llu not below X + max(E, Rr) = %llu", name,
                 (unsigned long long)a.exchanges_live, (unsigned long long)bound_live);
       CHECK_MSG(v.out.queued <= (1u << 20) + 4096, "%s: Out buffer %llu above kOutCap", name,
@@ -1951,8 +1961,10 @@ void stalled_remote(const char* name, u32 stall_ms) {
               (unsigned long long)(ab.other() + ab2.other()), (unsigned long long)max_held,
               (unsigned long long)(gauges(B, 1)[G_INTAKE_LINK_PAUSES] - pauses0));
     pauses = gauges(B, 1)[G_INTAKE_LINK_PAUSES] - pauses0;
-    // X11: the pause is what must not be taken for death.
-    if (stall_ms >= 5 * kDeadMs) CHECK_MSG(pauses >= 1, "%s: B's link reads never paused", name);
+    // X11: the pause is what must not be taken for death. It may have begun before the hold.
+    if (stall_ms >= 5 * kDeadMs) {
+      CHECK_MSG(paused_ms > 2 * kDeadMs, "%s: B's link reads paused for only %.0f ms", name, paused_ms);
+    }
     Engine::debug_hold_wal(1, false);
   }
   settle(net, L, name);
