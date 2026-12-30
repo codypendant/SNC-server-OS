@@ -1115,7 +1115,7 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
   }
   // Ack what is durable here; ask for a lease at least 4 times per lease.
   const bool ask = cfg_.lease_ns != 0 && greeted_ && now_ns - lease_sent_ >= cfg_.lease_ns / 4;
-  if (durable_lsn > acked_ || ask || ping_ts_ != 0) {
+  if (out_.empty() && (durable_lsn > acked_ || ask || ping_ts_ != 0)) {
     Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
     ping_ts_ = 0;
     if (cfg_.lease_ns != 0 && greeted_) {

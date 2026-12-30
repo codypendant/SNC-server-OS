@@ -399,6 +399,37 @@ fn a_copy_of_the_primarys_directory_becomes_its_standby() {
     assert!(snapshot(&at("s")) == before);
 }
 
+/// In memory it would have no link and serve its clients.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_standby_needs_a_directory() {
+    let pair = Pair::new("sb-none");
+    let start = |flags: &[&str]| {
+        Command::new(rust_bin())
+            .args(["--shards", "1", "--port", &pair.ports[1].to_string()])
+            .args(["--admin-port", &(pair.ports[1] + 1).to_string()])
+            .args(["--leases", &format!("127.0.0.1:{}", pair.auth.port), "--lease-authority", &pair.auth.id])
+            .args(flags)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    // Whoever has its ports, it is refused before it wants them.
+    let _taken = std::net::TcpListener::bind(("127.0.0.1", pair.ports[1])).unwrap();
+    let link = pair.links.to_string();
+    for none in [&["--standby", &link][..], &["--standby", &link, "--data-dir", ""]] {
+        let out = start(none).wait_with_output().unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert_eq!((out.status.code(), said.contains("--standby needs --data-dir")), (Some(2), true), "{said}");
+    }
+    drop(_taken);
+    let mut plain = Node { child: start(&[]), port: pair.ports[1] - 1, dir: pair.work.path().join("none") };
+    fs::write(plain.dir.with_extension("log"), "").unwrap();
+    plain = plain.up();
+    assert!(plain.status("role=n") && plain.status("min_copies=0"));
+}
+
 /// Killed at each of the first `most` passes through `at`, on four pairs at once: it comes back and has everything. The
 /// points it died at.
 #[cfg(feature = "faults")]
