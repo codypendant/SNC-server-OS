@@ -27,6 +27,7 @@ ALONE = ["--replica-timeout-ms", "400", "--accept-acked-write-loss"]
 RECORDS, PING = 0, 2
 OK, OVERLOADED, STANDBY, FENCED = 0, 9, 11, 17
 EXEC, CREATE, DELETE, OPEN = 1, 2, 3, 7
+APPLIED = 2
 NEW = struct.pack("<qQBB6s64s96s", 100, 1, 1, 1, b"", b"e", b"n")
 DEPOSIT = struct.pack("<qQ", 1, 1)
 nodes = []
@@ -602,15 +603,18 @@ def case_gone(work, auth):
 
 
 def case_stop(work, auth):
-    """A primary that is told to stop waits until its standby has everything."""
+    """A primary that is told to stop waits until its standby has everything, also what nobody waits for."""
     p = Primary(work, auth, *WAITS)
     n = p.linked()
-    s = p.ask(OPEN)
+    made = p.ask(CREATE, fc.ACCOUNT, args=NEW)
+    n.until(end_of_log(p))
+    target = answered(made)[1]
+    assert answered(p.ask(EXEC, fc.OP_DEPOSIT, target, DEPOSIT, flags=APPLIED))[0] == OK
     n.until(end_of_log(p), ack=False)
     p.proc.send_signal(signal.SIGTERM)
-    assert waits(s, 0.5) and p.proc.poll() is None, "it left a standby without its last write"
+    time.sleep(0.5)
+    assert p.proc.poll() is None, "it left a standby without its last write"
     n.ack(n.log[-1][0])
-    assert answered(s)[0] == OK
     assert p.proc.wait(20) == 0
     p.start(*WAITS)
     return p
@@ -623,24 +627,33 @@ def case_replaced(work, auth):
     made = p.ask(CREATE, fc.ACCOUNT, args=NEW)
     both[0].until(end_of_log(p))
     target = answered(made)[1]
-    read = struct.pack("<IBBHIIQ16sQ", 48, EXEC, 0, 0, fc.OP_GET_BALANCE, 0, 1, target, 0) * 100
-    said, done = [], []
+    one = struct.pack("<IBBHIIQ16sQqQ", 64, EXEC, 0, 0, fc.OP_DEPOSIT, 0, 1, target, 0, 1, 0)
+    s = socket.create_connection(("127.0.0.1", p.port + 1), 5)
+    s.settimeout(2)
+    sent, stop, said = [0], threading.Event(), []
+
+    def writes():
+        while not stop.is_set():
+            s.sendall(one * 4)
+            sent[0] += 4
+            time.sleep(1e-5)
 
     def reads():
-        s = socket.create_connection(("127.0.0.1", p.port + 1), 5)
-        s.settimeout(5)
-        while not said or said[-1] != STANDBY:
-            s.sendall(read)
-            said.extend(answered(s)[0] for _ in range(100))
-        done.append(1)
+        try:
+            while True:
+                said.append(answered(s)[0])
+        except TimeoutError:
+            pass  # there is no more
 
-    threads = [threading.Thread(target=reads) for _ in range(4)]
+    threads = [threading.Thread(target=t) for t in (writes, reads)]
     [t.start() for t in threads]
-    fc.wait(lambda: len(said) > 2000, "reads")
+    time.sleep(0.1)
     both[0].s.close()
     p.dialed(0).answer(status=3)
+    fc.wait(lambda: said and said[-1] == STANDBY, "replaced")
+    stop.set()
     [t.join(20) for t in threads]
-    assert len(done) == 4 and set(said) - {FENCED} == {OK, STANDBY}, (done, set(said))
+    assert len(said) == sent[0] and {FENCED, STANDBY} <= set(said) <= {FENCED, STANDBY, OVERLOADED}, (len(said), sent, set(said))
     return p
 
 
