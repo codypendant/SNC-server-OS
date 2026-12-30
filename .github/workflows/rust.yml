@@ -31,6 +31,8 @@ jobs:
         run: |
           cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
           cargo clippy --all-targets --release --features faults -- -D warnings
+      - name: No advisory against a crate in Cargo.lock (docs/RUST_STAGE4_DESIGN.md 6, as tools/build_openssl.sh for C++)
+        run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit --deny warnings
       - name: Tests
         run: |
           SNC_REQUIRE_DIRECT=1 cargo test --release
@@ -90,7 +92,11 @@ jobs:
           done
 
   process:
-    name: rust process tests
+    name: rust process tests${{ matrix.tls && ' in TLS mode' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        tls: [false, true]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -108,9 +114,18 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target snc_server snc_bench snc_witness snc_ctl net_bench test_afr_r33
       - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
+        if: ${{ !matrix.tls }}
         run: |
           cargo build --release
           python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server
+      - name: Those of ctest -L tls_suite with every snc binary in TLS mode
+        if: matrix.tls
+        run: |
+          cargo build --release
+          all=$(ctest --test-dir ../build -N -L tls_suite | sed -n 's/.*: test_/test_/p' | sed 's/afr_r33_proc/afr_r33/; s/$/.py/')
+          for t in $(cut -d' ' -f1 ../tests/rust_tests.txt | sort -u | grep -Fxf <(echo "$all")); do
+            ../tests/tls_suite.sh python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server $t
+          done
 
   pair:
     name: rust and C++ as a pair

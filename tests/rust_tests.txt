@@ -27,7 +27,7 @@ test_default_shards.py : pass
 test_ckpt_cli.py : pass
 test_ckpt_errors.py : pass
 test_listen_exposure.py l1_defaults : needs clusters
-test_listen_exposure.py l2_explicit : needs TLS
+test_listen_exposure.py l2_explicit : pass
 test_listen_exposure.py l3_audit : pass
 test_listen_exposure.py l4_refusals : needs clusters
 test_listen_exposure.py l5_control : needs clusters
@@ -71,9 +71,11 @@ test_lineage_move.py : needs clusters, debug hooks
 test_s1.py : needs clusters, debug hooks
 test_xnode_proc.py : needs clusters, debug hooks
 
-test_port_auth.py : needs TLS
-test_port_auth_admin.py : needs TLS
-test_port_auth_client.py : needs TLS
+test_port_auth.py a1 a2 a3 a4 a5 a7 a8 : pass
+test_port_auth.py a6 : needs clusters
+test_port_auth_admin.py b1 b2 b5 b6 : pass
+test_port_auth_admin.py b3 b4 : needs clusters
+test_port_auth_client.py : pass
 test_baseline_move.py : needs clusters
 test_lab_witness_guard.py : needs clusters
 
