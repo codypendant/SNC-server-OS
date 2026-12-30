@@ -120,6 +120,8 @@ def case_from_standby(work, auth):
     assert (h.status, h.history) == (0, sl.HISTORY)
     files(s2, h.files)
     s2.sendall(b"\1")
+    sl.promoted(n)
+    assert request(port, sl.UUID, n.authority)[1].term == 1
     return n
 
 
