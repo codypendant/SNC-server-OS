@@ -167,3 +167,15 @@ recommends them:
 - S3-9: the go for the design of Stage 4, and only for that. The TLS library (RB-6) is a question of its own.
 - S3-10: the 55 rows named in its section 3.3 are accepted as they are. They keep their state in the list, because
   accepted is not shown.
+
+## The last 12 rows of Stage 3 (2026-12-30)
+
+15:06:04 UTC: cody chose "Accept all, start Stage 4" on a card that asked "Start building Rust Stage 4, two nodes as a
+pair, without TLS?". The card said: "S4-1 to S4-4 are yes and PR 890 merges. 7 Rust parts, both reviewers on each. The
+standby memory limit also goes into C++, with your merge tap. The 12 rows are exempt."
+
+The 12 are the rows named in section 3.4 of `docs/RUST_STAGE3_RESULT.md` without the 3 that wait for Stage 4 and the 4
+that wait for Stage 5: `field.snc_server.HEALTH.ckpt_sync_writes`, `gauge.ckpt_sync_writes`,
+`gauge.ckpt_sync_writes_total`, `text.shard.snapshot-e940`, `text.snc_server.dsync-legacy-776d`,
+`config.followup_wal_cap_bytes`, `const.snc.kMaxEmitArgs`, `const.session.kSessionCreateOp`,
+`const.gauges.kPublishNs`, `contract.shard.gauges.publish-interval`, `time.gauges.read` and `time.admin_loop.run`.
