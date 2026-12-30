@@ -2081,6 +2081,11 @@ void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
     repl_cfg_.receiver.epoll_fd = repl_epfd_;
     repl_cfg_.receiver.grant_until = &grant_until_;
     repl_cfg_.receiver.proven = &proven_;
+    repl_cfg_.receiver.log_full = [](void* ctx) {
+      auto* s = static_cast<Shard*>(ctx);
+      const u64 waits = s->wal_->active_bytes();
+      return waits != 0 && waits >= s->adm_.wal_buffer_budget_bytes;
+    };
     receiver_ = std::make_unique<repl::Receiver>(repl_cfg_.receiver, &Shard::apply_replicated, this);
     return;
   }
