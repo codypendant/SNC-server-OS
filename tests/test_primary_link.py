@@ -56,12 +56,15 @@ class Primary:
         self.proc = subprocess.Popen([*self.args, *to, *flags], stdout=self.log, stderr=subprocess.STDOUT)
         fc.wait(lambda: self.status(), f"the primary serves\n{self.text()}")
 
+    def drop_dialed(self):
+        for s in self.links:
+            while not waits(s):
+                s.accept()[0].close()
+
     def kill(self):
         self.proc.kill()
         self.proc.wait()
-        for s in self.links:
-            while not waits(s):
-                s.accept()[0].close()  # it had dialed
+        self.drop_dialed()
 
     def text(self):
         self.log.seek(0)
@@ -91,6 +94,11 @@ class Primary:
         s, _ = self.links[shard].accept()
         s.settimeout(10)
         return Link(self, shard, s, exactly(s, 64))
+
+    def fresh(self, **k):
+        """A link of now, not one that it has given up already."""
+        self.drop_dialed()
+        return self.linked(**k)
 
     def linked(self, shard=0, **k):
         n = self.dialed(shard)
@@ -422,9 +430,10 @@ def case_silent(work, auth):
     s = p.ask(OPEN)
     assert waits(s, 0.25), "alone before it was away for the whole time"
     assert answered(s)[0] == OK
-    n = p.linked(next_lsn=last + 1, crc=n.log[-1][1])
-    time.sleep(0.15)
-    assert p.status()["live"] == "1" and p.status()["degraded"] != "0", "together again without the last write"
+    n = p.fresh(next_lsn=last + 1, crc=n.log[-1][1])
+    while (st := p.status())["live"] != "1":
+        pass
+    assert st["degraded"] != "0", "together again without the last write"
     n.s.close()
 
     # Nothing is owed but the answer to a ping.
