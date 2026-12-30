@@ -540,7 +540,7 @@ int main(int argc, char** argv) {
       std::string v = val();
       cfg.replica_name = tls::split_name(v);
       auto colon = v.rfind(':');
-      if (colon == std::string::npos) {
+      if (colon == std::string::npos || colon == 0) {
         std::fprintf(stderr, "--replica-of takes [NAME@]HOST:PORT\n");
         return 2;
       }
@@ -912,6 +912,10 @@ int main(int argc, char** argv) {
   if (cfg.standby && cfg.data_dir.empty()) {
     std::fprintf(stderr, "snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, "
                          "and serve\n");
+    return 2;
+  }
+  if (!cfg.replica_host.empty() && cfg.data_dir.empty()) {
+    std::fprintf(stderr, "snc_server: --replica-of needs --data-dir: in memory it would serve without its standby\n");
     return 2;
   }
   if (!witnesses.empty() && cfg.replica_host.empty()) {
