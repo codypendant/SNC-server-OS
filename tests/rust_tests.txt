@@ -9,6 +9,7 @@ test_retry_refund.py retry : pass
 test_retry_refund.py legacy : pass
 test_retry_refund.py refund : pass
 test_retry_refund.py gone : pass
+test_transfer_room.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
