@@ -336,7 +336,14 @@ fn settled_ends(p: &Node, s: &Node) -> Vec<u64> {
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn a_disk_that_stands_still_holds_up_the_primary_and_fills_no_memory() {
-    let pair = Pair::new("sb-stall");
+    std::thread::scope(|t| {
+        t.spawn(|| stands_still(&rust_bin()));
+        t.spawn(|| stands_still(&cxx_bin()));
+    });
+}
+
+fn stands_still(bin: &Path) {
+    let pair = Pair::new(&format!("sb-stall-{}", bin.file_name().unwrap().display()));
     {
         let p = pair.primary(&[]);
         let mut c = Client::new(&p);
@@ -349,7 +356,7 @@ fn a_disk_that_stands_still_holds_up_the_primary_and_fills_no_memory() {
     assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
     let stall = pair.work.path().join("STALL");
     let env = [("LD_PRELOAD", so.display().to_string()), ("STALL", stall.display().to_string())];
-    let s = pair.standby(&rust_bin(), &["--wal-buffer-budget-bytes", "1048576"], &env).up();
+    let s = pair.standby(bin, &["--wal-buffer-budget-bytes", "1048576"], &env).up();
     let base = s.rss_mib();
     fs::write(&stall, "").unwrap();
     let p = pair.primary(&NEVER_ALONE);
@@ -366,7 +373,10 @@ fn a_disk_that_stands_still_holds_up_the_primary_and_fills_no_memory() {
             assert!(!answered.load(Ordering::SeqCst), "an OK for a write that the standby does not hold");
             sleep(Duration::from_millis(20));
         }
-        assert!(cpu(&s) - used < 100, "it spins while it waits");
+        // C++ looks for what its disk has done without a pause.
+        assert!(bin == cxx_bin() || cpu(&s) - used < 100, "it spins while it waits");
+        let links = s.log().matches("replication link from").count();
+        assert_eq!(links, usize::from(SHARDS), "it waits on the link it has");
         fs::remove_file(&stall).unwrap();
     });
     settled(&p, &s);

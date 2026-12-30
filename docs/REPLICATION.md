@@ -135,6 +135,16 @@ primary shard i                              standby shard i
   a flood from the primary's own address or from many addresses can still
   delay a reconnect whose Hello is slow to arrive; a forged Hello still
   takes over (AFR-R-21: the port is unauthenticated).
+- **What a standby keeps in memory (AFR-R-15).** It takes the stream one
+  atomic group at a time, so a frame may be larger than its memory. A record
+  with more than 1 MiB of payload, or a group of more than 4 records, ends
+  the link. While its log has `--wal-buffer-budget-bytes` or more waiting for
+  the disk, it takes no more: its receive buffer (5 MiB) fills, and TCP slows
+  the primary. A shard thus holds at most the budget, one group above it and
+  that buffer. Of its answers one waits for a primary that does not read; the
+  later ones become the next. If its disk stands still for longer than the lease, the
+  primary's questions wait unread, and a primary with witnesses answers reads
+  `E_STALE` until NOT READY is on record.
 
 ### What STATUS says about copies
 

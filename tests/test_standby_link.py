@@ -4,6 +4,7 @@ records, and how much of a stream it keeps in memory (AFR-R-15, docs/RUST_STAGE4
 
 Usage: test_standby_link.py BUILD [CASE...]
 """
+import contextlib
 import os
 import re
 import shutil
@@ -413,11 +414,23 @@ def case_unknown(work, auth):
 
 
 def case_half(work, auth):
-    """A frame that ends inside an atomic group ends the link, not the standby."""
+    """Of a group with anything wrong in it nothing is taken, and the standby goes on; a group has at most 4 records."""
     n = Standby(work, auth)
     s, _ = n.connect()
-    s.sendall(frame(record(1, CREATE), record(2, version=2, more=True)))
-    assert closed(s) and n.connect()[1] == (0, 2)
+    s.sendall(frame(record(1, CREATE)))
+    acked(s, 1)
+    good, broken = record(2, version=2, more=True), bytearray(record(3, version=3))
+    broken[80] ^= 1
+    for group in [good, good + bytes(broken), good + record(4, version=3), good + record(2, version=3),
+                  b"".join(record(i, version=i, more=i < 6) for i in range(2, 7))]:
+        s, got = n.connect()
+        assert got == (0, 2), got
+        s.sendall(frame(group))
+        assert closed(s)
+    s, got = n.connect()
+    assert got == (0, 2), got
+    s.sendall(frame(b"".join(record(i, version=i, more=i < 5) for i in range(2, 6))))
+    acked(s, 5)
     return n
 
 
@@ -441,7 +454,7 @@ def case_cut(work, auth):
 
 
 def case_memory(work, auth):
-    """A frame that claims 4 GiB, and groups that never end: neither fills the memory."""
+    """A frame that claims 4 GiB, groups that never end, a record above 1 MiB: none fills the memory or is taken."""
     n = Standby(work, auth, "--wal-buffer-budget-bytes", str(8 << 20))
     base = n.rss()
     for start in [b"", record(1, CREATE)[:56]]:
@@ -457,6 +470,11 @@ def case_memory(work, auth):
     assert got == (0, 1)
     endless = [record(i + 1, version=i + 1, more=True) for i in range(5)]
     s.sendall(frame(*endless))
+    assert closed(s)
+    s, got = n.connect()
+    assert got == (0, 1)
+    with contextlib.suppress(OSError):
+        s.sendall(frame(record(1, CREATE, payload=bytes((1 << 20) + 8))))
     assert closed(s) and n.connect()[1] == (0, 1)
     return n
 
