@@ -4,6 +4,7 @@ records, and how much of a stream it keeps in memory (AFR-R-15, docs/RUST_STAGE4
 
 Usage: test_standby_link.py BUILD [CASE...]
 """
+import contextlib
 import os
 import re
 import shutil
@@ -453,7 +454,7 @@ def case_cut(work, auth):
 
 
 def case_memory(work, auth):
-    """A frame that claims 4 GiB, and groups that never end: neither fills the memory."""
+    """A frame that claims 4 GiB, groups that never end, a record above 1 MiB: none fills the memory or is taken."""
     n = Standby(work, auth, "--wal-buffer-budget-bytes", str(8 << 20))
     base = n.rss()
     for start in [b"", record(1, CREATE)[:56]]:
@@ -469,6 +470,11 @@ def case_memory(work, auth):
     assert got == (0, 1)
     endless = [record(i + 1, version=i + 1, more=True) for i in range(5)]
     s.sendall(frame(*endless))
+    assert closed(s)
+    s, got = n.connect()
+    assert got == (0, 1)
+    with contextlib.suppress(OSError):
+        s.sendall(frame(record(1, CREATE, payload=bytes((1 << 20) + 8))))
     assert closed(s) and n.connect()[1] == (0, 1)
     return n
 

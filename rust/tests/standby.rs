@@ -364,6 +364,8 @@ fn stands_still(bin: &Path) {
         }
         // C++ looks for what its disk has done without a pause.
         assert!(bin == cxx_bin() || cpu(&s) - used < 100, "it spins while it waits");
+        let links = s.log().matches("replication link from").count();
+        assert_eq!(links, usize::from(SHARDS), "it waits on the link it has");
         fs::remove_file(&stall).unwrap();
     });
     settled(&p, &s);
