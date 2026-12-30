@@ -3,17 +3,24 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
-static void* next(const char* name) {
-  while (access(getenv("STALL"), F_OK) == 0) usleep(5000);
-  return dlsym(RTLD_NEXT, name);
-}
+static int stalled(void) { return access(getenv("STALL"), F_OK) == 0; }
 
 ssize_t pwrite64(int fd, const void* p, size_t n, off64_t at) {  // Rust
-  return ((ssize_t (*)(int, const void*, size_t, off64_t))next("pwrite64"))(fd, p, n, at);
+  while (stalled()) usleep(5000);
+  return ((ssize_t (*)(int, const void*, size_t, off64_t))dlsym(RTLD_NEXT, "pwrite64"))(fd, p, n, at);
 }
 
-int io_uring_submit(void* ring) {  // C++, whose shard then stands still too
-  return ((int (*)(void*))next("io_uring_submit"))(ring);
+static __thread void* held;
+
+int io_uring_submit(void* ring) {  // C++, whose shard goes on meanwhile
+  held = stalled() ? ring : NULL;
+  return held ? 0 : ((int (*)(void*))dlsym(RTLD_NEXT, "io_uring_submit"))(ring);
+}
+
+int accept(int fd, struct sockaddr* from, socklen_t* len) {  // a standby's shard calls this in every turn
+  if (held && !stalled()) io_uring_submit(held);
+  return ((int (*)(int, struct sockaddr*, socklen_t*))dlsym(RTLD_NEXT, "accept"))(fd, from, len);
 }

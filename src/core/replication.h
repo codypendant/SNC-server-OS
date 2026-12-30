@@ -333,10 +333,12 @@ class Receiver {
     u64* grant_until = nullptr;  // primary lease grants (the shard's: outlives this)
     u64* proven = nullptr;       // term + 1 of the last kFrameProven at `term` (the shard's)
     int listen_fd = -1;      // already listening (listen_on), owned from here on
+    // The log has its budget waiting for the disk: nothing more is taken (AFR-R-15).
+    bool (*log_full)(void* ctx) = nullptr;
   };
-  // `apply` runs for each record of a whole frame, in order; it returns
-  // false if the record cannot follow the WAL (an LSN gap), which drops the
-  // connection.
+  // `apply` runs for each record of a whole atomic group, in order; it
+  // returns false if the group cannot follow the WAL (an LSN gap), which
+  // drops the connection.
   using Apply = bool (*)(void* ctx, const u8* rec);
   Receiver(const Config& cfg, Apply apply, void* ctx);
   ~Receiver();
@@ -388,6 +390,9 @@ class Receiver {
   };
   void close_pending(Pending& p);
   void drop();
+  // Takes the control frames and whole groups that are here. False: the link must end.
+  bool take(u64 durable_lsn);
+  bool full() const { return cfg_.log_full != nullptr && cfg_.log_full(ctx_); }
   bool serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns);
   u32 admit(const Hello& h);
   bool same_history(const u8* id);
@@ -402,7 +407,8 @@ class Receiver {
   std::vector<Pending> pending_;
   bool greeted_ = false;
   std::vector<u8> in_;
-  std::size_t in_len_ = 0;
+  std::size_t in_off_ = 0, in_len_ = 0;  // [in_off_, in_len_) is not taken yet
+  std::size_t left_ = 0;                 // of the records frame under way, the bytes to come
   std::vector<u8> out_;  // pending HelloAck / Ack bytes
   u64 acked_ = 0;
   u64 lease_until_ = 0;
