@@ -40,6 +40,7 @@
 Usage: test_server_cli.py BUILD_DIR
 """
 import collections
+import concurrent.futures
 import contextlib
 import fcntl
 import os
@@ -970,21 +971,25 @@ def c17(work, lease):
         first = open(f"{out}/list").read()
         assert fc.ask(admin, "AUDIT list") == "NO cannot write list: No space left on device"
         assert open(f"{out}/list").read() == first and os.listdir(out) == ["list"]
-        seen, kept, done = set(), [], threading.Event()
+        seen, kept, done = set(), set(), threading.Event()
 
         def watch():
             while not done.is_set():
                 seen.update(n for n in os.listdir(out) if n != "list")
-                kept.append(open(f"{out}/list").read())
+                text = open(f"{out}/list").read()
+                assert text.count("\n") == 202 and text[-1] == "\n", text
+                kept.add(text)
 
-        t = threading.Thread(target=watch)
-        t.start()
-        for _ in range(300):
-            assert a.ask(rr.EXEC, rr.DEPOSIT, near, rr.amount(1))[0] == 0
-            assert fc.ask(admin, "AUDIT list").startswith("AUDIT 202 ")
-        done.set()
-        t.join()
-        assert len(set(kept)) > 10 and all(text.count("\n") == 202 and text[-1] == "\n" for text in kept)
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            watching = pool.submit(watch)
+            try:
+                for _ in range(300):
+                    assert a.ask(rr.EXEC, rr.DEPOSIT, near, rr.amount(1))[0] == 0
+                    assert fc.ask(admin, "AUDIT list").startswith("AUDIT 202 ")
+            finally:
+                done.set()
+            watching.result()
+        assert len(kept) > 10
         assert len(seen) > 5 and all(re.fullmatch(r"\.audit-[0-9a-f]{16}", n) for n in seen), seen
         os.unlink(f"{out}/list")
         os.rmdir(out)
