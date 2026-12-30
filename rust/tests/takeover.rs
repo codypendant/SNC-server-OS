@@ -6,7 +6,6 @@ use std::fs;
 use std::io::Write;
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::Command;
 use std::thread::{scope, sleep};
 use std::time::{Duration, Instant};
 
@@ -94,16 +93,6 @@ fn until(n: &Node, want: &str) {
 fn promote(n: &Node) {
     assert_eq!(admin(n, "PROMOTE").trim_end(), "OK");
     until(n, "role=p");
-}
-
-fn signal(n: &Node, how: &str) {
-    let pid = n.child.id();
-    assert!(Command::new("kill").args([how, &pid.to_string()]).status().unwrap().success());
-    // On a busy machine some threads run on for a moment.
-    let runs = |t: fs::DirEntry| !fs::read_to_string(t.path().join("stat")).unwrap().contains(") T ");
-    while how == "-STOP" && fs::read_dir(format!("/proc/{pid}/task")).unwrap().any(|t| runs(t.unwrap())) {
-        sleep(Duration::from_millis(1));
-    }
 }
 
 struct Lane {
@@ -472,7 +461,7 @@ fn killed_at_any_step_of_a_promotion_it_is_promoted_later() {
         let mut killed = 0;
         for n in 1.. {
             let dir = all.work.path().join(format!("{point}-{n}"));
-            assert!(Command::new("cp").arg("-r").args([&base, &dir]).status().unwrap().success());
+            assert!(std::process::Command::new("cp").arg("-r").args([&base, &dir]).status().unwrap().success());
             let (port, links) = (free_ports(SHARDS + 1), free_ports(SHARDS).to_string());
             let start = |env: &[(&str, String)]| {
                 Node::spawn(&rust_bin(), &dir, port, &all.auth, &["--standby", &links, "--space-uuid", &id], env)
