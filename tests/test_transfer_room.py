@@ -110,6 +110,8 @@ def full(auth, work):
         n = start(d, auth)
         c = Client(n.base)
         settled(c, a, (before, 1, 0) if held else (MAX, 0, 0))
+        if refused:  # the recipient still knows that it refused
+            settled(Client(n.base + 1), to, (MAX, 0, 1))
         if held:
             assert c.ask(EXEC, DEPOSIT, a, amount(1))[:2] == (APP, OVERFLOW)
             assert Client(n.base + 1).ask(EXEC, TRANSFER, far, a + amount(1))[0] == 0

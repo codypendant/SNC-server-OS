@@ -47,7 +47,7 @@ const NAMES: &str = "
 ";
 
 snc_core::gauges! {
-    Live: refused_ring refused_waiter refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
+    Live: refused_ring gather_overloaded index_pending refused_waiter refused_replay refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
     wal_present wal_direct wal_active_bytes_now wal_active_bytes_peak wal_buffer_cap_bytes wal_next_lsn wal_durable_lsn
     wal_undurable wal_flushes wal_flush_ewma_us wal_flush_max_us wal_flush_since_ns refused_pending pending_now
     pending_peak published_ns

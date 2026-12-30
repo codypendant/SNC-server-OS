@@ -6,8 +6,7 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 (`docs/spec/`), not translated from the C++ engine, which is the behavioral reference.
 
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
-two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
-transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
+two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
 placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
@@ -29,7 +28,20 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   frame of a later flush, as C++ does, both frames of the flush that begins where the log ends, and any byte that is not
   zero behind the block of the closing frame (rule C of `docs/RUST_STAGE2_DESIGN.md`; C++ does not check these two yet). A damaged older segment or a gap between segments refuses too.
 - **Atomic groups** are flushed and read whole. One cut off at the end of the log is dropped, its LSNs stay unused, and
-  the directory takes a new history (`history`, AFR-R-33), as in C++. No operation logs a group yet.
+  the directory takes a new history (`history`, AFR-R-33), as in C++.
+- **Sessions** (`src/session.rs`, `docs/RETRIES.md`): a request with a number in a session runs once, however often it is
+  sent. The session is an ordinary object of type 1, logged in one group with the change. A number sent again with another
+  request is refused (S3-1), and a connection that sends in a session after a newer one has is closed (AFR-R-62).
+  Sessions unused for `--session-ttl-s` go before a checkpoint, not before the server has run that long.
+- **The index** (`src/index.rs`) finds accounts by email. Each shard keeps its part in memory and makes it again at start.
+  The shard asked gathers all parts; a part waits until every change it reflects is durable, a removal too (AFR-R-36). With
+  one part refused the lookup is refused, never answered in part.
+- **Transfers** (`src/followup.rs`, `docs/TRANSFERS.md`). Within a shard both accounts change in one atomic group. Between
+  shards the debit is on record in the source, and follow-ups credit the recipient and close the record, or refund it.
+  An op gets the second object, and returns at most one follow-up, by its type (`Apply::Pair`, `Apply::Reply`); one that
+  runs as a follow-up can only answer its source, and one that logs nothing can send nothing. A follow-up leaves for
+  another shard once all it reflects is durable, a refund for a deleted recipient too (S3-2). After a start the accounts with
+  something open send it again, 256 of them a turn.
 - **Checkpoints** (`src/ckpt.rs`, `src/part.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so
   often. Each shard walks its objects between requests, and a thread per part writes, digests (our own XXH3-64,
   `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
@@ -53,7 +65,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   spare that holds data without a header, or a whole record of a type or with flags this build does not read
   refuses recovery.
   An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
-  standby role, an operator hold, sessions, later superblock fields) is not served and not written to.
+  standby role, an operator hold, slot records, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
@@ -74,7 +86,7 @@ Prior art consulted (FACT = primary source read; INF = our inference):
 
 ## Assumptions where the contract is open
 
-- A-1. Single node, single stream: no replication, terms, fencing, sessions or follow-ups. R2′, R9, D-06 untouched.
+- A-1. Single node, single stream: no replication, terms or fencing. R2′, R9, D-06 untouched.
 - A-2. The WAL v1 format and the spec's version rule are used as built; of the D-06 storage direction only the
   flush frames and the four-slot superblock are adopted, in both engines (AFR-D-02). Changing the format touches `src/wal.rs` and `src/space.rs` only.
 - A-3. `fdatasync` on an `O_DIRECT` file is the persistence boundary; FLUSH/FUA are honoured (FM-9 out of scope).
@@ -89,12 +101,12 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 
 | # | Difference | Class | State |
 |---|---|---|---|
-| D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
+| D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` or `E_UNKNOWN_OP` there, `E_TYPE_MISMATCH` here | closed | they answer alike (`every_frame_is_answered_as_by_the_cxx_engine`) |
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
-| D-5 | No transfers, index, sessions | accepted behavioral difference | later slices |
-| D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
+| D-5 | No bounds on follow-ups under way (`docs/FOLLOWUP_INTAKE_DESIGN.md`) | accepted behavioral difference | the next slice |
+| D-6 | `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
@@ -102,13 +114,15 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-12 | A directory without any checkpoint: C++ checkpoints and serves what its log holds; Rust refuses it unless its first start provably never finished (rule N) | accepted behavioral difference | rules E and L are the same in both (`tests/test_missing_log.py`) |
 | D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
+| D-14 | A received transfer whose source was deleted before a restart stayed on record for good in C++, so that account could never be deleted | C++ defect, corrected | S3-5: in both, the question after a start ends the record if the source is gone (`tests/test_transfer_room.py source`) |
+| D-15 | A deposit could fill a balance while a refund to it was under way; in C++ the refund then made it negative | C++ defect, corrected | S3-6: in both, a deposit or credit leaves room for every open refund, else the answer is overflow. In a directory where an older C++ let the balance fill, the refund stays open, a line in the log says so, and a start after a withdrawal pays it (`tests/test_transfer_room.py room, full`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`. An empty or missing
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`, `OPEN`, `INDEX`. An empty or missing
 directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
 is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
 (`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.

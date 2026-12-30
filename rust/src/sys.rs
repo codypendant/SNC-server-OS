@@ -266,10 +266,18 @@ unsafe extern "C" {
 
 /// CLOCK_MONOTONIC in nanoseconds: one clock for every process on this host.
 pub fn monotonic_ns() -> u64 {
-    const CLOCK_MONOTONIC: i32 = 1;
+    clock_ns(1)
+}
+
+/// CLOCK_BOOTTIME: it goes on while the machine sleeps, and no one can set it.
+pub fn boot_ns() -> u64 {
+    clock_ns(7)
+}
+
+fn clock_ns(clock: i32) -> u64 {
     let mut t = [0i64; 2];
     // Fails only for a clock that does not exist.
-    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut t) };
+    unsafe { clock_gettime(clock, &mut t) };
     t[0] as u64 * 1_000_000_000 + t[1] as u64
 }
 

@@ -5,7 +5,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread::sleep;
 use std::time::Duration;
 
-use snc_core::conn::{ConnId, Conns, HEADER, Handler, OUT_HARD, Waker};
+use snc_core::conn::{ConnId, Conns, HEADER, Handler, OUT_HARD, Ran, Waker};
 
 const ANSWER: usize = HEADER + 8192;
 
@@ -24,14 +24,14 @@ struct App {
 }
 
 impl Handler for App {
-    fn run(&mut self, c: ConnId, f: &[u8], out: &mut Vec<u8>) -> bool {
+    fn run(&mut self, c: ConnId, f: &[u8], out: &mut Vec<u8>) -> Ran {
         self.run += 1;
         if self.defer {
             self.owed.push((c, req_id(f)));
         } else {
             out.extend(answer(req_id(f)));
         }
-        !self.defer
+        if self.defer { Ran::Later } else { Ran::Answered }
     }
 }
 

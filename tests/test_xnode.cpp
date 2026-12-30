@@ -1824,7 +1824,12 @@ void x25_delayed_old() {
     Load ab(net, L, 0, 1, 256, /*may_lose=*/true), ab2(net, L, 0, 1, 256, /*may_lose=*/true);
     sleep_ms(150);
     Engine::debug_hold_wal(1, true);  // B's shard 1 (A has no shard 1)
-    wait_until([&] { return gauges(B, 1)[G_INTAKE_LINK_PAUSED] != 0; }, "B's shard 1 link reads paused", 20);
+    // Paused with room still in the WAL buffer (its last flush just began), B
+    // would go on; with none, both stay so until the WAL is released.
+    wait_until([&] {
+      const GaugeSnapshot g = gauges(B, 1);
+      return g[G_INTAKE_LINK_PAUSED] != 0 && g[G_INTAKE_GATE_OPEN] == 0;
+    }, "B's shard 1 link reads paused, its WAL buffer full", 20);
     wire.set(LinkProxy::HOLD, LinkProxy::PASS);  // A's further frames to B's shard 1: held, the connection open
     sleep_ms(60);
     ab.stop();

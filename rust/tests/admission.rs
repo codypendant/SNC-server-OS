@@ -2,7 +2,7 @@
 
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
-use snc_core::{Admission, Config, Durability, ExecOptions, ObjectId, Pending, Shard, Status, init};
+use snc_core::{Admission, Config, Durability, ExecOptions, ObjectId, Pending, Seq, Shard, Status, init};
 
 const DEPOSIT_RECORD: u64 = 256;
 const DEPOSIT_WAITER: u64 = 256 + 16;
@@ -58,7 +58,11 @@ fn answers_wait_within_their_budget() {
     refused(&mut s, read, a);
     let delete = s.delete(b, ExecOptions::default()); // two waiters
     refused(&mut s, delete, b);
-    assert_eq!((s.stats().refused_waiter, s.stats().refused_wal_buffer), (4, 0));
+    let find = s.lookup(EMAIL_INDEX, b"a@b", 9);
+    refused(&mut s, find, ObjectId::NULL);
+    let nobody = s.lookup(EMAIL_INDEX, b"nobody", 9);
+    assert_eq!(s.ready(nobody).unwrap().status, Status::Ok);
+    assert_eq!((s.stats().refused_waiter, s.stats().refused_wal_buffer), (5, 0));
 
     let peek = s.execute(a, OP_GET_BALANCE, &[], ExecOptions { allow_undurable: true, ..Default::default() });
     assert_eq!(s.ready(peek).unwrap().version, 5);
@@ -146,4 +150,29 @@ fn a_request_over_the_whole_budget_still_runs_alone() {
     let empty = account(&mut s);
     let p = s.delete(empty, ExecOptions::default());
     assert_eq!(s.wait(p).status, Status::Ok);
+}
+
+/// A request in a session logs the session too. One refused for room was not run, so its number is still free.
+#[test]
+fn a_session_needs_room_in_the_log() {
+    let d = TestDir::new("session-room");
+    let mut s = shard(&d, Admission { wal_buffer_bytes: DEPOSIT_RECORD + DEPOSIT_WAL, ..Default::default() });
+    let id = account(&mut s);
+    let p = s.open_session();
+    let session = s.wait(p).id;
+    let numbered = |s: &mut Shard, n| {
+        let opts = ExecOptions { session: Some(Seq { session, n }), ..Default::default() };
+        s.execute(id, OP_DEPOSIT, &amount_args(1, 1), opts)
+    };
+    let first = deposit(&mut s, id);
+    let first = waits(&mut s, first);
+    let p = numbered(&mut s, 1);
+    refused(&mut s, p, id);
+    let second = deposit(&mut s, id);
+    let second = waits(&mut s, second);
+    assert_eq!((s.stats().refused_wal_buffer, s.stats().refused_replay), (1, 0));
+    s.commit();
+    assert_eq!([first, second].map(|p| s.ready(p).unwrap().version), [2, 3]);
+    let p = numbered(&mut s, 1);
+    assert_eq!((s.wait(p).version, s.stats().refused_wal_buffer), (4, 1));
 }

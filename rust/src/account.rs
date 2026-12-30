@@ -1,9 +1,10 @@
-//! The Account type (spec "Benchmark workloads"; C++ src/types/account.cpp), schema 1,
-//! without transfers: those need cross-shard follow-ups, a later slice.
+//! The Account type (spec "Benchmark workloads"; C++ src/types/account.cpp), schema 1.
 
-use crate::types::{Apply, OpDesc, Reject, TypeDesc};
+use crate::id::ObjectId;
+use crate::types::{Apply, FollowUp, OpDesc, Pair, Reject, TypeDesc};
 
 pub const TYPE_ID: u32 = 256;
+pub const EMAIL_INDEX: u32 = 1;
 pub const OP_CREATE: u32 = 1001;
 pub const OP_GET: u32 = 1002;
 pub const OP_DEPOSIT: u32 = 1003;
@@ -11,6 +12,13 @@ pub const OP_WITHDRAW: u32 = 1004;
 pub const OP_SET_EMAIL: u32 = 1005;
 pub const OP_GET_BALANCE: u32 = 1006;
 pub const OP_DELETE: u32 = 1007;
+pub const OP_TRANSFER: u32 = 1008;
+// The follow-ups that finish a transfer between two shards (docs/TRANSFERS.md).
+pub const OP_CREDIT: u32 = 1009;
+pub const OP_SETTLE: u32 = 1010;
+pub const OP_FORGET: u32 = 1011;
+pub const OP_QUERY: u32 = 1012;
+pub const OP_BOUNCED: u32 = 1013;
 /// Broken on purpose, in test builds only (`--features faults`): an answer over its limit, and a panic.
 #[cfg(feature = "faults")]
 pub const OP_TOO_LONG: u32 = 9001;
@@ -20,14 +28,17 @@ pub const OP_PANIC: u32 = 9002;
 pub const APP_INSUFFICIENT_FUNDS: u16 = 1;
 pub const APP_OVERFLOW: u16 = 2;
 pub const APP_NOT_EMPTY: u16 = 3;
+pub const APP_BUSY: u16 = 4;
 
 pub const PAYLOAD_LEN: usize = 200;
 pub const CREATE_ARGS_LEN: usize = 184;
 pub const AMOUNT_ARGS_LEN: usize = 16;
 pub const SET_EMAIL_ARGS_LEN: usize = 80;
+pub const TRANSFER_ARGS_LEN: usize = 32;
 const BALANCE_RESULT_LEN: usize = 16;
-/// Transfers under way that an account can hold (they are not built yet).
-const MAX_ENTRIES: usize = 1024;
+/// Transfers under way that an account can hold, and how many of them it can have sent.
+pub const MAX_ENTRIES: usize = 1024;
+pub const MAX_OUTBOX: usize = 64;
 const EMAIL_CAP: usize = 64;
 const NAME_CAP: usize = 96;
 
@@ -43,14 +54,24 @@ const N_IN: usize = 38;
 const EMAIL: usize = 40;
 const NAME: usize = 104;
 
+// After it: N_OUT debits whose credit is not confirmed (seq u64, amount i64, to), then N_IN credits whose sender may
+// still ask (from, seq u64, ok u8, 7 bytes of padding).
+const ENTRY: usize = 32;
+
+const REFUSED: u64 = 0;
+const CREDITED: u64 = 1;
+const RETRY: u64 = 2;
+
 pub static TYPE: TypeDesc = TypeDesc {
     type_id: TYPE_ID,
     schema_ver: 1,
     initial_size: PAYLOAD_LEN,
-    max_size: PAYLOAD_LEN + MAX_ENTRIES * 32,
+    max_size: PAYLOAD_LEN + MAX_ENTRIES * ENTRY,
     check,
     create_op: OP_CREATE,
     delete_op: Some(OP_DELETE),
+    index: Some((EMAIL_INDEX, |p| &p[EMAIL..EMAIL + usize::from(p[EMAIL_LEN])])),
+    resume,
     ops: &[
         OpDesc {
             op_id: OP_CREATE,
@@ -108,6 +129,19 @@ pub static TYPE: TypeDesc = TypeDesc {
             validate: delete_validate,
             apply: Apply::Delete,
         },
+        OpDesc {
+            op_id: OP_TRANSFER,
+            name: "Account.transfer",
+            max_args: TRANSFER_ARGS_LEN,
+            max_result: BALANCE_RESULT_LEN,
+            validate: transfer_validate,
+            apply: Apply::Pair(Pair { second: transfer_to, validate: transfer_with, apply: transfer_apply }),
+        },
+        follow_up(OP_CREDIT, "Account.xfer_credit", Apply::Reply(credit)),
+        follow_up(OP_SETTLE, "Account.xfer_settle", Apply::Reply(settle)),
+        follow_up(OP_FORGET, "Account.xfer_forget", Apply::Unlogged(forget)),
+        follow_up(OP_QUERY, "Account.xfer_query", Apply::Reply(|source, p, args| query(source, p, args))),
+        follow_up(OP_BOUNCED, "Account.xfer_bounced", Apply::Reply(bounced)),
         #[cfg(feature = "faults")]
         OpDesc {
             op_id: OP_TOO_LONG,
@@ -129,6 +163,10 @@ pub static TYPE: TypeDesc = TypeDesc {
     ],
 };
 
+const fn follow_up(op_id: u32, name: &'static str, apply: Apply) -> OpDesc {
+    OpDesc { op_id, name, max_args: 16, max_result: 0, validate: no_args, apply }
+}
+
 fn i64_at(b: &[u8], at: usize) -> i64 {
     i64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
@@ -146,12 +184,10 @@ fn put(b: &mut [u8], at: usize, v: &[u8]) {
 }
 
 fn check(p: &[u8]) -> bool {
-    // Transfer entries (n_out, n_in) are not supported by this slice, so a payload must be exactly AccountV1.
-    p.len() == PAYLOAD_LEN
+    p.len() >= PAYLOAD_LEN
         && p[EMAIL_LEN] as usize <= EMAIL_CAP
         && p[NAME_LEN] as usize <= NAME_CAP
-        && u16_at(p, N_OUT) == 0
-        && u16_at(p, N_IN) == 0
+        && p.len() == PAYLOAD_LEN + ENTRY * (count(p, N_OUT) + count(p, N_IN))
 }
 
 fn exact(args: &[u8], len: usize) -> Result<(), Reject> {
@@ -200,10 +236,13 @@ fn deposit_validate(p: &[u8], a: &[u8]) -> Result<(), Reject> {
     if amount <= 0 {
         return Err(Reject::BadArgs);
     }
-    if i64_at(p, BALANCE).checked_add(amount).is_none() {
-        return Err(Reject::App(APP_OVERFLOW));
-    }
-    Ok(())
+    if has_room(p, amount) { Ok(()) } else { Err(Reject::App(APP_OVERFLOW)) }
+}
+
+/// Whether the balance can take it, and every refund that may still come besides.
+fn has_room(p: &[u8], amount: i64) -> bool {
+    let out: i128 = sent(p).map(|at| i128::from(i64_at(p, at + 8))).sum();
+    i128::from(i64_at(p, BALANCE)) + out + i128::from(amount) <= i64::MAX.into()
 }
 
 fn withdraw_validate(p: &[u8], a: &[u8]) -> Result<(), Reject> {
@@ -250,7 +289,182 @@ fn set_email_apply(p: &mut [u8], a: &[u8], _: &mut Vec<u8>) {
 }
 
 fn delete_validate(p: &[u8], _: &[u8]) -> Result<(), Reject> {
-    if i64_at(p, BALANCE) == 0 { Ok(()) } else { Err(Reject::App(APP_NOT_EMPTY)) }
+    if i64_at(p, BALANCE) == 0 && p.len() == PAYLOAD_LEN { Ok(()) } else { Err(Reject::App(APP_NOT_EMPTY)) }
+}
+
+fn count(p: &[u8], at: usize) -> usize {
+    u16_at(p, at).into()
+}
+
+fn add_count(p: &mut [u8], at: usize, n: i16) {
+    let now = u16_at(p, at).wrapping_add_signed(n);
+    put(p, at, &now.to_le_bytes());
+}
+
+/// Where its debits under way are.
+fn sent(p: &[u8]) -> impl Iterator<Item = usize> + use<> {
+    (0..count(p, N_OUT)).map(|i| PAYLOAD_LEN + ENTRY * i)
+}
+
+/// Where its credits are that the sender may still ask about.
+fn taken(p: &[u8]) -> impl Iterator<Item = usize> + use<> {
+    let first = count(p, N_OUT);
+    (first..first + count(p, N_IN)).map(|i| PAYLOAD_LEN + ENTRY * i)
+}
+
+fn id_at(p: &[u8], at: usize) -> ObjectId {
+    ObjectId::from_bytes(&p[at..at + 16])
+}
+
+fn find_sent(p: &[u8], seq: u64) -> Option<usize> {
+    sent(p).find(|&at| u64_at(p, at) == seq)
+}
+
+fn find_taken(p: &[u8], from: ObjectId, seq: u64) -> Option<usize> {
+    taken(p).find(|&at| u64_at(p, at + 16) == seq && id_at(p, at) == from)
+}
+
+fn add(p: &mut [u8], amount: i64) {
+    put(p, BALANCE, &i64_at(p, BALANCE).wrapping_add(amount).to_le_bytes());
+}
+
+fn credited(p: &mut [u8], amount: i64) {
+    add(p, amount);
+    put(p, OP_COUNT, &(u64_at(p, OP_COUNT) + 1).to_le_bytes());
+}
+
+// TransferArgs: to, amount i64, now_ns u64.
+fn transfer_to(a: &[u8]) -> Option<ObjectId> {
+    (a.len() == TRANSFER_ARGS_LEN).then(|| id_at(a, 0))
+}
+
+fn transfer_validate(p: &[u8], a: &[u8]) -> Result<(), Reject> {
+    exact(a, TRANSFER_ARGS_LEN)?;
+    let amount = i64_at(a, 16);
+    if amount <= 0 || id_at(a, 0).is_null() {
+        return Err(Reject::BadArgs);
+    }
+    if i64_at(p, BALANCE) < amount { Err(Reject::App(APP_INSUFFICIENT_FUNDS)) } else { Ok(()) }
+}
+
+fn transfer_with(p: &[u8], to: Option<&[u8]>, a: &[u8]) -> Result<(), Reject> {
+    match to {
+        Some(to) if !has_room(to, i64_at(a, 16)) => Err(Reject::App(APP_OVERFLOW)),
+        Some(_) => Ok(()),
+        None if count(p, N_OUT) >= MAX_OUTBOX => Err(Reject::App(APP_BUSY)),
+        None if p.len() >= TYPE.max_size => Err(Reject::TooLarge),
+        None => Ok(()),
+    }
+}
+
+fn transfer_apply(version: u64, p: &mut Vec<u8>, to: Option<&mut [u8]>, a: &[u8], r: &mut Vec<u8>) -> Option<FollowUp> {
+    let amount = i64_at(a, 16);
+    let mut credit = None;
+    if let Some(to) = to {
+        credited(to, amount);
+    } else {
+        let at = PAYLOAD_LEN + ENTRY * count(p, N_OUT);
+        let entry = [&version.to_le_bytes()[..], &a[16..24], &a[..16]].concat();
+        p.splice(at..at, entry);
+        add_count(p, N_OUT, 1);
+        credit = Some(credit_of(p, at));
+    }
+    change_balance(p, -amount, &a[24..32], r);
+    credit
+}
+
+fn credit_of(p: &[u8], at: usize) -> FollowUp {
+    FollowUp { op: OP_CREDIT, fail_op: OP_BOUNCED, args: [u64_at(p, at), u64_at(p, at + 8)] }
+}
+
+fn note(op: u32, args: [u64; 2]) -> Option<FollowUp> {
+    Some(FollowUp { op, fail_op: 0, args })
+}
+
+/// On the destination, once for each (source, seq). Every copy gets the same answer.
+fn credit(source: ObjectId, p: &mut Vec<u8>, [seq, amount]: [u64; 2]) -> Option<FollowUp> {
+    let amount = amount as i64;
+    let code = if let Some(at) = find_taken(p, source, seq) {
+        if p[at + 24] != 0 { CREDITED } else { REFUSED }
+    } else if p.len() >= TYPE.max_size {
+        RETRY
+    } else {
+        let ok = amount > 0 && has_room(p, amount);
+        p.extend_from_slice(&source.to_bytes());
+        p.extend_from_slice(&seq.to_le_bytes());
+        p.extend_from_slice(&u64::from(ok).to_le_bytes());
+        add_count(p, N_IN, 1);
+        if ok {
+            credited(p, amount);
+        }
+        if ok { CREDITED } else { REFUSED }
+    };
+    note(OP_SETTLE, [seq, code])
+}
+
+/// The destination's answer, on the source.
+fn settle(source: ObjectId, p: &mut Vec<u8>, [seq, code]: [u64; 2]) -> Option<FollowUp> {
+    let entry = find_sent(p, seq);
+    if entry.is_some_and(|at| id_at(p, at + 16) != source) {
+        return None; // only its own destination settles a debit
+    }
+    if code == RETRY {
+        return entry.map(|at| credit_of(p, at));
+    }
+    if entry.is_some_and(|at| !close(p, at, code == REFUSED)) {
+        return None;
+    }
+    note(OP_FORGET, [seq, 0])
+}
+
+/// A debit is over, unless its refund does not fit. Only an account the C++ server let grow too full gets there: its
+/// debit stays open, and the next start tries again.
+fn close(p: &mut Vec<u8>, at: usize, refund: bool) -> bool {
+    if refund {
+        let amount = i64_at(p, at + 8);
+        if i64_at(p, BALANCE).checked_add(amount).is_none() {
+            let to = id_at(p, at + 16);
+            eprintln!(
+                "snc: a refund of {amount} (transfer to {to:?}) waits: the balance is too full; tried again at the next start"
+            );
+            return false;
+        }
+        add(p, amount);
+    }
+    p.drain(at..at + ENTRY);
+    add_count(p, N_OUT, -1);
+    true
+}
+
+/// On the source: there is no such destination.
+fn bounced(source: ObjectId, p: &mut Vec<u8>, [seq, _]: [u64; 2]) -> Option<FollowUp> {
+    if let Some(at) = find_sent(p, seq).filter(|&at| id_at(p, at + 16) == source) {
+        close(p, at, true);
+    }
+    None
+}
+
+/// On the destination: the source has durably dropped its debit and will not ask again.
+fn forget(source: ObjectId, p: &mut Vec<u8>, [seq, _]: [u64; 2]) {
+    if let Some(at) = find_taken(p, source, seq) {
+        p.drain(at..at + ENTRY);
+        add_count(p, N_IN, -1);
+    }
+}
+
+/// On the source, from a destination that started again: may it forget the credit?
+fn query(source: ObjectId, p: &[u8], [seq, _]: [u64; 2]) -> Option<FollowUp> {
+    match find_sent(p, seq) {
+        None => note(OP_FORGET, [seq, 0]),
+        Some(at) => (id_at(p, at + 16) == source).then(|| credit_of(p, at)),
+    }
+}
+
+fn resume(p: &[u8]) -> Vec<(ObjectId, FollowUp)> {
+    let out = sent(p).map(|at| (id_at(p, at + 16), credit_of(p, at)));
+    // A source that is deleted since asks for nothing any more.
+    let ask = |at| FollowUp { op: OP_QUERY, fail_op: OP_FORGET, args: [u64_at(p, at + 16), 0] };
+    out.chain(taken(p).map(|at| (id_at(p, at), ask(at)))).collect()
 }
 
 pub fn create_args(balance: i64, created_ns: u64, email: &[u8], name: &[u8]) -> Vec<u8> {
@@ -268,6 +482,10 @@ pub fn amount_args(amount: i64, now_ns: u64) -> Vec<u8> {
     [amount.to_le_bytes(), now_ns.to_le_bytes()].concat()
 }
 
+pub fn transfer_args(to: ObjectId, amount: i64, now_ns: u64) -> Vec<u8> {
+    [&to.to_bytes()[..], &amount.to_le_bytes(), &now_ns.to_le_bytes()].concat()
+}
+
 pub fn set_email_args(now_ns: u64, email: &[u8]) -> Vec<u8> {
     let mut a = vec![0; SET_EMAIL_ARGS_LEN];
     put(&mut a, 0, &now_ns.to_le_bytes());
@@ -276,7 +494,37 @@ pub fn set_email_args(now_ns: u64, email: &[u8]) -> Vec<u8> {
     a
 }
 
+/// Transfers not settled yet, sent and received ones.
+pub fn open_transfers(p: &[u8]) -> u64 {
+    (count(p, N_OUT) + count(p, N_IN)) as u64
+}
+
 /// (balance, op_count) of a payload or of a deposit/withdraw/get_balance result.
 pub fn balance(b: &[u8]) -> (i64, u64) {
     (i64_at(b, BALANCE), u64_at(b, OP_COUNT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An answer about a debit counts only from the account that was to be paid.
+    #[test]
+    fn nobody_else_answers_for_the_recipient() {
+        let (to, other) = (ObjectId::new(1, 2), ObjectId::new(3, 4));
+        let mut p = vec![0; PAYLOAD_LEN];
+        p.extend([9u64, 50].map(u64::to_le_bytes).concat());
+        p.extend(to.to_bytes());
+        add_count(&mut p, N_OUT, 1);
+        let before = p.clone();
+        for code in [CREDITED, REFUSED, RETRY] {
+            assert_eq!(settle(other, &mut p, [9, code]), None);
+        }
+        assert_eq!(bounced(other, &mut p, [9, 0]), None);
+        assert_eq!(query(other, &p, [9, 0]), None);
+        assert!(p == before);
+        assert_eq!(query(to, &p, [9, 0]), Some(credit_of(&p, PAYLOAD_LEN)));
+        assert_eq!(bounced(to, &mut p, [9, 0]), None);
+        assert_eq!((i64_at(&p, BALANCE), p.len()), (50, PAYLOAD_LEN));
+    }
 }

@@ -613,7 +613,7 @@ impl Node {
         )
     }
 
-    /// The accounts served: how many and their total; with a name, each one's balance too, in that file.
+    /// The accounts served: how many, their total and what they have open; with a name, each one's balance too, in that file.
     fn audit(&self, name: &str) -> String {
         let to = match (&self.audit_dir, name) {
             (_, "") => None,
@@ -625,26 +625,28 @@ impl Node {
             (dir, _) => dir.as_ref(),
         };
         let list = to.is_some();
-        let (mut accounts, mut total, mut text) = (0u64, 0i64, String::new());
+        let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
-            let (n, sum, some) = d.ask(move |s| {
-                let (mut n, mut sum, mut text) = (0u64, 0i64, String::new());
+            let (n, sum, pending, some) = d.ask(move |s| {
+                let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
                     let cents = balance(&o.payload).0;
                     n += 1;
                     sum = sum.wrapping_add(cents);
+                    open += account::open_transfers(&o.payload);
                     if list {
                         let _ = writeln!(text, "{id} {cents}");
                     }
                 }
-                (n, sum, text)
+                (n, sum, open, text)
             });
             accounts += n;
             total = total.wrapping_add(sum);
+            open += pending;
             text += &some;
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} 0 1 0 0"),
+            Ok(()) => format!("AUDIT {accounts} {total} {open} 1 0 0"),
             Err(no) => no,
         }
     }

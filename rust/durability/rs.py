@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, and
-no transfers yet, so net_bench runs with --transfer 0. SNC_SERVER_ARGS: the lease flags (tools/ci_lease_authority.sh)
-and any others.
+"""bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): two
+shards. SNC_SERVER_ARGS: the lease flags (tools/ci_lease_authority.sh) and any others.
 
 Usage: rs.py load SERVER NET_BENCH ACKS NET_BENCH_ARG...
        rs.py check SERVER ACKS START_BALANCE
@@ -14,13 +13,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from snc import check_with, free_ports, read_all, spawn  # noqa: E402
 
 
-ARGS = ["--shards", "1", *os.environ["SNC_SERVER_ARGS"].split()]
+ARGS = ["--shards", "2", *os.environ["SNC_SERVER_ARGS"].split()]
 
 
 def server(binary):
-    port = free_ports(1)[0]
+    port = free_ports(1, span=2)[0]
     data = os.path.join(os.environ["DLW_MNT"], "data")
-    return spawn([binary, *ARGS, "--port", str(port), "--data-dir", data], [port],
+    return spawn([binary, *ARGS, "--port", str(port), "--data-dir", data], [port, port + 1],
                  "snc_rs_server"), port
 
 

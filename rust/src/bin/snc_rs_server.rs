@@ -159,7 +159,9 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
-        let periodic = checkpointer.zip(flags.checkpoint).map(|(c, every)| Periodic::start(c, every, desks, timed));
+        let periodic = checkpointer
+            .zip(flags.checkpoint)
+            .map(|(c, every)| Periodic::start(c, every, flags.session_ttl_s, desks, timed));
         wait_stop_signal();
         if let Some(p) = periodic {
             p.stop();

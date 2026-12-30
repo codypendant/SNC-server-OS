@@ -20,7 +20,6 @@ pub const NOT_BUILT: i32 = 3;
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
-    ("--session-ttl-s", true, "sessions"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
@@ -78,6 +77,8 @@ pub struct Flags {
     pub spin: bool,
     /// The time from one checkpoint to the next. None: none are taken.
     pub checkpoint: Option<Duration>,
+    /// 0: sessions are kept for good.
+    pub session_ttl_s: u32,
     pub ckpt: CkptConfig,
     pub admission: Admission,
     /// How many requests a shard may have at other shards.
@@ -115,6 +116,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         group_commit: Duration::from_micros(50),
         spin: false,
         checkpoint: None,
+        session_ttl_s: 3600,
         ckpt: CkptConfig::default(),
         admission: Admission::default(),
         pending_budget: 131_072,
@@ -138,6 +140,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 }
             }
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
+            "--session-ttl-s" => f.session_ttl_s = leading_number(&val()) as u32,
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
             "--checkpoint-s" => {
                 let s = leading_float(&val());
