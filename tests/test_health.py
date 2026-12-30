@@ -52,6 +52,8 @@ SNC_SANITIZED is unset; under ASan/TSan they are printed, not asserted.
 
 Usage: test_health.py BUILD_DIR [TEST ...]   (default: all)
 """
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -636,6 +638,8 @@ def fail_over(pr, action):
         while time.time() < t0 + FAILOVER_MS / 1000 + 8:
             st = pr.state()
             if st and st[2] == 1:
+                if action == "kill" and not killed:  # one slow read can outlast the 0.2 s
+                    pr.nodes[0].signal(signal.SIGKILL)
                 return pr.wait_promoted(t0 + FAILOVER_MS / 1000 + 8 - time.time()), time.time() - t0
             if st and st[0] > ready[0] and st[3] and not killed:
                 late = st
@@ -655,6 +659,44 @@ def fail_over(pr, action):
         assert said and witness_state.only_grants(said), f"NOT READY {late} after READY {ready}: node 0 said {said}"
         log(f"  {action} again: node 0's standby stalled just before it ({late})")
     raise AssertionError(f"node 0's standby stalled before each of {SETUP_TRIES} faults")
+
+
+def fail_over_self_test():
+    """A killed node 0 gets SIGKILL however late the witnesses are read, and only once no late NOT READY can follow."""
+    class Node:
+        lines = ["witness: standby back in sync (READY after v=2)", witness_state.GRANTED,
+                 "witness: standby back in sync (READY after v=4)"]
+
+        def __init__(self):
+            self.sent = []
+
+        def signal(self, sig):
+            self.sent.append(sig)
+
+    class Fake:
+        def __init__(self, *reads):
+            self.nodes, self.reads = [Node()], list(reads)
+
+        def wait_ready(self, timeout, term=None):
+            return self.reads.pop(0)
+
+        def state(self):
+            wait, st = self.reads.pop(0)
+            time.sleep(wait)
+            return st
+
+        def wait_promoted(self, timeout):
+            return True
+
+    ready, promoted = (3, 0, 0, False), (6, 1, 1, True)
+    stop, cont, kill = signal.SIGSTOP, signal.SIGCONT, signal.SIGKILL
+    for reads, sent in (([ready, (0.3, promoted)], [stop, kill]),
+                        ([ready, (0.3, ready), (0, ready), (0, promoted)], [stop, kill]),
+                        ([ready, (0.3, (4, 0, 0, True)), (5, 0, 0, False), (0.3, promoted)], [stop, cont, stop, kill])):
+        pr = Fake(*reads)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert fail_over(pr, "kill")[0]
+        assert pr.nodes[0].sent == sent, (reads, pr.nodes[0].sent)
 
 
 def failover_scenario(name, action):
@@ -1031,6 +1073,7 @@ TESTS = dict(t1=t1, t2=t2, t3=t3, t4=t4, t5=t5, t6=t6, t7=t7, t8=t8, t10=t10, t1
 
 
 def main():
+    fail_over_self_test()
     names = ONLY or list(TESTS)
     for n in names:
         t0 = time.time()
