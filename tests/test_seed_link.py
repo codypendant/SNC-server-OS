@@ -54,7 +54,9 @@ def files(s, n):
 
 
 def checkpoints(d):
-    return sorted(int(n) for n in os.listdir(f"{d}/ckpt") if n.isdigit())
+    while not (all := sorted(int(n) for n in os.listdir(f"{d}/ckpt") if n.isdigit())):
+        pass  # one went and the next one came while it was read
+    return all
 
 
 def held(p, seq):
@@ -160,7 +162,10 @@ def case_kept(work, auth):
     fc.wait(lambda: h.seq not in checkpoints(p.dir), "it goes")
 
     # A standby made of it asks for the log from there, although a later seed was cut short.
-    request(p.seeds, p.uuid, p.authority)[0].close()
+    later = request(p.seeds, p.uuid, p.authority)
+    later[0].close()
+    while checkpoints(p.dir)[-1] <= later[1].seq:
+        assert pl.answered(p.ask(OPEN))[0] == pl.OK
     n = p.fresh(next_lsn=end + 1)
     if not pl.rust():  # what the one before had counts for this one too
         p.says("standby shard 0 needs WAL records no longer on disk: reseed it")
@@ -312,6 +317,26 @@ def case_fetch(work, auth):
     f.start()
     fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
     assert pl.waits(f.l)
+    return p
+
+
+def case_busy(work, auth):
+    """A checkpoint taken while writes go on holds some that are newer than the log it starts from."""
+    p = primary(work, auth, "--checkpoint-s", "0.1")
+    writes = threading.Thread(target=pl.fill, args=(p, 100))
+    writes.start()
+    for i in range(3):
+        seq = checkpoints(p.dir)[-1]
+        fc.wait(lambda: checkpoints(p.dir)[-1] > seq + 1, "two more")
+        s, h = request(p.seeds, p.uuid, p.authority)
+        sent = files(s, h.files)
+        s.close()
+        f = Fetch(work, auth, f"s{i}")
+        s, _ = f.asked()
+        s.sendall(h.packed() + packed(sent))
+        assert pl.exactly(s, 1) == b"\1"
+        fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
+    writes.join()
     return p
 
 
