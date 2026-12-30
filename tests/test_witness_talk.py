@@ -7,6 +7,7 @@ Usage: test_witness_talk.py BUILD [CASE...]
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import sys
@@ -260,6 +261,26 @@ def case_away(work, auth):
     time.sleep(2)
     assert used() - was < 0.5, used() - was
     assert all("blocked=2" in fc.ask(p.admin, verb) for verb in ("STATUS", "RESOURCES"))
+    return p
+
+
+def case_stopped(work, auth):
+    """Stopped past its lease, by which time another may lead, it goes on with no answer that the lease would allow."""
+    r = Record()
+    p = primary(work, auth, r)
+    stop = keeps(p, p.linked())
+    status, id, _ = once(p, CREATE, fc.ACCOUNT, args=pl.NEW)
+    assert status == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    r.instead = {"NOTREADY": None}
+    assert once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK
+    p.proc.send_signal(signal.SIGSTOP)
+    time.sleep(0.2)
+    late = [p.ask(EXEC, fc.OP_GET_BALANCE, id) for _ in range(20)]
+    time.sleep(1.2)
+    stop()  # what it acknowledged meanwhile lies there
+    p.proc.send_signal(signal.SIGCONT)
+    assert {pl.answered(a)[0] for a in late} == {STALE}
     return p
 
 

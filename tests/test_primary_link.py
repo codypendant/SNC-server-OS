@@ -373,6 +373,51 @@ def case_diverged(work, auth):
     return p
 
 
+def case_claimed(work, auth):
+    """A standby's answer to a ping tells what it holds, and that counts no sooner than the disk has shown that these
+    are the same records."""
+    p = Primary(work, auth, *WAITS, "--replica-retain-mib", "0", "--debug-admin")
+    if not rust():
+        return p  # C++ counts it at once
+    n = p.dialed()
+    asked = [p.ask(OPEN) for _ in range(5)]
+    last = end_of_log(p)
+    n.answer()
+    n.until(last, ack=False)
+    log = n.log
+    n.s.close()
+    text = "standby shard 0 has records this primary does not (a primary crash lost them after shipping): reseed it"
+    for wrong in (1, 0):
+        assert fc.ask(p.admin, "DEBUG CATCHUP-STALL 1") == "OK"
+        n = p.linked(next_lsn=last, crc=log[-2][1] ^ wrong)
+        assert all(waits(s) for s in asked)
+        for _ in range(4):
+            kind, at, _, _ = n.frame()
+            assert kind == PING
+            n.ack(last - 1, at)
+        st = p.status()
+        assert all(waits(s) for s in asked), f"an OK for what the standby may not hold: {st}"
+        assert st["achievable"] == "wait", st
+        assert fc.ask(p.admin, "DEBUG CATCHUP-STALL 0") == "OK"
+        if wrong:
+            p.says(text if rust() else text.replace("does not", "does not0"))
+            assert n.closed() and all(waits(s) for s in asked)
+            p.kill()
+            p.start(*WAITS, "--replica-retain-mib", "0", "--debug-admin")
+            asked = [p.ask(OPEN) for _ in range(5)]
+            now = end_of_log(p)
+            n = p.linked(next_lsn=1)
+            n.until(now, ack=False)
+            log, last = n.log, now
+            n.s.close()
+    n.log = log[:-1]
+    n.until(last, ack=False)
+    assert [answered(s)[0] for s in asked[:-1]] == [OK] * 4 and waits(asked[-1])
+    n.ack(last)
+    assert answered(asked[-1])[0] == OK
+    return p
+
+
 def case_regressed(work, auth):
     """A standby that lost what it had acknowledged gets it again from the disk, and counts only once it has it."""
     p = Primary(work, auth, *WAITS)

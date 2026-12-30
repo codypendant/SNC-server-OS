@@ -262,7 +262,9 @@ def t4():
                 finally:
                     del os.environ["LD_PRELOAD"], os.environ["STALL"]
                 until(pr.adm[0], ("2", "ha", "0", "0"), "the standby is back")
+                assert pr.wait_ready(30), pr.state()
             oid, other = accounts(pr.cli[0])
+            since = len(pr.nodes[0].lines)
             if how == "stopped":
                 pr.nodes[1].signal(signal.SIGSTOP)
             elif how == "cut":
@@ -271,7 +273,7 @@ def t4():
             else:
                 open(stall, "w").close()
             writes = [Deposit(pr.cli[0], oid)]
-            recorded(pr)
+            recorded(pr, since=since)
             waiting(pr.cli[0], pr.adm[0], oid, writes, other)
             if how == "stopped":
                 pr.nodes[1].signal(signal.SIGCONT)
