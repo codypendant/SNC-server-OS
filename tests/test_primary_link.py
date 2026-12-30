@@ -398,6 +398,19 @@ def case_silent(work, auth):
     assert answered(s)[0] == OK
     p.says("shard 0: standby unreachable, continuing without it", 2)
 
+    # A link that ends counts from then, and a new one only once the standby has everything.
+    n = p.linked()
+    while (last := end_of_log(p)) and (n.until(last), p.status()["degraded"])[1] != "0":
+        pass
+    n.s.close()
+    s = p.ask(OPEN)
+    assert waits(s, 0.25), "alone before it was away for the whole time"
+    assert answered(s)[0] == OK
+    n = p.linked(next_lsn=last + 1, crc=n.log[-1][1])
+    time.sleep(0.15)
+    assert p.status()["live"] == "1" and p.status()["degraded"] != "0", "together again without the last write"
+    n.s.close()
+
     # Nothing is owed but the answer to a ping.
     n = p.linked()
     while (last := end_of_log(p)) and (n.until(last), p.status()["degraded"])[1] != "0":
