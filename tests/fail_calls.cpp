@@ -56,6 +56,14 @@ ssize_t pwrite64(int fd, const void* data, size_t size, off64_t at) {
   if (f && !std::strcmp(f, "slowwrite")) usleep(50000);
   return next(&pwrite64, "pwrite64")(fd, data, size, at);
 }
+// "smallsend": a client's socket takes a few KiB of answers.
+int accept4(int fd, struct sockaddr* addr, socklen_t* size, int flags) {
+  const int r = next(&accept4, "accept4")(fd, addr, size, flags);
+  const char* f = std::getenv("FAIL");
+  const int least = 1;
+  if (r >= 0 && f && !std::strcmp(f, "smallsend")) setsockopt(r, SOL_SOCKET, SO_SNDBUF, &least, sizeof(least));
+  return r;
+}
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {
   const int r = next(&statfs, "statfs")(path, st);

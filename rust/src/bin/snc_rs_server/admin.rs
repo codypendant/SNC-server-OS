@@ -258,7 +258,8 @@ enum Line {
     /// And whether bytes came after it.
     Whole(Vec<u8>, bool),
     TooLong,
-    Late,
+    /// And how much of it came.
+    Late(usize),
     Gone,
 }
 
@@ -269,7 +270,7 @@ fn read_line(s: &TcpStream) -> Line {
     loop {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Line::Late;
+            return Line::Late(line.len());
         }
         let _ = s.set_read_timeout(Some(left));
         match (&*s).read(&mut buf) {
@@ -359,8 +360,8 @@ impl Node {
                 reply
             }
             Line::TooLong => "NO line too long".into(),
-            Line::Late => {
-                trace::emit(format_args!("admin_read_fail read_ms={:.1}", ms(accepted.elapsed())));
+            Line::Late(got) => {
+                trace::emit(format_args!("admin_read_fail read_ms={:.1} bytes={got}", ms(accepted.elapsed())));
                 self.timeouts.fetch_add(u64::from(kept), Relaxed);
                 return;
             }
@@ -372,13 +373,27 @@ impl Node {
     /// False if the client did not take all of it.
     fn send(&self, id: u64, s: &Arc<TcpStream>, reply: String) -> bool {
         self.out.enter(id, s);
-        let _ = s.set_write_timeout(Some(WRITE));
-        let sent = (&**s).write_all((reply + "\n").as_bytes());
-        let ok = sent.is_ok();
-        if let (true, Err(e)) = (self.out.leave(id), sent) {
-            let late = matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
-            trace::emit(format_args!("admin_write_{}", if late { "timeout" } else { "fail" }));
-            if late { &self.write_timeouts } else { &self.write_failed }.fetch_add(1, Relaxed);
+        let out = (reply + "\n").into_bytes();
+        let end = Instant::now() + WRITE;
+        let mut at = 0;
+        let failed = loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if at == out.len() || left.is_zero() {
+                break false;
+            }
+            let _ = s.set_write_timeout(Some(left));
+            match (&**s).write(&out[at..]) {
+                Ok(n) => at += n,
+                Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                Err(_) => break true,
+            }
+        };
+        let ok = at == out.len();
+        if self.out.leave(id) && !ok {
+            if !failed {
+                trace::emit(format_args!("admin_write_timeout sent={at} of={}", out.len()));
+            }
+            if failed { &self.write_failed } else { &self.write_timeouts }.fetch_add(1, Relaxed);
         }
         ok
     }
@@ -399,6 +414,10 @@ impl Node {
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
+                    if !got.is_empty() {
+                        let read = ms(end.elapsed() + READ);
+                        trace::emit(format_args!("admin_read_fail kept read_ms={read:.1} bytes={}", got.len()));
+                    }
                     late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
                     return;
                 }
