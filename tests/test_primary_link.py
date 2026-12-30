@@ -25,7 +25,7 @@ WAITS = ["--replica-timeout-ms", "0"]
 ALONE = ["--replica-timeout-ms", "400", "--accept-acked-write-loss"]
 RECORDS, PING = 0, 2
 OK, OVERLOADED, STANDBY, FENCED = 0, 9, 11, 17
-EXEC, CREATE, OPEN = 1, 2, 7
+EXEC, CREATE, DELETE, OPEN = 1, 2, 3, 7
 NEW = struct.pack("<qQBB6s64s96s", 100, 1, 1, 1, b"", b"e", b"n")
 DEPOSIT = struct.pack("<qQ", 1, 1)
 nodes = []
@@ -77,11 +77,11 @@ class Primary:
     def shows(self, **want):
         fc.wait(lambda: want.items() <= self.status().items(), f"{want}: {self.status()}")
 
-    def ask(self, kind, op=0, target=bytes(16), args=b"", shard=0):
+    def ask(self, kind, op=0, target=bytes(16), args=b"", shard=0, flags=0):
         """Sends a request on a connection of its own, and returns that once the request has run."""
         s = socket.create_connection(("127.0.0.1", self.port + shard), 5)
         s.settimeout(20)
-        s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, 1, target, 0) + args)
+        s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, flags, 0, op, 0, 1, target, 0) + args)
         time.sleep(0.05)
         return s
 
@@ -104,6 +104,10 @@ def exactly(s, n):
         assert more, "closed"
         b += more
     return bytes(b)
+
+
+def rust():
+    return "snc_rs_server" in os.path.realpath(f"{BUILD}/snc_server")
 
 
 def answered(s):
@@ -155,6 +159,16 @@ class Link:
                 self.take(f)
         if ack:
             self.ack(lsn)
+
+    def follow(self, for_s=0.7):
+        """Takes and acknowledges what comes in that time."""
+        end = time.monotonic() + for_s
+        while (left := end - time.monotonic()) > 0:
+            if not waits(self.s, left):
+                f = self.frame()
+                if f[0] == RECORDS:
+                    self.take(f)
+                self.ack(self.log[-1][0] if self.log else 0, f[1] if f[0] == PING else 0)
 
     def closed(self, within=10):
         self.s.settimeout(within)
@@ -290,7 +304,7 @@ def case_diverged(work, auth):
     log = n.log
     text = ("standby shard 0 has records this primary does not{} (a primary crash lost them after shipping): "
             "reseed it")
-    unknown = "" if "snc_rs_server" in os.path.realpath(p.args[0]) else "0"  # C++ ends its words with the 0
+    unknown = "" if rust() else "0"  # C++ ends its words with the 0
     for i, (next_lsn, crc, past) in enumerate([
         (last + 2, 7, f" past LSN {last}"),
         (last + 1, log[-1][1] ^ 1, unknown), (3, log[1][1] ^ 1, unknown),  # it has to read these from its disk
@@ -435,6 +449,65 @@ def case_disk(work, auth):
     r = dict(f.split("=") for f in fc.ask(p.admin, "RESOURCES").split())
     assert (r["disk_readers"], r["disk_queued"]) == ("0", "0") and int(r["disk_started"]) >= 1, r
     assert int(r["disk_queued_hwm"]) > 0, r
+    return p
+
+
+def case_apart(work, auth):
+    """What one shard tells another waits until the standby has what it rests on, whatever the other link does."""
+    p = Primary(work, auth, *WAITS, shards=2)
+    both = [p.linked(0), p.linked(1)]
+
+    def new(shard, cents):
+        s = p.ask(CREATE, fc.ACCOUNT, args=struct.pack("<q", cents) + NEW[8:], shard=shard)
+        both[shard].follow(0.2)
+        return answered(s)[1]
+
+    def balance(shard, account):
+        s = p.ask(EXEC, fc.OP_GET_BALANCE, account, shard=shard, flags=1)
+        assert (h := exactly(s, 48))[6:8] == b"\0\0", h
+        return struct.unpack("<q", exactly(s, struct.unpack("<I", h[:4])[0] - 48)[:8])[0]
+
+    a, b, t, u = new(0, 100), new(1, 100), new(1, 0), new(1, 0)
+    # The refund rests on a delete that shard 1's standby lacks.
+    gone = p.ask(DELETE, 0, t, shard=1)
+    failed = p.ask(EXEC, fc.OP_TRANSFER, a, t + DEPOSIT)
+    both[0].follow()
+    assert balance(0, a) == 99 and waits(gone)
+    both[1].follow()
+    both[0].follow()
+    assert balance(0, a) == 100 and answered(gone)[0] == OK and not waits(failed)
+
+    def again():
+        end_of_log(p)
+        p.kill()
+        p.start(*WAITS)
+
+    def back(shard):
+        log = both[shard].log
+        both[shard] = p.linked(shard, next_lsn=log[-1][0] + 1, crc=log[-1][1])
+        both[shard].log = log
+        both[shard].follow()
+
+    # Killed before the standby has the debit: the start asks for the credit again, but only once it has it.
+    p.ask(EXEC, fc.OP_TRANSFER, a, b + DEPOSIT)
+    again()
+    back(1)
+    assert balance(1, b) == 100
+    back(0)
+    both[1].follow()
+    both[0].follow()
+    assert (balance(0, a), balance(1, b)) == (99, 101)
+
+    # Killed before the standby has a delete.
+    p.ask(DELETE, 0, u, shard=1)
+    again()
+    back(0)
+    p.ask(EXEC, fc.OP_TRANSFER, a, u + DEPOSIT)
+    both[0].follow()
+    assert balance(0, a) == 98 or not rust()  # C++ does not wait here
+    back(1)
+    both[0].follow()
+    assert balance(0, a) == 99
     return p
 
 
