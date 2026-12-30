@@ -41,13 +41,13 @@ config.data_dir	Engine::Config std::string data_dir	include/snc/snc.h:392	ENGINE
 config.debug_barrier_crash	Engine::Config bool debug_barrier_crash = false	include/snc/snc.h:556	none	none	no	none		
 config.debug_barrier_hold_ms	Engine::Config u32 debug_barrier_hold_ms = 0	include/snc/snc.h:555	none	none	no	none		
 config.debug_role_crash	Engine::Config u8 debug_role_crash = 0	include/snc/snc.h:560	none	test_lease_authority.cpp	no	none		
-config.exchange_budget	Engine::Config u32 exchange_budget = 1024	include/snc/snc.h:645	CROSS_NODE_EXCHANGE_DESIGN	test_intake.cpp test_u7.cpp +1	no	5		
-config.exchange_gate	Engine::Config bool exchange_gate = true	include/snc/snc.h:644	CROSS_NODE_EXCHANGE_DESIGN	test_create_ids.cpp test_gauges.cpp +2	no	5		
+config.exchange_budget	Engine::Config u32 exchange_budget = 1024	include/snc/snc.h:645	CROSS_NODE_EXCHANGE_DESIGN	test_intake.cpp test_u7.cpp +1	yes	5		
+config.exchange_gate	Engine::Config bool exchange_gate = true	include/snc/snc.h:644	CROSS_NODE_EXCHANGE_DESIGN	test_create_ids.cpp test_gauges.cpp +2	yes	5		
 config.expect_fresh	Engine::Config bool expect_fresh = false	include/snc/snc.h:535	none	none	no	4		
 config.expected_objects	Engine::Config u64 expected_objects = 0	include/snc/snc.h:377	none	test_afr_r33.cpp test_ckpt_stale.cpp +24	no	none		
-config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:635	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:634	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
-config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:639	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
+config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:635	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	partial	3		
+config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:634	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	yes	3		
+config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:639	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	yes	3		
 config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:395	none	none	partial	1		
 config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:470	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
 config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:575	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
@@ -68,7 +68,7 @@ config.move_unit_bytes	Engine::Config u64 move_unit_bytes = 1u << 20	include/snc
 config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:571	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
-config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
+config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		
 config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp test_server_cli.py	yes	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
@@ -167,7 +167,7 @@ const.session.kSessionTypeId	kSessionTypeId = 1	src/core/session.h:13	RETRIES	no
 const.shard.kCheckpointChunk	kCheckpointChunk = 1u << 20	src/core/shard.h:975	none	none	partial	2		
 const.shard.kCheckpointChunkMax	kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096	src/core/shard.h:977	none	test_s3_writeback.cpp	no	2		
 const.shard.kCheckpointSlice	kCheckpointSlice = 256	src/core/shard.cpp:24	none	none	yes	2		
-const.shard.kEmitBacklog	kEmitBacklog = 1024	src/core/shard.h:477	none	test_intake.cpp test_s1_admission.cpp	no	3		
+const.shard.kEmitBacklog	kEmitBacklog = 1024	src/core/shard.h:477	none	test_intake.cpp test_s1_admission.cpp	yes	3		
 const.slot_map.kSlots	kSlots = 4096	include/snc/slot_map.h:12	MIGRATION_FAIL_CLOSED	test_cluster.cpp test_intake.cpp +9	yes	1		
 const.slot_state.kSlotStateCreateOp	kSlotStateCreateOp = 2	src/core/slot_state.h:15	MIGRATION_FAIL_CLOSED	none	no	5		
 const.slot_state.kSlotStateIndexId	kSlotStateIndexId = 0x80000002	src/core/slot_state.h:16	MIGRATION_FAIL_CLOSED	none	no	5		
@@ -441,19 +441,19 @@ contract.shard.delete.not-sequenced	Deletes are never deduplicated: a resent del
 contract.shard.delete.system-object	A client delete of a session or slot-state object answers E_UNKNOWN_OP	src/core/shard.cpp:842	RETRIES	test_system_objects.py	partial	3		if (!internal && obj->type_id < kFirstUserTypeId) {
 contract.shard.delete.tombstone	A deleted object stays as a tombstone until its delete is durable, so nobody sees it gone before then	src/core/shard.cpp:900	ROUTING	test_crash.cpp	yes	1		tomb->flags |= kFlagDeleted;
 contract.shard.delete.version	A delete raises the version and answers it	src/core/shard.cpp:872	ROUTING	test_execute.cpp	yes	1		++obj->version; out.r.version = obj->version; ++stats_.deletes;
-contract.shard.exchange-budget-before-change	An operation that would start a follow-up exchange beyond the budget answers E_OVERLOADED before its first change	src/core/shard.cpp:683	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (client && c.emits_reserved_ != 0 && exchange_full()) {
-contract.shard.exec.local-read-not-gated	With a long follow-up backlog a primary with authority answers new work E_OVERLOADED, but reads of the shard's own objects still run	src/core/shard.cpp:197	S1_ADMISSION	test_s1_admission.cpp	no	3		if (in_flight > kEmitBacklog && !local_read && authorized()) {
+contract.shard.exchange-budget-before-change	An operation that would start a follow-up exchange beyond the budget answers E_OVERLOADED before its first change	src/core/shard.cpp:683	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		if (client && c.emits_reserved_ != 0 && exchange_full()) {
+contract.shard.exec.local-read-not-gated	With a long follow-up backlog a primary with authority answers new work E_OVERLOADED, but reads of the shard's own objects still run	src/core/shard.cpp:197	S1_ADMISSION	test_s1_admission.cpp	yes	3		if (in_flight > kEmitBacklog && !local_read && authorized()) {
 contract.shard.exec.sequenced-not-moved-first	A sequenced request for a slot that moved away is checked against its session before E_MOVED	src/core/shard.cpp:182	RETRIES	test_migrate.cpp	no	5		if (cluster_ && opts.session.is_null() && foreign_slot(static_cast<u16>(h >> 52))) {
 contract.shard.exec.sequenced-remote	A sequenced request sent to a shard that does not own its target answers E_NOT_OWNER; it is not forwarded	src/core/shard.cpp:226	RETRIES	test_net.cpp	yes	3		r.status = Status::E_NOT_OWNER; r.id = target;
 contract.shard.followup-op-by-client	A client that calls a follow-up-only operation gets E_BAD_ARGS	src/core/shard.cpp:629	TRANSFERS	test_intake.cpp	yes	3		if (client && op->followup) {
-contract.shard.followup.gate	Follow-ups wait, in order, while the log buffer has no room for their largest record; they are never dropped for it	src/core/shard.cpp:3284	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		return a == 0 || a + followup_need_ <= wal_cap_;
+contract.shard.followup.gate	Follow-ups wait, in order, while the log buffer has no room for their largest record; they are never dropped for it	src/core/shard.cpp:3284	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		return a == 0 || a + followup_need_ <= wal_cap_;
 contract.shard.followup.missing-target	A follow-up to an object that is missing or of another type runs the named failure operation on its source	src/core/shard.cpp:3846	TRANSFERS	test_transfer.cpp	yes	3		f.op = e.fail_op;
 contract.shard.followup.never-relayed	A follow-up from another node for a slot this node does not own is dropped, never passed on	src/core/shard.cpp:3513	CLUSTER	test_cluster.cpp	no	5		if (group != group_ && e.remote) {
 contract.shard.followup.newer-epoch-held	A follow-up from a newer map than this node's is held until the map arrives	src/core/shard.cpp:3496	MIGRATION	test_migrate.cpp	no	5		if (e.epoch > static_cast<u32>(cluster_->epoch)) {
 contract.shard.followup.order-per-source	Follow-ups from one shard to another run in the order they were sent, also when some had to wait	src/core/shard.cpp:3799	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		if (!emit_local_.empty() || gated) {
 contract.shard.followup.resume-paged	After a restart or promotion unsettled work is sent again in bounded steps between requests	src/core/shard.cpp:3438	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	partial	3		constexpr u32 kObjectsPerStep = 256;
 contract.shard.followup.stale-epoch	A follow-up sent under a map from before its source or target moved is dropped; the resumed one replaces it	src/core/shard.cpp:3818	MIGRATION	test_migrate.cpp	no	5		if (e.epoch < moved_at_[slot_of(e.target)]) return true;
-contract.shard.followup.window	Follow-ups sent to another shard and not yet taken are bounded per pair of shards	src/core/shard.cpp:3296	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (sent_to_[dst] - taken_cache_[dst] < w) return true; board_->wait(id_, dst).store(1, std::memory_order_relaxed);
+contract.shard.followup.window	Follow-ups sent to another shard and not yet taken are bounded per pair of shards	src/core/shard.cpp:3296	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		if (sent_to_[dst] - taken_cache_[dst] < w) return true; board_->wait(id_, dst).store(1, std::memory_order_relaxed);
 contract.shard.followups-after-durable	A follow-up leaves its shard only after the change that made it is durable	src/core/shard.cpp:933	TRANSFERS	test_transfer.cpp	yes	3		while (!emit_wait_.empty() && durable(emit_wait_.front().lsn)) {
 contract.shard.gauges.publish-interval	Gauges are published at most every 50 us and use at most a fifth of the loop	src/core/shard.cpp:999	none	test_gauges.cpp	no	3		const u64 gap = std::max<u64>(ShardGauges::kPublishNs, 4 * gauges_cost_ns_);
 contract.shard.index.gather-budget	Lookups in progress are bounded by a budget; beyond it E_OVERLOADED	src/core/shard.cpp:1480	S1_ADMISSION	test_s1_admission.cpp	yes	3		if (slots_.n_shards > 1 && !gather_charge(g, sizeof(Gather))) {
@@ -471,7 +471,7 @@ contract.shard.non-followup-from-peer	A follow-up frame that names an ordinary o
 contract.shard.not-found-waits-for-delete	E_NOT_FOUND for an object whose delete is not yet durable waits for that delete	src/core/shard.cpp:614	U7_REFUSAL_DURABILITY	test_u7.cpp	yes	1		if (obj) seen(obj->last_lsn); return; } if (op == nullptr || (op->kind != OpKind::READ && op->kind != OpKind::MUTATE)) {
 contract.shard.op.reserve-too-large	An operation that would grow its object past the type's maximum is refused before it changes anything	src/core/shard.cpp:3132	CORE_CONTRACTS	test_execute.cpp	yes	3		if (new_len > type_->max_size) return Status::E_TOO_LARGE;
 contract.shard.open.session-durable	OPEN answers its session ID only once the session is durable; the ID is in a slot of the connection's shard	src/core/shard.cpp:1328	RETRIES	test_net.cpp	yes	3		v.touched_s = static_cast<u32>(::time(nullptr)); std::memcpy(s->payload(), &v, sizeof(v)); map_.upsert(s);
-contract.shard.owner-gate	The owner shard refuses forwarded changes with E_OVERLOADED while its own follow-up backlog is long	src/core/shard.cpp:3389	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (!intake_.owner_gate || adm_.legacy || emits_in_flight() <= kEmitBacklog) return false;
+contract.shard.owner-gate	The owner shard refuses forwarded changes with E_OVERLOADED while its own follow-up backlog is long	src/core/shard.cpp:3389	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		if (!intake_.owner_gate || adm_.legacy || emits_in_flight() <= kEmitBacklog) return false;
 contract.shard.peer-record-group	An operation that changes a second object on the same shard logs both as one group: recovery keeps both or neither	src/core/shard.cpp:720	AFR_R33_DISPOSITION	test_transfer.cpp	yes	2		log(RecType::UPDATE, *peer, kRecGroupNext);
 contract.shard.promote.old-term-refused	A promoted node keeps listening on its replication port and refuses the old primary's term	src/core/shard.cpp:2370	REPLICATION	test_replication.cpp	no	4		fence_listener_ = std::move(receiver_);
 contract.shard.read-waits	A read waits until the state it returns is durable, unless the request allows undurable	src/core/shard.cpp:670	U7_REFUSAL_DURABILITY	test_u7.cpp	yes	1		if (!opts.allow_undurable) out.wait_lsn = c.obj_->last_lsn;
@@ -767,9 +767,9 @@ env.SNC_CKPT_SYNC_TOKENS	environment variable SNC_CKPT_SYNC_TOKENS	src/core/engi
 env.SNC_DEBUG_HOLD_CRASH	environment variable SNC_DEBUG_HOLD_CRASH	tools/snc_server.cpp:1444	none	test_restart_yield.py	no	none		
 env.SNC_DEBUG_HOLD_WRITE_FAIL	environment variable SNC_DEBUG_HOLD_WRITE_FAIL	tools/snc_server.cpp:1442	none	test_restart_yield.py	no	none		
 env.SNC_DEBUG_SB_FIRST_READ	environment variable SNC_DEBUG_SB_FIRST_READ	tools/snc_server.cpp:1358	none	test_restart_yield.py	no	none		
-env.SNC_EXCHANGE_BUDGET	environment variable SNC_EXCHANGE_BUDGET	src/core/engine.cpp:616	none	test_gauges_admin.py	no	5		
-env.SNC_FOLLOWUP_INTAKE	environment variable SNC_FOLLOWUP_INTAKE	src/core/engine.cpp:606	FOLLOWUP_INTAKE_DESIGN	test_startup_errors.py	no	3	AFR-R-19	
-env.SNC_FOLLOWUP_WINDOW	environment variable SNC_FOLLOWUP_WINDOW	src/core/engine.cpp:615	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py	no	3		
+env.SNC_EXCHANGE_BUDGET	environment variable SNC_EXCHANGE_BUDGET	src/core/engine.cpp:616	none	test_gauges_admin.py	yes	5		
+env.SNC_FOLLOWUP_INTAKE	environment variable SNC_FOLLOWUP_INTAKE	src/core/engine.cpp:606	FOLLOWUP_INTAKE_DESIGN	test_startup_errors.py	yes	3	AFR-R-19	
+env.SNC_FOLLOWUP_WINDOW	environment variable SNC_FOLLOWUP_WINDOW	src/core/engine.cpp:615	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py	yes	3		
 env.SNC_HA_KEEP	environment variable SNC_HA_KEEP	tools/ha.h:395	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		
 env.SNC_LINK_HOLD_MAX	environment variable SNC_LINK_HOLD_MAX	src/core/engine.cpp:617	none	none	no	5		
 env.SNC_TRACE	environment variable SNC_TRACE	include/snc/trace.h:26	none	test_baseline_retry.py test_ha_caller.cpp +2	no	none		
@@ -1139,7 +1139,7 @@ field.snc_server.RESOURCES.disk_readers	RESOURCES field disk_readers=%llu	tools/
 field.snc_server.RESOURCES.disk_started	RESOURCES field disk_started=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py +1	no	4		
 field.snc_server.RESOURCES.disk_stopped_on_cancel	RESOURCES field disk_stopped_on_cancel=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py	no	4		
 field.snc_server.RESOURCES.emits_held	RESOURCES field emits_held=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	no	3		
-field.snc_server.RESOURCES.emits_in_flight	RESOURCES field emits_in_flight=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_create_ids.cpp +6	no	3		
+field.snc_server.RESOURCES.emits_in_flight	RESOURCES field emits_in_flight=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_create_ids.cpp +6	partial	3		
 field.snc_server.RESOURCES.heap_live	RESOURCES field heap_live=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	no	3		
 field.snc_server.RESOURCES.hwm_kb	RESOURCES field hwm_kb=%ld	tools/snc_server.cpp:2152	none	test_gauges_admin.py	no	3		
 field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	no	3		
@@ -1349,47 +1349,47 @@ gauge.ckpt_write_lat_lt1ms	GAUGES field ckpt_write_lat_lt1ms	include/snc/gauges.
 gauge.ckpt_write_lat_max_us	GAUGES field ckpt_write_lat_max_us	include/snc/gauges.h:299	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_writes_inflight	GAUGES field ckpt_writes_inflight	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_writes_inflight_peak	GAUGES field ckpt_writes_inflight_peak	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
-gauge.emits_now	GAUGES field emits_now	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	no	3		
-gauge.emits_peak	GAUGES field emits_peak	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py test_s6.py	no	3		
+gauge.emits_now	GAUGES field emits_now	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	yes	3		
+gauge.emits_peak	GAUGES field emits_peak	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py test_s6.py	partial	3		
 gauge.gather_overloaded	GAUGES field gather_overloaded	include/snc/gauges.h:282	none	test_gauges_admin.py	partial	3		
 gauge.index_pending	GAUGES field index_pending	include/snc/gauges.h:325	AFR_R36_INDEX_DESIGN	none	partial	3		
-gauge.intake_exchange_budget	GAUGES field intake_exchange_budget	include/snc/gauges.h:304	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_exchange_gate	GAUGES field intake_exchange_gate	include/snc/gauges.h:303	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_exchanges_ended	GAUGES field intake_exchanges_ended	include/snc/gauges.h:306	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_exchanges_live	GAUGES field intake_exchanges_live	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode_proc.py	no	3		
-gauge.intake_exchanges_live_peak	GAUGES field intake_exchanges_live_peak	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_exchanges_started	GAUGES field intake_exchanges_started	include/snc/gauges.h:306	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_gate_open	GAUGES field intake_gate_open	include/snc/gauges.h:304	none	test_gauges_admin.py	no	3		
-gauge.intake_gated	GAUGES field intake_gated	include/snc/gauges.h:304	none	test_gauges_admin.py	no	3		
+gauge.intake_exchange_budget	GAUGES field intake_exchange_budget	include/snc/gauges.h:304	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_exchange_gate	GAUGES field intake_exchange_gate	include/snc/gauges.h:303	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_exchanges_ended	GAUGES field intake_exchanges_ended	include/snc/gauges.h:306	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_exchanges_live	GAUGES field intake_exchanges_live	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode_proc.py	yes	3		
+gauge.intake_exchanges_live_peak	GAUGES field intake_exchanges_live_peak	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_exchanges_started	GAUGES field intake_exchanges_started	include/snc/gauges.h:306	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_gate_open	GAUGES field intake_gate_open	include/snc/gauges.h:304	none	test_gauges_admin.py	yes	3		
+gauge.intake_gated	GAUGES field intake_gated	include/snc/gauges.h:304	none	test_gauges_admin.py	yes	3		
 gauge.intake_link_held_now	GAUGES field intake_link_held_now	include/snc/gauges.h:307	none	test_gauges_admin.py	no	5		
 gauge.intake_link_held_peak	GAUGES field intake_link_held_peak	include/snc/gauges.h:307	none	test_gauges_admin.py	no	5		
-gauge.intake_link_hold_max	GAUGES field intake_link_hold_max	include/snc/gauges.h:304	none	test_gauges_admin.py	no	5		
+gauge.intake_link_hold_max	GAUGES field intake_link_hold_max	include/snc/gauges.h:304	none	test_gauges_admin.py	yes	5		
 gauge.intake_link_paused	GAUGES field intake_link_paused	include/snc/gauges.h:308	none	test_gauges_admin.py	no	5		
 gauge.intake_link_pauses	GAUGES field intake_link_pauses	include/snc/gauges.h:308	none	test_gauges_admin.py	no	5		
-gauge.intake_need_bytes	GAUGES field intake_need_bytes	include/snc/gauges.h:303	none	test_gauges_admin.py	no	3		
-gauge.intake_owner_gate	GAUGES field intake_owner_gate	include/snc/gauges.h:304	none	test_gauges_admin.py	no	3		
-gauge.intake_refused_exchange	GAUGES field intake_refused_exchange	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_refused_owner	GAUGES field intake_refused_owner	include/snc/gauges.h:305	none	test_gauges_admin.py	no	3		
-gauge.intake_resume_active	GAUGES field intake_resume_active	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_coalesced	GAUGES field intake_resume_coalesced	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_objects	GAUGES field intake_resume_objects	include/snc/gauges.h:310	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_owed	GAUGES field intake_resume_owed	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_passes	GAUGES field intake_resume_passes	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_restarts	GAUGES field intake_resume_restarts	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_resume_triggers	GAUGES field intake_resume_triggers	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	no	3		
-gauge.intake_staged_now	GAUGES field intake_staged_now	include/snc/gauges.h:306	none	test_gauges_admin.py	no	3		
-gauge.intake_staged_peak	GAUGES field intake_staged_peak	include/snc/gauges.h:306	none	test_gauges_admin.py	no	3		
-gauge.intake_wal_cap_bytes	GAUGES field intake_wal_cap_bytes	include/snc/gauges.h:303	none	test_gauges_admin.py	no	3		
-gauge.intake_wal_gate	GAUGES field intake_wal_gate	include/snc/gauges.h:303	none	test_gauges_admin.py	no	3		
-gauge.intake_window	GAUGES field intake_window	include/snc/gauges.h:303	none	test_gauges_admin.py	no	3		
-gauge.intake_window_outstanding	GAUGES field intake_window_outstanding	include/snc/gauges.h:307	none	test_gauges_admin.py	no	3		
-gauge.intake_window_waits	GAUGES field intake_window_waits	include/snc/gauges.h:307	none	test_gauges_admin.py	no	3		
+gauge.intake_need_bytes	GAUGES field intake_need_bytes	include/snc/gauges.h:303	none	test_gauges_admin.py	yes	3		
+gauge.intake_owner_gate	GAUGES field intake_owner_gate	include/snc/gauges.h:304	none	test_gauges_admin.py	yes	3		
+gauge.intake_refused_exchange	GAUGES field intake_refused_exchange	include/snc/gauges.h:305	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_refused_owner	GAUGES field intake_refused_owner	include/snc/gauges.h:305	none	test_gauges_admin.py	yes	3		
+gauge.intake_resume_active	GAUGES field intake_resume_active	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_resume_coalesced	GAUGES field intake_resume_coalesced	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_resume_objects	GAUGES field intake_resume_objects	include/snc/gauges.h:310	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_resume_owed	GAUGES field intake_resume_owed	include/snc/gauges.h:308	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_resume_passes	GAUGES field intake_resume_passes	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_resume_restarts	GAUGES field intake_resume_restarts	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	partial	3		
+gauge.intake_resume_triggers	GAUGES field intake_resume_triggers	include/snc/gauges.h:309	AFR_RESTART_YIELD_DESIGN	test_gauges_admin.py	yes	3		
+gauge.intake_staged_now	GAUGES field intake_staged_now	include/snc/gauges.h:306	none	test_gauges_admin.py	yes	3		
+gauge.intake_staged_peak	GAUGES field intake_staged_peak	include/snc/gauges.h:306	none	test_gauges_admin.py	partial	3		
+gauge.intake_wal_cap_bytes	GAUGES field intake_wal_cap_bytes	include/snc/gauges.h:303	none	test_gauges_admin.py	yes	3		
+gauge.intake_wal_gate	GAUGES field intake_wal_gate	include/snc/gauges.h:303	none	test_gauges_admin.py	yes	3		
+gauge.intake_window	GAUGES field intake_window	include/snc/gauges.h:303	none	test_gauges_admin.py	yes	3		
+gauge.intake_window_outstanding	GAUGES field intake_window_outstanding	include/snc/gauges.h:307	none	test_gauges_admin.py	yes	3		
+gauge.intake_window_waits	GAUGES field intake_window_waits	include/snc/gauges.h:307	none	test_gauges_admin.py	partial	3		
 gauge.link_accounting_refusals	GAUGES field link_accounting_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode.cpp	no	5		
 gauge.link_version_refusals	GAUGES field link_version_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode_proc.py	no	5		
 gauge.pending_now	GAUGES field pending_now	include/snc/gauges.h:292	none	test_baseline_ha.py test_gauges_admin.py	no	3		
 gauge.pending_peak	GAUGES field pending_peak	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	no	3		
 gauge.published_ns	GAUGES field published_ns	include/snc/gauges.h:326	none	test_baseline_ha.py test_gauges.cpp +1	no	3		
-gauge.refused_followup	GAUGES field refused_followup	include/snc/gauges.h:282	FOLLOWUP_INTAKE_DESIGN	test_gauges.cpp test_gauges_admin.py +2	no	3		
+gauge.refused_followup	GAUGES field refused_followup	include/snc/gauges.h:282	FOLLOWUP_INTAKE_DESIGN	test_gauges.cpp test_gauges_admin.py +2	yes	3		
 gauge.refused_pending	GAUGES field refused_pending	include/snc/gauges.h:292	none	test_create_ids.cpp test_gauges_admin.py +2	no	3		
 gauge.refused_replay	GAUGES field refused_replay	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	partial	3		
 gauge.refused_ring	GAUGES field refused_ring	include/snc/gauges.h:282	none	test_create_ids.cpp test_gauges.cpp +3	yes	3		
@@ -1652,7 +1652,7 @@ refuse.engine.damaged-lease-authority-file-in-reseed-d213	damaged lease_authorit
 refuse.engine.data-directory-is-in-use-by-a0b3	data directory … is in use by another engine (its lock is held)	src/core/engine.cpp:1084	none	none	partial	0		
 refuse.engine.debug-mint-from-not-running-9643	debug_mint_from: not running	src/core/engine.cpp:2464	none	none	no	none		
 refuse.engine.engine-start-restart-is-not-supported-f704	Engine::start: restart is not supported (state …); construct a new Engine	src/core/engine.cpp:751	AFR_RESTART_YIELD_DESIGN	none	no	none		
-refuse.engine.follow-up-intake-exchange-budget-must-87ed	follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)	src/core/engine.cpp:627	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+refuse.engine.follow-up-intake-exchange-budget-must-87ed	follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)	src/core/engine.cpp:627	CROSS_NODE_EXCHANGE_DESIGN	none	partial	5		
 refuse.engine.follow-up-intake-followup-wal-cap-23ed	follow-up intake: followup_wal_cap_bytes must be at least wal_buffer_budget_bytes + R	src/core/engine.cpp:633	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 refuse.engine.legacy-data-directory-no-role-file-113f	legacy data directory …: no role file and no role tracking (written by a binary from before role files), so it may hold a standby's prefix and does not start as a primary. Start it once with --standby [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's own disk (checked against the group's other members, then started through the start barrier)	src/core/engine.cpp:1235	LEGACY_ROLE	none	no	4		
 refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:601	none	none	no	3		
@@ -1675,7 +1675,7 @@ refuse.engine.snc-dataplane-run-on-all-called-1f68	snc: DataPlane::run_on_all ca
 refuse.engine.snc-engine-operations-nested-deeper-than-5520	snc: Engine operations nested deeper than %d engines	src/core/engine.cpp:374	none	none	no	none		
 refuse.engine.snc-engine-stop-called-from-a-10a8	snc: Engine::stop() called from a shard thread (would wait for itself)	src/core/engine.cpp:921	ENGINE_LIFECYCLE	none	no	none		
 refuse.engine.snc-engine-stop-called-from-inside-d979	snc: Engine::stop() called from inside an Engine operation (would wait for itself)	src/core/engine.cpp:917	ENGINE_LIFECYCLE	none	no	none		
-refuse.engine.snc-followup-intake-must-be-on-8d7b	SNC_FOLLOWUP_INTAKE must be on or off	src/core/engine.cpp:608	FOLLOWUP_INTAKE_DESIGN	test_startup_errors.py	no	3	AFR-R-19	
+refuse.engine.snc-followup-intake-must-be-on-8d7b	SNC_FOLLOWUP_INTAKE must be on or off	src/core/engine.cpp:608	FOLLOWUP_INTAKE_DESIGN	test_startup_errors.py	yes	3	AFR-R-19	
 refuse.engine.snc-no-links-generation-no-data-a9ae	snc: no links generation (no data directory, no --links-generation-file): node links stay closed	src/core/engine.cpp:994	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.engine.snc-shard-work-submitted-outside-an-2f34	snc: shard work submitted outside an Engine operation permit (lifecycle %s)	src/core/engine.cpp:459	ENGINE_LIFECYCLE	none	no	none		
 refuse.engine.snc-standby-adopted-its-primary-s-f3ff	snc: standby: adopted its primary's term %llu (was %llu)	src/core/engine.cpp:860	AFR_R60_Owner_Decision	none	no	4		
@@ -2122,13 +2122,13 @@ status.shard.complete	complete uses, in order: OK	src/core/shard.cpp:1985	ROUTIN
 status.shard.complete_local	complete_local uses, in order: OK	src/core/shard.cpp:468	ROUTING	none	yes	1		
 status.shard.create	create uses, in order: E_STALE E_NOT_OWNER	src/core/shard.cpp:357	ROUTING	none	no	4		
 status.shard.emit_result	emit_result uses, in order: E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP	src/core/shard.cpp:3836	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.execute	execute uses, in order: E_OVERLOADED E_NOT_OWNER	src/core/shard.cpp:170	ROUTING	none	partial	1		
+status.shard.execute	execute uses, in order: E_OVERLOADED E_NOT_OWNER	src/core/shard.cpp:170	ROUTING	none	yes	1		
 status.shard.expire_sessions	expire_sessions uses, in order: OK	src/core/shard.cpp:1339	RETRIES	none	yes	3		
 status.shard.export_slot	export_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_MOVED E_MIGRATING E_LINEAGE OK	src/core/shard.cpp:4329	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.fill_resp	fill_resp uses, in order: E_NO_MEMORY	src/core/shard.cpp:1921	ROUTING	none	no	1		
 status.shard.finish_gather	finish_gather uses, in order: OK	src/core/shard.cpp:1583	AFR_R36_INDEX_DESIGN	none	yes	3		
 status.shard.flush_batches	flush_batches uses, in order: E_OVERLOADED	src/core/shard.cpp:1769	ROUTING	none	yes	1		
-status.shard.followups_refuse	followups_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:430	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+status.shard.followups_refuse	followups_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:430	FOLLOWUP_INTAKE_DESIGN	none	yes	3		
 status.shard.gather_charge	gather_charge uses, in order: E_OVERLOADED	src/core/shard.cpp:1547	AFR_R36_INDEX_DESIGN	none	yes	3		
 status.shard.gather_keep	gather_keep uses, in order: OK	src/core/shard.cpp:1563	AFR_R36_INDEX_DESIGN	none	yes	3		
 status.shard.gather_part_done	gather_part_done uses, in order: OK	src/core/shard.cpp:1572	AFR_R36_INDEX_DESIGN	none	yes	3		
@@ -2149,9 +2149,9 @@ status.shard.run_delete	run_delete uses, in order: E_NOT_FOUND E_UNKNOWN_OP E_VE
 status.shard.run_exec	run_exec uses, in order: E_STANDBY E_STALE E_STANDBY E_STALE E_NOT_FOUND E_UNKNOWN_OP E_TYPE_MISMATCH E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_VERSION_CONFLICT OK E_OVERLOADED	src/core/shard.cpp:553	ROUTING	none	partial	1		
 status.shard.seal_slot	seal_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING OK E_MIGRATING E_MOVED E_MIGRATING OK	src/core/shard.cpp:4234	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.send_request	send_request uses, in order: E_NO_MEMORY E_OVERLOADED	src/core/shard.cpp:1687	ROUTING	none	partial	1		
-status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1949	ROUTING	none	no	3		
+status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1949	ROUTING	none	yes	3		
 status.shard.serve_index	serve_index uses, in order: E_FENCED E_STALE E_NO_MEMORY OK	src/core/shard.cpp:1599	AFR_R36_INDEX_DESIGN	none	partial	3		
-status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1815	ROUTING	none	no	3		
+status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1815	ROUTING	none	yes	3		
 status.shard.stage_admit	stage_admit uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_VERSION_CONFLICT OK E_MOVED E_OVERLOADED OK	src/core/shard.cpp:4435	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.stage_unit	stage_unit uses, in order: E_STANDBY E_FENCED E_MIGRATING E_MOVED E_VERSION_CONFLICT OK OK E_BAD_ARGS E_VERSION_CONFLICT E_BAD_ARGS E_VERSION_CONFLICT E_NO_MEMORY E_VERSION_CONFLICT	src/core/shard.cpp:4480	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK	src/core/shard.cpp:4308	MIGRATION_FAIL_CLOSED	none	no	5		
