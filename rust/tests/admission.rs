@@ -58,9 +58,9 @@ fn answers_wait_within_their_budget() {
     refused(&mut s, read, a);
     let delete = s.delete(b, ExecOptions::default()); // two waiters
     refused(&mut s, delete, b);
-    let find = s.lookup(EMAIL_INDEX, b"a@b", 9);
+    let find = s.lookup(EMAIL_INDEX, b"a@b", 9, false);
     refused(&mut s, find, ObjectId::NULL);
-    let nobody = s.lookup(EMAIL_INDEX, b"nobody", 9);
+    let nobody = s.lookup(EMAIL_INDEX, b"nobody", 9, false);
     assert_eq!(s.ready(nobody).unwrap().status, Status::Ok);
     assert_eq!((s.stats().refused_waiter, s.stats().refused_wal_buffer), (5, 0));
 

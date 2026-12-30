@@ -74,7 +74,7 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
                     want.extend(key_of.iter().filter(|(_, k)| **k == key).map(|(id, _)| *id));
                 }
                 let durable = key.is_empty() || changed.get(&key).is_none_or(|&at| at <= s.durable_lsn());
-                let p = s.lookup(EMAIL_INDEX, &key, 100);
+                let p = s.lookup(EMAIL_INDEX, &key, 100, false);
                 let r = match s.ready(p) {
                     Ok(r) => {
                         assert!(durable, "step {step}: answered too early");
@@ -116,7 +116,7 @@ fn in_memory_nothing_is_pending_and_no_more_is_found_than_asked_for() {
     }
     assert_eq!(s.index_pending(), 0);
     for (key, max, n) in [(b"b", 2, 2), (b"b", 9, 3), (b"a", 9, 3)] {
-        let found = s.lookup(EMAIL_INDEX, key, max);
+        let found = s.lookup(EMAIL_INDEX, key, max, false);
         assert_eq!(ids(&s.wait(found).result).len(), n);
     }
 }

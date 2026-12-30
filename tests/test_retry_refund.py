@@ -7,6 +7,7 @@ tests/run_on_engine.py runs it on snc_rs_server too.
   legacy   a record without a request hash is answered as before; one with a client's number stays refused
   refund   a transfer to an account whose delete is not durable: no refund before the delete is, so after a SIGKILL
            the recipient, back again, has the money once
+  own      the same on one shard: the refund waits for nothing, and one crash takes both back
   gone     the control: after a durable delete the refund arrives, and stays
 
 Usage: test_retry_refund.py BUILD_DIR [CASE ...]"""
@@ -20,7 +21,7 @@ import sys
 import tempfile
 import time
 
-CASES = sys.argv[2:] or ["retry", "legacy", "refund", "gone"]
+CASES = sys.argv[2:] or ["retry", "legacy", "refund", "own", "gone"]
 sys.argv = sys.argv[:2]
 import test_fail_closed as fc  # noqa: E402
 import test_missing_log as m  # noqa: E402
@@ -202,6 +203,25 @@ def refund(auth, work, delete_flags=APPLIED):
     got = (c.balance(a), c.balance(b))
     kill(n)
     assert (seen, got) == (want[0], want), (seen, got)
+
+
+def own(auth, work):
+    d = f"{work}/own"
+    n = start(d, auth, 1, "--group-commit-us", "2000000")
+    c = Client(n.base)
+    a, b = c.create(1000), c.create(0)
+    c.send(DELETE, target=b, flags=APPLIED)
+    c.send(EXEC, TRANSFER, a, b + amount(10), flags=APPLIED)
+    got = [c.recv() for _ in range(2)]
+    assert [r[0] for r in got] == [0, 0] and not any(r[2] & 1 for r in got), got
+    r = c.ask(EXEC, BALANCE, a, flags=UNDURABLE)
+    assert r[0] == 0 and r[2] == 0 and r[4] == 3, r  # not on disk: created, debited, refunded
+    assert struct.unpack_from("<q", r[5])[0] == 1000, r
+    kill(n)
+    n = start(d, auth, 1)
+    c = Client(n.base)
+    assert (c.balance(a), c.balance(b)) == (1000, 0)
+    kill(n)
 
 
 def gone(auth, work):

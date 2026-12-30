@@ -5,13 +5,16 @@
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 namespace {
 bool hit(const char* call, int err) {
@@ -63,6 +66,32 @@ int accept4(int fd, struct sockaddr* addr, socklen_t* size, int flags) {
   const int least = 1;
   if (r >= 0 && f && !std::strcmp(f, "smallsend")) setsockopt(r, SOL_SOCKET, SO_SNDBUF, &least, sizeof(least));
   return r;
+}
+// "rename": AUDIT's own name for its file stays, the one asked for is refused.
+int renameat(int from, const char* a, int to, const char* b) noexcept {
+  if (std::strstr(a, ".audit-") && hit("rename", ENOSPC)) return -1;
+  return next(&renameat, "renameat")(from, a, to, b);
+}
+int rename(const char* a, const char* b) noexcept {
+  if (std::strstr(a, ".audit-") && hit("rename", ENOSPC)) return -1;
+  return next(&rename, "rename")(a, b);
+}
+// LATER names a file: the wall clock and the clock since boot are ahead by its size in seconds.
+static time_t ahead() {
+  struct stat st;
+  const char* f = std::getenv("LATER");
+  return f && ::stat(f, &st) == 0 ? st.st_size : 0;
+}
+int clock_gettime(clockid_t clock, struct timespec* t) noexcept {
+  const int r = next(&clock_gettime, "clock_gettime")(clock, t);
+  if (r == 0 && (clock == CLOCK_REALTIME || clock == CLOCK_BOOTTIME)) t->tv_sec += ahead();
+  return r;
+}
+time_t time(time_t* out) noexcept {
+  struct timespec t;
+  clock_gettime(CLOCK_REALTIME, &t);
+  if (out) *out = t.tv_sec;
+  return t.tv_sec;
 }
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {

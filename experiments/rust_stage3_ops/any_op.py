@@ -3,7 +3,7 @@
 code from 0 to 1100 and some large ones, with fitting, short, long and random arguments, as EXEC, CREATE and DELETE,
 plain and with a number of a session, to one account after another. Then 60,000 random transfers, deposits and follow-up codes among
 four accounts on two shards, 1,000 at a time, so that outboxes fill. The server must answer each and live.
-Prints a digest of the first part's answers: the same for both engines.
+Prints a digest of the first part's answers (status and code of each): the same for both engines.
 
 Usage: any_op.py BUILD_DIR [SEED]"""
 import collections
@@ -60,7 +60,7 @@ for _ in range(30):
             r = k.recv()
             late[r[:2]] += 1
 assert n.p.poll() is None and late[(6, 4)] > 0, late  # a full outbox
-print(f"60000 requests at once, answers by status and code {dict(sorted(late.items()))}, server alive")
+print(f"60000 requests in batches of 2000, answers by status and code {dict(sorted(late.items()))}, server alive")
 rr.kill(n)
 auth.stop()
 shutil.rmtree(work)

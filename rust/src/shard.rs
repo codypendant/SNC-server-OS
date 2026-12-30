@@ -829,7 +829,7 @@ impl Shard {
             }
             // C++ has every account look, so it counts them all.
             let accounts = objects.values().filter(|o| o.type_id == crate::account::TYPE_ID).count();
-            let resumed = (accounts - unfinished.len()) as u64;
+            let resumed = accounts.saturating_sub(unfinished.len()) as u64;
             Ok(Shard {
                 id: s,
                 shards,
@@ -1093,8 +1093,8 @@ impl Shard {
     }
 
     /// Up to `max` objects of this shard with that key in the index, as the answer's result. It waits for every change
-    /// it reflects (AFR-R-36).
-    pub fn lookup(&mut self, index_id: u32, key: &[u8], max: usize) -> Pending {
+    /// it reflects (AFR-R-36). `away`: they go to another shard.
+    pub fn lookup(&mut self, index_id: u32, key: &[u8], max: usize, away: bool) -> Pending {
         if !is_index(index_id) || key.len() > MAX_KEY {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
@@ -1104,11 +1104,11 @@ impl Shard {
             wait = wait.max(self.objects[id].last_lsn);
             found.extend_from_slice(&id.to_bytes());
         }
-        if !self.durable(wait) && !self.admit(0, WAITER + found.len() as u64) {
+        let mut p = self.reply(Status::Ok, ObjectId::NULL, 0, wait);
+        (p.reply.result, p.away) = (found, away);
+        if !self.durable(wait) && !self.admit(0, p.cost()) {
             return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
         }
-        let mut p = self.reply(Status::Ok, ObjectId::NULL, 0, wait);
-        p.reply.result = found;
         p
     }
 

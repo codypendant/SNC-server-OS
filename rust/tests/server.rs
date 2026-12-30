@@ -151,6 +151,14 @@ fn balance(s: &mut TcpStream, id: ObjectId) -> Option<i64> {
     (r.status == Status::Ok as u16).then(|| i64::from_le_bytes(r.body[..8].try_into().unwrap()))
 }
 
+fn ask(admin: u16, line: &str) -> String {
+    let mut c = TcpStream::connect(("127.0.0.1", admin)).unwrap();
+    c.write_all(format!("{line}\n").as_bytes()).unwrap();
+    let mut said = String::new();
+    c.read_to_string(&mut said).unwrap();
+    said
+}
+
 #[test]
 fn wire_ops_pipelined_and_durable_across_kill() {
     let dir = TestDir::new("server");
@@ -521,6 +529,35 @@ fn it_stops_with_requests_between_shards_on_their_way() {
     }
 }
 
+/// The part of a lookup that waits for another shard's log when the server is told to stop still reaches the client.
+#[test]
+fn a_stop_answers_a_lookup_that_waits_for_another_shard() {
+    let dir = TestDir::new("stop-lookup");
+    for round in 0..5 {
+        let admin = free_ports(1);
+        let flags = ["--shards", "2", "--group-commit-us", "20000000", "--admin-port", &admin.to_string()];
+        let mut srv = Server::start_with(&dir, "unlimited", &flags);
+        let shows = |what: &str| {
+            let start = Instant::now();
+            while !ask(admin, "GAUGES").split_whitespace().any(|w| w == what) {
+                assert!(start.elapsed() < Duration::from_secs(5), "{what}: {}", ask(admin, "GAUGES"));
+            }
+        };
+        let (mut near, mut far) = (srv.connect_to(0), srv.connect_to(1));
+        let key = format!("{round}@b");
+        let create = account::create_args(0, 1, key.as_bytes(), b"n");
+        far.write_all(&frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &create)).unwrap();
+        shows("s1.waiters_now=1");
+        let find = [&9u32.to_le_bytes()[..], &[0; 4], key.as_bytes()].concat();
+        near.write_all(&frame(6, 0, account::EMAIL_INDEX, 2, ObjectId::NULL, 0, &find)).unwrap();
+        shows("s1.waiters_now=2");
+        assert!(Command::new("kill").arg(srv.0.id().to_string()).status().unwrap().success());
+        let (made, found) = (read_resp(&mut far), read_resp(&mut near));
+        assert_eq!((made.status, found.status, found.body), (0, 0, made.id.to_bytes().to_vec()));
+        assert!(srv.0.wait().unwrap().success());
+    }
+}
+
 /// Clients that never pause cannot hold up a stop.
 #[test]
 fn it_stops_under_requests_that_never_end() {
@@ -633,13 +670,7 @@ fn a_stalled_shard_leaves_trace_lines() {
     let admin = free_ports(1);
     let s =
         Server::start_with(&dir, "unlimited", &["--shards", "2", "--debug-admin", "--admin-port", &admin.to_string()]);
-    let ask = |line: &str| {
-        let mut c = TcpStream::connect(("127.0.0.1", admin)).unwrap();
-        c.write_all(format!("{line}\n").as_bytes()).unwrap();
-        let mut said = String::new();
-        c.read_to_string(&mut said).unwrap();
-        said
-    };
+    let ask = |line: &str| ask(admin, line);
     ask("STATUS");
     let shows = |event: &str| -> Vec<Vec<(String, String)>> {
         let log = std::fs::read_to_string(dir.path().join("stderr")).unwrap();

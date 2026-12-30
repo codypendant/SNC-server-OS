@@ -1155,41 +1155,37 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
     for bin in [&*cxx, Path::new(RUST)] {
         let name = bin.display();
         let slow = preloaded(w.path(), "slow_sync.c", bin);
-        for (round, (target, oldest, wanted)) in [
+        for (round, (flags, wanted)) in [
             (
-                "20000",
-                "30000",
+                "--ckpt-window 2 --ckpt-target-ms 20000 --ckpt-max-age-ms 30000",
                 "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting=1 GAUGES.syncs_inflight=1 \
                  GAUGES.sync_tokens_active_peak=1 GAUGES.syncs_inflight_peak=1 GAUGES.s1.ckpt_sync_state=1 \
                  GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards \
                  HEALTH.ckpt=commit HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 \
                  HEALTH.ckpt_sync_waiting=1 HEALTH.ckpt_slow_shard=0 HEALTH.ckpt_slow_shard=1 \
                  HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain HEALTH.ckpt_slow_phase=sync \
+                 HEALTH.ckpt_slow_phase=durable_wait GAUGES.s1.ckpt_phase_name=durable_wait GAUGES.s1.ckpt_walk_budget_ns \
                  HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=token HEALTH.ckpt_slow_sync=syncing \
                  RESOURCES.ckpt_running=1",
             ),
             (
-                "1",
-                "20",
-                "GAUGES.s1.ckpt_pressure=1 GAUGES.s1.ckpt_past_target=1 HEALTH.ckpt_state=warn \
+                "--ckpt-window 2 --ckpt-target-ms 1 --ckpt-max-age-ms 20",
+                "GAUGES.s1.ckpt_pressure=1 GAUGES.s1.ckpt_past_target=1 GAUGES.s1.ckpt_catchup_steps HEALTH.ckpt_state=warn \
                  HEALTH.ckpt_state=degraded HEALTH.ckpt_past_target=1 HEALTH.ckpt_catchup=1",
             ),
+            // Two buffers of 1 MiB (3,972 accounts) and a short one, of which one may be on its way. Each turn walks until the window stops it.
+            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1"),
         ]
         .into_iter()
         .enumerate()
         {
-            let flags =
-                "--checkpoint-s 0.02 --ckpt-window 2 --ckpt-sync-tokens 1 --ckpt-target-ms T --ckpt-max-age-ms M";
-            let flags: Vec<_> = flags
-                .split(' ')
-                .map(|f| [("T", target), ("M", oldest)].iter().find(|x| x.0 == f).map_or(f, |x| x.1))
-                .collect();
+            let flags: Vec<_> = "--checkpoint-s 0.02 --ckpt-sync-tokens 1".split(' ').chain(flags.split(' ')).collect();
             let dir = w.path().join(bin.file_name().unwrap()).with_extension(round.to_string());
             let mut e = Client::start_with(&slow, &dir, &auth, 2, &flags);
             let late = round == 1;
-            for i in 0..if late { 20 } else { 4 } {
+            for i in 0..[1000, 5000, 8050][round] / 50 * 2 {
                 e.entry = i % 2;
-                let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 500], &create_args(1, 1, b"a@b", b"n"));
+                let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 50], &create_args(1, 1, b"a@b", b"n"));
                 assert!(made.iter().all(|m| m.1 == 0), "{made:?}");
             }
             let mut wanted: HashSet<_> = wanted.split_whitespace().collect();
@@ -1200,8 +1196,11 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                     e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 10], &create_args(1, 1, b"a@b", b"n"));
                 }
                 for line in ["GAUGES", "HEALTH", "RESOURCES"] {
-                    let said: HashSet<_> = e.facts(line).into_iter().map(|(k, v)| format!("{line}.{k}={v}")).collect();
-                    wanted.retain(|w| !said.contains(*w));
+                    let facts: HashMap<_, _> = e.facts(line).into_iter().map(|(k, v)| (format!("{line}.{k}"), v)).collect();
+                    wanted.retain(|w| match w.split_once('=') {
+                        Some((k, v)) => facts.get(k).is_none_or(|is| is != v),
+                        None => facts.get(*w).is_none_or(|is| is == "0"),
+                    });
                 }
                 assert!(begun.elapsed() < Duration::from_secs(120), "{name} never showed {wanted:?}");
             }
@@ -1252,13 +1251,14 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         // Behind the log: answers of this shard, some of them for the other one's client, and what a transfer sends.
         let mut own = [exec(OP_DEPOSIT, ids[0], &amount_args(1, 1)), exec(OP_GET, ids[0], &[])].concat().repeat(3);
         own.extend(exec(OP_TRANSFER, ids[1], &transfer_args(ids[2], 5, 1)));
+        own.extend(exec(OP_SET_EMAIL, ids[1], &set_email_args(1, b"new@b"))); // its key waits in the index
         e.conns[0].write_all(&own).unwrap();
         e.conns[1].write_all(&exec(OP_DEPOSIT, ids[1], &amount_args(1, 1))).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         said.push(some("GAUGES", waiting, &e));
         said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
         said.push(some("STATUS", "writes_waiting", &e));
-        for (conn, answers) in [(0, 7), (1, 1)] {
+        for (conn, answers) in [(0, 8), (1, 1)] {
             for _ in 0..answers {
                 assert_eq!(status(&mut e.conns[conn]), 0);
             }
@@ -1275,6 +1275,19 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         said.push(some("GAUGES 0", waiting, &e));
         said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
         for _ in 0..5 + 1 + 1200 {
+            assert_eq!(status(&mut e.conns[0]), 0);
+        }
+        // More transfers for shard 1 than the 64 it may be sent while it takes none.
+        e.settle(&ids);
+        assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+        std::thread::sleep(Duration::from_millis(50));
+        let many: Vec<u8> =
+            [0, 1].iter().flat_map(|&i| exec(OP_TRANSFER, ids[i], &transfer_args(ids[2], 1, 1)).repeat(40)).collect();
+        e.conns[0].write_all(&many).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        said.push(some("GAUGES 0", "intake_window_outstanding intake_exchanges_live", &e));
+        assert!(e.fact("GAUGES", "s0.intake_window_waits") > 0);
+        for _ in 0..80 {
             assert_eq!(status(&mut e.conns[0]), 0);
         }
         // At a start every account is asked for what it left unfinished.
@@ -1298,6 +1311,8 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         "writes_waiting",
         "s0.pending_now",
         "s0.emits_peak",
+        "s0.index_pending",
+        "s0.intake_window_outstanding",
         "s1.intake_resume_objects",
     ] {
         assert!(not_zero.contains(name), "{name}");
@@ -1341,6 +1356,22 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
         assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
         same_gauges(&both, "GAUGES");
     }
+    // The part of a lookup that goes to another shard counts for nothing up to 16 bytes: beside a deposit of 256 + 16
+    // there is room for its 256 only.
+    let both = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")].map(|(bin, name)| {
+        let flags = ["--waiter-budget-bytes", "530", "--group-commit-us", "300000"];
+        let mut e = Client::start_with(bin, &w.path().join(format!("{name}part")), &auth, 2, &flags);
+        e.entry = 1;
+        let id = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id;
+        e.conns[1].write_all(&exec(OP_DEPOSIT, id, &amount_args(1, 1))).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        e.conns[0].write_all(&lookup("a@b", 10)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let held = e.fact("GAUGES", "s1.waiter_bytes_now");
+        e.conns[0].write_all(&lookup("a@b", 10)).unwrap();
+        (held, status(&mut e.conns[0]), status(&mut e.conns[0]), status(&mut e.conns[1]))
+    });
+    assert_eq!(both, [(528, 9, 0, 0); 2]); // the one refused does not wait
 }
 
 fn exec(op: u32, target: ObjectId, args: &[u8]) -> Vec<u8> {
