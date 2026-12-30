@@ -304,7 +304,8 @@ def case_restart(work, auth):
         n.serves(*flags)
         assert fc.request_once(n.port, 1, fc.OP_GET_BALANCE, fc.oid_bytes(n.account), b"", 5)[0] == fc.OK, "it answers under NOT READY"
         assert f"witness: recorded NOT READY (this primary started) at v={r.version}\n" in n.text(), n.text()
-        assert asked()[0].endswith(f" after={r.version - 1}") and r.not_ready
+        time.sleep(0.3)
+        assert len(asked()) == 1 and asked()[0].endswith(f" after={r.version - 1}") and r.not_ready, asked()
         hello = struct.unpack("<8s16sHHIQ16sQ", n.hellos[0])
         assert (hello[1].hex(), hello[2], hello[3], hello[5]) == (n.uuid, 0, 1, 0), hello
         end, crc = n.leaves_last()
@@ -481,6 +482,7 @@ def case_adopt(work, auth):
         ({"HEALTH": "role=s term=5"}, "gave an unreadable answer: role=s term=5"),
         (health("p", n.uuid, 1), r"is serving as primary or promoting \(role p\) of this space"),
         (health("n", n.uuid, 1), r"is serving as primary or promoting \(role n\) of this space"),
+        (health("m", n.uuid, 1), r"is serving as primary or promoting \(role m\) of this space"),
         (health("f", n.uuid, 5), r"was this space's primary at term 5 \(fenced\), not older than this directory's 5"),
         (health("s", n.uuid, 6), r"is at term 6, newer than this directory's 5 \(this directory is stale\)"),
     ]:
