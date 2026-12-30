@@ -30,16 +30,21 @@ pub struct Resp {
 }
 
 pub fn read_resp(s: &mut TcpStream) -> Resp {
+    try_resp(s).unwrap()
+}
+
+/// An error: the connection ended first.
+pub fn try_resp(s: &mut TcpStream) -> std::io::Result<Resp> {
     let mut h = [0u8; 48];
-    s.read_exact(&mut h).unwrap();
+    s.read_exact(&mut h)?;
     let len = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
     assert_eq!(h[4], 16);
     let mut body = vec![0u8; len - 48];
-    s.read_exact(&mut body).unwrap();
+    s.read_exact(&mut body)?;
     let u16_at = |i: usize| u16::from_le_bytes(h[i..i + 2].try_into().unwrap());
     let u64_at = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
     assert_eq!(u32::from_le_bytes(h[12..16].try_into().unwrap()), 1);
-    Resp {
+    Ok(Resp {
         flags: h[5],
         status: u16_at(6),
         app_code: u16_at(8),
@@ -47,7 +52,7 @@ pub fn read_resp(s: &mut TcpStream) -> Resp {
         id: ObjectId::from_bytes(&h[24..40]),
         version: u64_at(40),
         body,
-    }
+    })
 }
 
 pub fn call(s: &mut TcpStream, f: Vec<u8>) -> Resp {

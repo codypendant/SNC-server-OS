@@ -54,6 +54,7 @@ impl Checkpointer {
         self.progress.seeds.open(self.sb);
         team.each(move |s| s.adopt_term(term));
         self.progress.term.store(term, Release);
+        team.each(|_| ()); // the primary's question waits there
         eprintln!("snc: standby: adopted its primary's term {term} (was {was})");
     }
 

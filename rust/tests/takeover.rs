@@ -1,0 +1,280 @@
+//! A standby takes its primary's place, and the failed node comes back as the standby.
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::Command;
+use std::thread::{scope, sleep};
+use std::time::{Duration, Instant};
+
+use common::cxx::{Authority, cxx_bin};
+use common::pair::*;
+use common::wire::{ask, call, frame, try_resp};
+use common::{Rng, seed};
+use snc_core::account::*;
+use snc_core::testdir::{TestDir, free_ports};
+use snc_core::{ObjectId, Status};
+
+const SEQUENCED: u8 = 4;
+const START: i64 = 1_000_000;
+
+/// Two nodes that have either role in turn, each its own engine.
+struct Two {
+    work: TestDir,
+    auth: Authority,
+    bins: [PathBuf; 2],
+    /// Of each node: its clients' ports, its links' and its seeds'.
+    ports: [[u16; 3]; 2],
+}
+
+impl Two {
+    fn new(tag: &str, bins: [PathBuf; 2]) -> Two {
+        let work = TestDir::new(tag);
+        fs::create_dir_all(work.path()).unwrap();
+        let auth = Authority::start(&cxx_bin(), &work.path().join("witness"));
+        let ports = [0; 2].map(|_| [free_ports(SHARDS + 1), free_ports(SHARDS), free_ports(1)]);
+        Two { work, auth, bins, ports }
+    }
+
+    fn dir(&self, i: usize) -> PathBuf {
+        self.work.path().join(["a", "b"][i])
+    }
+
+    fn start(&self, i: usize, flags: &[&str]) -> Node {
+        let ([port, _, seeds], to) = (self.ports[i], format!("127.0.0.1:{}", self.ports[1 - i][1]));
+        let seeds = seeds.to_string();
+        let all = [&["--replica-of", &to, "--seed-port", &seeds, "--checkpoint-s", "0.2"][..], &NEVER_ALONE, flags];
+        Node::spawn(&self.bins[i], &self.dir(i), port, &self.auth, &all.concat(), &[]).up()
+    }
+
+    /// As the standby of the other one: on its own data, or without any.
+    fn standby(&self, i: usize, seeded: bool, uuid: &str) -> Node {
+        let (links, from) = (self.ports[i][1].to_string(), format!("127.0.0.1:{}", self.ports[1 - i][2]));
+        let mut flags = vec!["--standby", &links, "--space-uuid", uuid];
+        if seeded {
+            let _ = fs::remove_dir_all(self.dir(i));
+            flags.extend(["--seed-from", &from]);
+        }
+        self.start(i, &flags)
+    }
+}
+
+fn admin(n: &Node, line: &str) -> String {
+    ask(n.port + SHARDS, line)
+}
+
+fn uuid(n: &Node) -> String {
+    let health = admin(n, "HEALTH");
+    health.split_whitespace().find_map(|w| w.strip_prefix("uuid=")).unwrap().into()
+}
+
+fn until(n: &Node, want: &str) {
+    let start = Instant::now();
+    while !n.status(want) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{want}: {} {}", admin(n, "STATUS"), n.log());
+        sleep(Duration::from_millis(5));
+    }
+}
+
+fn promote(n: &Node) {
+    assert_eq!(admin(n, "PROMOTE").trim_end(), "OK");
+    until(n, "role=p");
+}
+
+fn signal(n: &Node, how: &str) {
+    assert!(Command::new("kill").args([how, &n.child.id().to_string()]).status().unwrap().success());
+}
+
+struct Lane {
+    session: ObjectId,
+    shard: usize,
+    n: u64,
+    /// What it asked last, until it is answered.
+    asked: Option<Vec<u8>>,
+}
+
+/// Clients that each ask one numbered thing at a time, and ask it again until it is done.
+struct Lanes {
+    conns: Vec<TcpStream>,
+    rng: Rng,
+    accounts: Vec<(ObjectId, i64)>,
+    lanes: Vec<Lane>,
+}
+
+impl Lanes {
+    fn new(p: &Node, salt: u64) -> Lanes {
+        let mut all = Lanes { conns: Vec::new(), rng: Rng(seed() ^ salt), accounts: Vec::new(), lanes: Vec::new() };
+        all.to(p);
+        for i in 0..40 {
+            let shard = i % usize::from(SHARDS);
+            let mut one = |f| {
+                let r = call(&mut all.conns[shard], f);
+                assert_eq!(r.status, Status::Ok as u16);
+                r.id
+            };
+            let args = create_args(START, 1, format!("{i}@x").as_bytes(), b"n");
+            all.accounts.push((one(frame(2, 0, TYPE_ID, 0, ObjectId::NULL, 0, &args)), START));
+            let session = one(frame(7, 0, 0, 0, ObjectId::NULL, 0, &[]));
+            all.lanes.push(Lane { session, shard, n: 0, asked: None });
+        }
+        all
+    }
+
+    fn to(&mut self, p: &Node) {
+        self.conns = (0..SHARDS).map(|s| TcpStream::connect(("127.0.0.1", p.port + s)).unwrap()).collect();
+        self.conns.iter().for_each(|c| c.set_read_timeout(Some(Duration::from_secs(10))).unwrap());
+    }
+
+    /// Whether every lane was answered; else the node is gone.
+    fn round(&mut self) -> bool {
+        for i in 0..self.lanes.len() {
+            let l = &mut self.lanes[i];
+            if l.asked.is_some() {
+                continue;
+            }
+            // Its own shard's.
+            let mine = 2 * self.rng.below(self.accounts.len() as u64 / 2) as usize + l.shard;
+            let other = self.rng.below(self.accounts.len() as u64) as usize;
+            let cents = 1 + self.rng.below(50) as i64;
+            let to = self.accounts[mine].0;
+            let (op, args) = if mine != other && self.rng.chance(70) {
+                self.accounts[mine].1 -= cents;
+                self.accounts[other].1 += cents;
+                (OP_TRANSFER, [&self.accounts[other].0.to_bytes()[..], &amount_args(cents, 1)].concat())
+            } else {
+                self.accounts[mine].1 += cents;
+                (OP_DEPOSIT, amount_args(cents, 1).to_vec())
+            };
+            l.n += 1;
+            let args = [&l.session.to_bytes()[..], &l.n.to_le_bytes(), &args].concat();
+            l.asked = Some(frame(1, SEQUENCED, op, i as u64, to, 0, &args));
+        }
+        let asked = |l: &Lane, s: usize| l.shard == s && l.asked.is_some();
+        for (s, c) in self.conns.iter_mut().enumerate() {
+            let all: Vec<u8> = self.lanes.iter().filter(|l| asked(l, s)).flat_map(|l| l.asked.clone().unwrap()).collect();
+            if c.write_all(&all).is_err() {
+                return false;
+            }
+        }
+        for s in 0..self.conns.len() {
+            for _ in 0..self.lanes.iter().filter(|l| asked(l, s)).count() {
+                let Ok(r) = try_resp(&mut self.conns[s]) else { return false };
+                // Else it is asked again.
+                if ![Status::Overloaded as u16, Status::Fenced as u16].contains(&r.status) {
+                    assert_eq!(r.status, Status::Ok as u16, "{r:?}");
+                    self.lanes[r.req_id as usize].asked = None;
+                }
+            }
+        }
+        true
+    }
+
+    fn quiet(&mut self) {
+        while self.lanes.iter().any(|l| l.asked.is_some()) {
+            assert!(self.round());
+        }
+    }
+
+    /// Once no transfer is open, each account has what was asked for, once.
+    fn check(&mut self, p: &Node) {
+        let start = Instant::now();
+        while !admin(p, "AUDIT").trim_end().ends_with(" 0 1 0 0") {
+            assert!(start.elapsed() < Duration::from_secs(20), "{}", admin(p, "AUDIT"));
+            sleep(Duration::from_millis(10));
+        }
+        for (id, cents) in &self.accounts {
+            let r = call(&mut self.conns[0], frame(1, 0, OP_GET_BALANCE, 0, *id, 0, &[]));
+            assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &cents.to_le_bytes()[..]), "{id:?}");
+        }
+    }
+}
+
+/// The primary is killed under load and its standby promoted, again and again. A failed node returns on its own data when
+/// it has nothing that the new primary lacks, else it is seeded.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn each_takeover_keeps_every_balance() {
+    let one = |tag: &str, bins: [PathBuf; 2]| {
+        let all = Two::new(tag, bins);
+        let mut p = all.start(0, &[]);
+        let id = uuid(&p);
+        let mut s = all.standby(1, true, &id);
+        until(&p, "achievable=ha");
+        let mut c = Lanes::new(&p, id.len() as u64 + tag.len() as u64);
+        for round in 0..6 {
+            let quiet = round % 2 == 0;
+            let running = Duration::from_millis(200 + c.rng.below(400));
+            until(&p, "achievable=ha");
+            if quiet {
+                let start = Instant::now();
+                while start.elapsed() < running {
+                    assert!(c.round());
+                }
+                c.quiet();
+                c.check(&p);
+                sleep(Duration::from_millis(300));
+                p.kill();
+            } else {
+                scope(|t| {
+                    t.spawn(|| {
+                        sleep(running);
+                        p.kill();
+                    });
+                    while c.round() {}
+                });
+            }
+            promote(&s);
+            assert!(s.status(&format!("term={}", round + 1)), "{}", admin(&s, "STATUS"));
+            std::mem::swap(&mut p, &mut s);
+            // It waits for a standby of its own.
+            s = all.standby((round + 2) % 2, !quiet, &id);
+            c.to(&p);
+            c.quiet();
+            c.check(&p);
+            until(&s, &format!("term={}", round + 1));
+        }
+    };
+    scope(|t| {
+        t.spawn(|| one("take-cr", [cxx_bin(), rust_bin()]));
+        t.spawn(|| one("take-rr", [rust_bin(), rust_bin()]));
+    });
+}
+
+/// A primary that hung while its standby took over acknowledges nothing more. (Without witnesses a read may still show what
+/// it has, until the new primary tells it: as in C++, docs/REPLICATION.md.)
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_primary_that_was_away_acknowledges_nothing_after_a_takeover() {
+    for bins in [[rust_bin(), rust_bin()], [cxx_bin(), rust_bin()], [rust_bin(), cxx_bin()]] {
+        let all = Two::new("take-away", bins);
+        let old = all.start(0, &[]);
+        let id = uuid(&old);
+        let new = all.standby(1, true, &id);
+        until(&old, "achievable=ha");
+        let mut c = Lanes::new(&old, 0);
+        assert!(c.round());
+        c.quiet();
+        c.check(&old);
+        let mut late = TcpStream::connect(("127.0.0.1", old.port)).unwrap();
+        signal(&old, "-STOP");
+        let what = frame(1, 0, OP_DEPOSIT, 0, c.accounts[0].0, 0, &amount_args(1, 1));
+        late.write_all(&what).unwrap();
+        promote(&new);
+        signal(&old, "-CONT");
+        late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        for _ in 0..20 {
+            let r = try_resp(&mut late).unwrap();
+            assert_ne!(r.status, Status::Ok as u16);
+            late.write_all(&what).unwrap();
+            sleep(Duration::from_millis(20));
+        }
+        until(&old, "role=f");
+        drop(old);
+        let _s = all.standby(0, true, &id);
+        c.to(&new);
+        c.check(&new);
+    }
+}
