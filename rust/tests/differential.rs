@@ -1160,11 +1160,12 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                 "20000",
                 "30000",
                 "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting=1 GAUGES.syncs_inflight=1 \
-                 GAUGES.sync_tokens_active_peak=1 GAUGES.sync_tokens_waiting_peak=1 GAUGES.syncs_inflight_peak=1 \
-                 GAUGES.s1.ckpt_sync_state=1 GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards HEALTH.ckpt=commit \
-                 HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 HEALTH.ckpt_sync_waiting=1 HEALTH.ckpt_slow_shard=0 \
-                 HEALTH.ckpt_slow_shard=1 HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain \
-                 HEALTH.ckpt_slow_phase=sync HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=token HEALTH.ckpt_slow_sync=syncing \
+                 GAUGES.sync_tokens_active_peak=1 GAUGES.syncs_inflight_peak=1 GAUGES.s1.ckpt_sync_state=1 \
+                 GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards \
+                 HEALTH.ckpt=commit HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 \
+                 HEALTH.ckpt_sync_waiting=1 HEALTH.ckpt_slow_shard=0 HEALTH.ckpt_slow_shard=1 \
+                 HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain HEALTH.ckpt_slow_phase=sync \
+                 HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=token HEALTH.ckpt_slow_sync=syncing \
                  RESOURCES.ckpt_running=1",
             ),
             (
@@ -1209,6 +1210,8 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
             let of = |n: &str| g[n].parse::<u64>().unwrap();
             let [asked, given, back] = ["requests", "grants", "releases"].map(|n| of(&format!("sync_tokens_{n}")));
             assert!(back <= given && given <= asked && asked <= back + 4, "{name}: {asked} {given} {back}");
+            // 2 once both asked before either was given it.
+            assert!((1..=2).contains(&of("sync_tokens_waiting_peak")), "{name}");
             let done = of("ckpt_done");
             for (n, times) in [("sync_tokens_releases", 2), ("s0.ckpt_token_acquired", 1), ("ckpt_seq", 1)] {
                 assert!((times * done..=times * (done + 2)).contains(&of(n)), "{name}: {n} {} of {done}", of(n));
