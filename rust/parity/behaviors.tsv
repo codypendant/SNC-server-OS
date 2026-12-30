@@ -72,7 +72,7 @@ config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	includ
 config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp test_server_cli.py	yes	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
-config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
+config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	yes	3		
 config.replica_catchup_bytes_per_s	Engine::Config u64 replica_catchup_bytes_per_s = 0	include/snc/snc.h:418	REPLICATION	test_replication.cpp	no	4		
 config.replica_degrade_gated	Engine::Config bool replica_degrade_gated = false	include/snc/snc.h:451	REPLICATION	test_replication.cpp	no	4		
 config.replica_host	Engine::Config std::string replica_host	include/snc/snc.h:410	REPLICATION	test_afr_r33.cpp test_cluster.cpp +5	no	4		
@@ -107,12 +107,12 @@ const.account.kMaxEntries	kMaxEntries = 1024	include/snc/types/account.h:87	TRAN
 const.account.kMaxOutbox	kMaxOutbox = 64	include/snc/types/account.h:86	TRANSFERS	test_s1_admission.cpp	yes	3		
 const.account.kTypeId	kTypeId = 256	include/snc/types/account.h:8	none	test_afr_r33.cpp test_ckpt_stale.cpp +25	yes	1		
 const.admin_loop.kHalfMax	kHalfMax = 256	tools/admin_loop.h:86	HEALTH_DECOUPLING	none	partial	3		
-const.admin_loop.kKeepIdleCap	kKeepIdleCap = 64	tools/admin_loop.h:92	HEALTH_DECOUPLING	none	no	3		
-const.admin_loop.kKeepIdleMs	kKeepIdleMs = 30000	tools/admin_loop.h:91	HEALTH_DECOUPLING	none	no	3		
+const.admin_loop.kKeepIdleCap	kKeepIdleCap = 64	tools/admin_loop.h:92	HEALTH_DECOUPLING	none	partial	3		
+const.admin_loop.kKeepIdleMs	kKeepIdleMs = 30000	tools/admin_loop.h:91	HEALTH_DECOUPLING	none	partial	3		
 const.admin_loop.kKeptPerPeer	kKeptPerPeer = 8	tools/admin_loop.h:93	HEALTH_DECOUPLING	none	no	3		
 const.admin_loop.kLineMax	kLineMax = 64 * 1024	tools/admin_loop.h:88	HEALTH_DECOUPLING	none	partial	3		
-const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		
-const.admin_loop.kQueueMax	kQueueMax = 16	tools/admin_loop.h:85	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		
+const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		
+const.admin_loop.kQueueMax	kQueueMax = 16	tools/admin_loop.h:85	HEALTH_DECOUPLING	test_admin_loop.cpp	yes	3		
 const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	test_admin_loop.cpp test_port_auth_admin.py	partial	3		
 const.admin_loop.kWriteMs	kWriteMs = 5000	tools/admin_loop.h:89	HEALTH_DECOUPLING	none	partial	3		
 const.ckpt_pacer.kMaxIntervalNs	kMaxIntervalNs = 60'000'000'000ull	src/core/ckpt_pacer.h:58	CORE_CONTRACTS 13A	test_s2_pacing.cpp	yes	2		
@@ -233,7 +233,7 @@ contract.account.transfer.same-shard	A transfer between two accounts of one shar
 contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:294	TRANSFERS	test_transfer.cpp	yes	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
 contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:92	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
 contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
-contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		if (out_.size() >= out_max_) {
+contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
 contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		if (strict && nl + 1 != got.size()) return false;
 contract.client.expired-session-in-doubt	An expired session is reported to the caller as in doubt, and new requests use a new session	src/net/client.cpp:410	RETRIES	test_net.cpp	no	none		l.session = ObjectID{}; l.next_seq = 1;
@@ -286,7 +286,7 @@ contract.engine.promote.checks-before-change	A promotion that cannot read the pl
 contract.engine.promote.settles-log	A promotion waits until every record the standby received is durable	src/core/engine.cpp:1861	REPLICATION	test_replication.cpp	no	4		if (!current_shard()->standby_settled()) settled = false;
 contract.engine.promote.term-durable-first	The new term and lease block are durable before the new primary answers anything	src/core/engine.cpp:1901	REPLICATION	test_replication.cpp	no	4		sb_.next_lease = base + n; sb_.term = term;
 contract.engine.promote.waits-grants	A promotion waits until every grant the standby gave the old primary has run out	src/core/engine.cpp:1874	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		wait_for_lease(grant.load());
-contract.engine.rebind.rerun	--rebind-authority can be run again after a crash and finishes; on a directory already rebound it changes nothing	src/core/engine.cpp:2515	AFR_AUTHORITY_REFOUND	test_refound_state.py	no	3		if (sb_.lease_authority != old_id && !(has_file && file == old_id)) return false;
+contract.engine.rebind.rerun	--rebind-authority can be run again after a crash and finishes; on a directory already rebound it changes nothing	src/core/engine.cpp:2515	AFR_AUTHORITY_REFOUND	test_refound_state.py	yes	3		if (sb_.lease_authority != old_id && !(has_file && file == old_id)) return false;
 contract.engine.served-objects	The served-objects walk visits only slots this node serves, and nothing on a standby or a withdrawn node	src/core/engine.cpp:2670	MIGRATION	test_migrate.cpp	no	none		if (sh->serving(slot_of(h.id))) fn(h);
 contract.engine.stage.in-units	A stage request runs in bounded units, so the shard answers other requests in between	src/core/engine.cpp:2355	MIGRATION_STAGING	test_stage_chain.cpp	no	5		return r != Status::OK || c.phase == StageChain::DONE || c.pending_bytes > c.window_bytes ||
 contract.engine.stage.ok-after-durable	A stage answers OK only after everything it wrote is durable	src/core/engine.cpp:2395	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK) st = wait_lsn(sh, c.lsn, timeout_s);
@@ -402,7 +402,7 @@ contract.seed.serve.no-checkpoint	A primary without a checkpoint refuses seeds	s
 contract.seed.serve.not-ready-first	A primary serves a seed only after the witnesses recorded it NOT READY	src/core/seed.cpp:159	SYNC_READINESS	test_sync_readiness.py	no	4		} else if (cfg_.seed_gate && !cfg_.seed_gate()) {
 contract.seed.serve.pins	The seeded checkpoint is kept until the transfer ends, and the log from its start until the standby caught up, for at most an hour	src/core/seed.cpp:166	REPLICATION	test_replication.cpp	no	4		++sd.ckpt_pins[seq];
 contract.seed.serve.space	A seed is refused to a node that asks for another space	src/core/seed.cpp:152	REPLICATION	test_replication.cpp	no	4		h.status = 1;
-contract.server.cluster.unclustered-empty	CLUSTER on a node without a cluster map answers OK with zero groups and zero members, whatever flags the request carries	src/net/server.cpp:79	ROUTING	test_net.cpp	partial	0		const ClusterMap* m = cluster_map();
+contract.server.cluster.unclustered-empty	CLUSTER on a node without a cluster map answers OK with zero groups and zero members, whatever flags the request carries	src/net/server.cpp:79	ROUTING	test_net.cpp	yes	0		const ClusterMap* m = cluster_map();
 contract.server.create-near	CREATE with a target makes the object in the target's slot; without one the node chooses	src/net/server.cpp:164	ROUTING	test_net.cpp	yes	1		create_near(h.target, h.op, args, opts, on_done, r);
 contract.server.forwarded-flag	An answer carries FORWARDED when the target's owner is another shard than the connection's; never for OPEN or for a create without a target	src/net/server.cpp:155	ROUTING	test_net.cpp	yes	1		owner_of(h.target) != sri_shard_id();
 contract.server.index.argument-rules	INDEX that is sequenced, short, asks for 0 or more than the maximum results, or sets the reserved field answers E_BAD_ARGS	src/net/server.cpp:113	ROUTING	test_net.cpp	yes	3		q.max_results > wire::kMaxIndexResults || q.reserved != 0) {
@@ -410,7 +410,7 @@ contract.server.index.no-partial-answer	An INDEX whose gather failed on any shar
 contract.server.open.takes-nothing	OPEN with flags or a body answers E_BAD_ARGS and makes no session	src/net/server.cpp:128	ROUTING	test_net.cpp	yes	3		if (h.kind == wire::Kind::OPEN && (h.flags != 0 || args.len != 0)) {
 contract.server.port-per-shard	Shard s serves clients on the base port plus s	src/net/server.cpp:209	ROUTING	test_net.cpp	yes	1		shards_.push_back(std::make_unique<PerShard>(cfg.host, static_cast<u16>(cfg.base_port + s)));
 contract.server.response-names-owner	Every answer names the owner shard of its ID and the slot map epoch, so a client can follow a change	src/net/server.cpp:59	ROUTING	test_net.cpp	yes	1		h.owner = owner_of(id);
-contract.server.sequenced.newest-connection	A shard of a primary runs a session's sequenced requests only from the newest of its connections that has used the session. An older one that sends another is closed without an answer and the request does not run. The newer one counts from its first such request on, also if that request was refused or the connection has closed since. Newer means taken later by the shard. After a restart the first connection that uses the session counts as the newest. Only sessions the shard holds count: a standby remembers no connection, and a sequenced read in a session the shard does not hold runs from any connection	src/net/server.cpp:143	RETRIES	test_late_copy.cpp test_two_copy.py	partial	3		if (!newest_connection(sp.session, ConnSet::number(c))) return ps->cs.close(c);
+contract.server.sequenced.newest-connection	A shard of a primary runs a session's sequenced requests only from the newest of its connections that has used the session. An older one that sends another is closed without an answer and the request does not run. The newer one counts from its first such request on, also if that request was refused or the connection has closed since. Newer means taken later by the shard. After a restart the first connection that uses the session counts as the newest. Only sessions the shard holds count: a standby remembers no connection, and a sequenced read in a session the shard does not hold runs from any connection	src/net/server.cpp:143	RETRIES	test_late_copy.cpp test_two_copy.py	yes	3		if (!newest_connection(sp.session, ConnSet::number(c))) return ps->cs.close(c);
 contract.server.sequenced.prefix-required	A sequenced request with a short prefix or a null session answers E_BAD_ARGS and is not run	src/net/server.cpp:139	ROUTING	test_net.cpp	yes	3		if (sp.session.is_null()) {
 contract.server.topology.any-connection	TOPOLOGY is answered at once by any shard, also on a standby or a fenced node, with the slot map, its epoch and the shard count	src/net/server.cpp:69	ROUTING	test_net.cpp	partial	1		if (h.kind == wire::Kind::TOPOLOGY) {
 contract.server.unknown-kind	A well-framed request of an unknown kind answers E_BAD_ARGS and keeps the connection	src/net/server.cpp:171	ROUTING	test_net.cpp	yes	0		bad.status = Status::E_BAD_ARGS;
@@ -532,7 +532,7 @@ contract.snc_server.restart.hold	A restart that finds a conflict makes the ha-ho
 contract.snc_server.role-letter	role= in STATUS and HEALTH is s for a standby, also while it is being promoted, f for a fenced node, p for a primary with a standby configured and n for one without. p does not say that the standby is connected or in sync	tools/snc_server.cpp:1755	CONTROL_PLANE	test_health.py	partial	3		if (is_standby.load()) return 's'; if (eng.fenced()) return 'f'; if (p_from_status) return status_role == 1 ? 'p' : 'n'; return eng.replicating() ? 'p' : 'n';
 contract.snc_server.seed.not-ready-recorded	A seed request makes the primary record NOT READY first	tools/snc_server.cpp:2463	SYNC_READINESS	test_sync_readiness.py	no	4		const bool seed = seed_wanted.load() && !not_ready_on_record.load();
 contract.snc_server.start.empty-primary	With --control and witnesses, a primary whose data directory has no superblock asks the witnesses before it writes a superblock, a role or a log. No answer from a majority exits 5; a record that names this node primary exits 12, also with --rejoin; one that names the other node exits 6, and with --rejoin it is followed if it serves at the recorded term. Only when they have no primary on record does the node found the group. Without --control they are asked only with --rejoin	tools/snc_server.cpp:1384	AFR_R59_Owner_Decision	test_empty_primary.py	no	4		if (!own && rec->uuid != "-" && rec->primary == rec->slot) return emptied(*rec);
-contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2577	ENGINE_LIFECYCLE	test_ckpt_cli.py	no	3		if (admin_owner) admin_owner->stop();
+contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2577	ENGINE_LIFECYCLE	test_ckpt_cli.py	partial	3		if (admin_owner) admin_owner->stop();
 contract.snc_server.witness.next-on-unknown	A witness too old to know a request is skipped and the next one asked	tools/snc_server.cpp:2274	SYNC_READINESS	test_witness.py	no	4		if (ok && reply.rfind("NO unknown request", 0) == 0) {
 contract.snc_server.witness.not-ready-at-start	A primary records NOT READY at its start and after a promotion before it can become ready	tools/snc_server.cpp:2464	SYNC_READINESS	test_sync_readiness.py	no	4		const bool no_base = owe_synced && ready_base == 0;
 contract.snc_server.witness.ready-names-base	READY names the NOT READY it follows, so a later NOT READY wins	tools/snc_server.cpp:2503	SYNC_READINESS	test_ready_order.py	no	4		if (ask_witness("READY" + tail + " after=" + std::to_string(ready_base), reply) &&
@@ -602,7 +602,7 @@ default.node_link.release_ns	release_ns = 3'000'000'000	src/core/node_link.h:87	
 default.paxos.deadline_ms	deadline_ms = 3000 | deadline_ms = 1000 (2 places)	tools/paxos.h:256	PAXOS_BALLOTS	none	partial	4		
 default.replication.retain_bytes	retain_bytes = 1ull << 30	src/core/replication.h:144	REPLICATION	none	no	4		
 default.server.accept_loss	snc_server starts with accept_loss = false	tools/snc_server.cpp:483	none	none	no	4		
-default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	no	3		
+default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	partial	3		
 default.server.admin_port	snc_server starts with admin_port = 0	tools/snc_server.cpp:481	none	none	partial	3		
 default.server.cfg.expected_objects	snc_server starts with cfg.expected_objects = 1000000	tools/snc_server.cpp:476	none	none	no	none		
 default.server.cfg.init	snc_server starts with cfg.init = true	tools/snc_server.cpp:478	none	none	no	0		
@@ -729,7 +729,7 @@ enum.types.Status.E_LINEAGE	Status value E_LINEAGE = 19	include/snc/types.h:49	R
 enum.types.Status.E_MIGRATING	Status value E_MIGRATING = 18	include/snc/types.h:46	ROUTING	test_fail_closed.py test_migrate.cpp +5	no	5		
 enum.types.Status.E_MOVED	Status value E_MOVED = 16	include/snc/types.h:43	MIGRATION_FAIL_CLOSED	test_baseline_move.py test_cluster.cpp +3	no	5		
 enum.types.Status.E_NOT_FOUND	Status value E_NOT_FOUND = 1	include/snc/types.h:28	ROUTING	test_execute.cpp test_fail_closed.py +9	yes	1		
-enum.types.Status.E_NOT_OWNER	Status value E_NOT_OWNER = 14	include/snc/types.h:41	ROUTING	test_replication.cpp test_s1_admission.cpp	no	3		
+enum.types.Status.E_NOT_OWNER	Status value E_NOT_OWNER = 14	include/snc/types.h:41	ROUTING	test_replication.cpp test_s1_admission.cpp	yes	3		
 enum.types.Status.E_NO_MEMORY	Status value E_NO_MEMORY = 8	include/snc/types.h:35	ROUTING	none	no	1	AFR-R-25	
 enum.types.Status.E_OVERLOADED	Status value E_OVERLOADED = 9	include/snc/types.h:36	ROUTING	test_cluster.cpp test_create_ids.cpp +14	yes	1		
 enum.types.Status.E_REPLAYED_OLD	Status value E_REPLAYED_OLD = 13	include/snc/types.h:40	RETRIES	test_migrate.cpp test_replication.cpp +1	yes	3		
@@ -772,7 +772,7 @@ env.SNC_FOLLOWUP_INTAKE	environment variable SNC_FOLLOWUP_INTAKE	src/core/engine
 env.SNC_FOLLOWUP_WINDOW	environment variable SNC_FOLLOWUP_WINDOW	src/core/engine.cpp:615	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py	yes	3		
 env.SNC_HA_KEEP	environment variable SNC_HA_KEEP	tools/ha.h:395	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		
 env.SNC_LINK_HOLD_MAX	environment variable SNC_LINK_HOLD_MAX	src/core/engine.cpp:617	none	none	no	5		
-env.SNC_TRACE	environment variable SNC_TRACE	include/snc/trace.h:26	none	test_baseline_retry.py test_ha_caller.cpp +2	no	none		
+env.SNC_TRACE	environment variable SNC_TRACE	include/snc/trace.h:26	none	test_baseline_retry.py test_ha_caller.cpp +2	partial	none		
 env.SNC_XNODE_ACCOUNTING	environment variable SNC_XNODE_ACCOUNTING	src/core/engine.cpp:618	none	test_intake.cpp test_startup_errors.py	no	5		
 exit.ctl.0.authority-superblock-file-lease-lo-lease-49fc	ctl exits 0 after: authority superblock=%s file=%s lease_lo=%llu lease_hi=%llu next_lease=%llu high_water=%llu …missing	tools/snc_ctl.cpp:240	WAL_FORMAT_V1	none	no	none		
 exit.ctl.0.none-71f8	ctl exits 0 after: none	tools/snc_ctl.cpp:368	none	none	no	none		
@@ -841,8 +841,8 @@ exit.server.2.links-generation-min-takes-a-number-3a0b	server exits 2 after: --l
 exit.server.2.missing-value-for-22c7	server exits 2 after: missing value for %s	tools/snc_server.cpp:507	none	none	yes	1		
 exit.server.2.move-units-takes-on-or-off-3d2f	server exits 2 after: --move-units takes on or off	tools/snc_server.cpp:628	MIGRATION_FAIL_CLOSED	none	no	5		
 exit.server.2.pages-takes-4k-thp-or-hugetlb-083d	server exits 2 after: --pages takes 4k, thp or hugetlb	tools/snc_server.cpp:849	none	none	no	none		
-exit.server.2.rebind-authority-needs-data-dir-and-c334	server exits 2 after: --rebind-authority needs --data-dir and --lease-authority NEW	tools/snc_server.cpp:903	AFR_AUTHORITY_REFOUND	none	no	3		
-exit.server.2.rebind-authority-takes-old-new-f-784a	server exits 2 after: --rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)	tools/snc_server.cpp:808	AFR_AUTHORITY_REFOUND	none	no	3		
+exit.server.2.rebind-authority-needs-data-dir-and-c334	server exits 2 after: --rebind-authority needs --data-dir and --lease-authority NEW	tools/snc_server.cpp:903	AFR_AUTHORITY_REFOUND	none	yes	3		
+exit.server.2.rebind-authority-takes-old-new-f-784a	server exits 2 after: --rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)	tools/snc_server.cpp:808	AFR_AUTHORITY_REFOUND	none	yes	3		
 exit.server.2.rejoin-on-a-data-directory-with-434b	server exits 2 after: --rejoin on a data directory with no space needs --space-uuid (the space to rejoin)	tools/snc_server.cpp:1249	none	none	no	4		
 exit.server.2.rejoin-space-uuid-is-not-this-3e52	server exits 2 after: --rejoin: --space-uuid is not this data directory's space	tools/snc_server.cpp:1244	none	none	no	4		
 exit.server.2.rejoin-takes-standby-port-name-peer-9e2d	server exits 2 after: --rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED	tools/snc_server.cpp:828	REPLICATION	test_port_auth.py test_startup_errors.py	no	4		
@@ -856,9 +856,9 @@ exit.server.2.sb-placement-takes-unchecked-17b3	server exits 2 after: --sb-place
 exit.server.2.shards-takes-1-to-7daf	server exits 2 after: --shards takes 1 to %u	tools/snc_server.cpp:518	CPU_PLACEMENT_R1	test_startup_errors.py	yes	1		
 exit.server.2.snc-server-9fb7	server exits 2 after: snc_server: %s	tools/snc_server.cpp:898	none	test_fail_closed.py test_startup_errors.py	partial	1		
 exit.server.2.snc-server-async-replica-with-witness-ea9c	server exits 2 after: snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged writes (AFR-R-10)	tools/snc_server.cpp:924	CONTROL_PLANE	none	no	4		
-exit.server.2.snc-server-audit-dir-66cf	server exits 2 after: snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1168	none	none	no	3		
+exit.server.2.snc-server-audit-dir-66cf	server exits 2 after: snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1168	none	none	partial	3		
 exit.server.2.snc-server-audit-dir-holds-links-ee63	server exits 2 after: snc_server: --audit-dir %s holds --links-generation-file %s: AUDIT NAME could replace it	tools/snc_server.cpp:1193	CROSS_NODE_EXCHANGE_DESIGN	none	no	3		
-exit.server.2.snc-server-audit-dir-is-the-89c7	server exits 2 after: snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1177	none	none	no	3		
+exit.server.2.snc-server-audit-dir-is-the-89c7	server exits 2 after: snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1177	none	none	partial	3		
 exit.server.2.snc-server-binding-needs-tls-dir-619a	server exits 2 after: snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1101	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 exit.server.2.snc-server-cluster-refused-038d	server exits 2 after: snc_server: --cluster refused: %s	tools/snc_server.cpp:575	CLUSTER	test_startup_errors.py	no	5		
 exit.server.2.snc-server-cpus-would-give-shards-d9be	server exits 2 after: snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1069	CPU_PLACEMENT_R1	none	yes	1		
@@ -1070,8 +1070,8 @@ field.snc_server.GAUGES.ckpt_phase_age_ms	GAUGES field ckpt_phase_age_ms=%llu	to
 field.snc_server.GAUGES.ckpt_phase_name	GAUGES field ckpt_phase_name=%s	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.ckpt_seq	GAUGES field ckpt_seq=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_s6.py	yes	3		
 field.snc_server.GAUGES.committed_start_lsn	GAUGES field committed_start_lsn=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	yes	3		
-field.snc_server.GAUGES.consistent	GAUGES field consistent=%d	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	no	3		
-field.snc_server.GAUGES.shards	GAUGES field shards=%u	tools/snc_server.cpp:211	none	test_afr_r33.cpp test_baseline_ha.py +43	no	3		
+field.snc_server.GAUGES.consistent	GAUGES field consistent=%d	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	partial	3		
+field.snc_server.GAUGES.shards	GAUGES field shards=%u	tools/snc_server.cpp:211	none	test_afr_r33.cpp test_baseline_ha.py +43	yes	3		
 field.snc_server.GAUGES.sync_tokens_active	GAUGES field sync_tokens_active=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
 field.snc_server.GAUGES.sync_tokens_active_peak	GAUGES field sync_tokens_active_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
 field.snc_server.GAUGES.sync_tokens_grants	GAUGES field sync_tokens_grants=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
@@ -1083,27 +1083,27 @@ field.snc_server.GAUGES.sync_tokens_waiting	GAUGES field sync_tokens_waiting=%ll
 field.snc_server.GAUGES.sync_tokens_waiting_peak	GAUGES field sync_tokens_waiting_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	none	partial	3		
 field.snc_server.GAUGES.syncs_inflight	GAUGES field syncs_inflight=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp	partial	3		
 field.snc_server.GAUGES.syncs_inflight_peak	GAUGES field syncs_inflight_peak=%llu	tools/snc_server.cpp:222	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp	yes	3		
-field.snc_server.GAUGES.wal_flush_age_ms	GAUGES field wal_flush_age_ms=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	no	3		
+field.snc_server.GAUGES.wal_flush_age_ms	GAUGES field wal_flush_age_ms=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.wal_replay_records	GAUGES field wal_replay_records=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
-field.snc_server.HEALTH.adm_accept_fail	HEALTH field adm_accept_fail=%llu	tools/snc_server.cpp:1915	HEALTH_DECOUPLING	test_health_baseline.py test_port_auth_admin.py	no	3		
-field.snc_server.HEALTH.adm_busy	HEALTH field adm_busy=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	no	3		
-field.snc_server.HEALTH.adm_evicted	HEALTH field adm_evicted=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py +2	no	3		
-field.snc_server.HEALTH.adm_half	HEALTH field adm_half=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	no	3		
-field.snc_server.HEALTH.adm_half_hw	HEALTH field adm_half_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_port_auth_admin.py	no	3		
-field.snc_server.HEALTH.adm_keep_full	HEALTH field adm_keep_full=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	no	3		
-field.snc_server.HEALTH.adm_keep_ok	HEALTH field adm_keep_ok=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	no	3		
-field.snc_server.HEALTH.adm_kept	HEALTH field adm_kept=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	no	3		
-field.snc_server.HEALTH.adm_kept_evicted	HEALTH field adm_kept_evicted=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	no	3		
-field.snc_server.HEALTH.adm_kept_idle_closed	HEALTH field adm_kept_idle_closed=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	no	3		
-field.snc_server.HEALTH.adm_kept_proto	HEALTH field adm_kept_proto=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	no	3		
-field.snc_server.HEALTH.adm_out	HEALTH field adm_out=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	no	3		
-field.snc_server.HEALTH.adm_out_hw	HEALTH field adm_out_hw=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	no	3		
-field.snc_server.HEALTH.adm_q	HEALTH field adm_q=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	no	3		
-field.snc_server.HEALTH.adm_q_hw	HEALTH field adm_q_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	no	3		
-field.snc_server.HEALTH.adm_timeouts	HEALTH field adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	no	3		
-field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	no	3		
-field.snc_server.HEALTH.adm_write_failed	HEALTH field adm_write_failed=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	no	3		
-field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	no	3		
+field.snc_server.HEALTH.adm_accept_fail	HEALTH field adm_accept_fail=%llu	tools/snc_server.cpp:1915	HEALTH_DECOUPLING	test_health_baseline.py test_port_auth_admin.py	partial	3		
+field.snc_server.HEALTH.adm_busy	HEALTH field adm_busy=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
+field.snc_server.HEALTH.adm_evicted	HEALTH field adm_evicted=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py +2	partial	3		
+field.snc_server.HEALTH.adm_half	HEALTH field adm_half=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	partial	3		
+field.snc_server.HEALTH.adm_half_hw	HEALTH field adm_half_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_port_auth_admin.py	partial	3		
+field.snc_server.HEALTH.adm_keep_full	HEALTH field adm_keep_full=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	partial	3		
+field.snc_server.HEALTH.adm_keep_ok	HEALTH field adm_keep_ok=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
+field.snc_server.HEALTH.adm_kept	HEALTH field adm_kept=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
+field.snc_server.HEALTH.adm_kept_evicted	HEALTH field adm_kept_evicted=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
+field.snc_server.HEALTH.adm_kept_idle_closed	HEALTH field adm_kept_idle_closed=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	partial	3		
+field.snc_server.HEALTH.adm_kept_proto	HEALTH field adm_kept_proto=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	partial	3		
+field.snc_server.HEALTH.adm_out	HEALTH field adm_out=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_out_hw	HEALTH field adm_out_hw=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_q	HEALTH field adm_q=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	partial	3		
+field.snc_server.HEALTH.adm_q_hw	HEALTH field adm_q_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	partial	3		
+field.snc_server.HEALTH.adm_timeouts	HEALTH field adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	partial	3		
+field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_write_failed	HEALTH field adm_write_failed=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
 field.snc_server.HEALTH.cert_days	HEALTH field cert_days=%ld	tools/snc_server.cpp:1926	HEALTH_DECOUPLING	test_port_auth.py test_port_auth_admin.py +1	no	4		
 field.snc_server.HEALTH.ckpt	HEALTH field ckpt=%s	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	partial	3		
 field.snc_server.HEALTH.ckpt_age_ms	HEALTH field ckpt_age_ms=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_ckpt_failover.py test_gauges_admin.py	partial	3		
@@ -1122,11 +1122,11 @@ field.snc_server.HEALTH.ckpt_sync_waiting	HEALTH field ckpt_sync_waiting=%llu	to
 field.snc_server.HEALTH.ckpt_sync_writes	HEALTH field ckpt_sync_writes=%llu	tools/snc_server.cpp:1880	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 field.snc_server.HEALTH.epoch	HEALTH field epoch=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_baseline_move.py test_cluster.cpp +14	no	5		
 field.snc_server.HEALTH.leases	HEALTH field leases=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_cluster.cpp test_control.py +14	yes	3		
-field.snc_server.HEALTH.main_ms	HEALTH field main_ms=%llu	tools/snc_server.cpp:1827	HEALTH_DECOUPLING	test_baseline_ha.py test_gauges_admin.py +1	no	3		
+field.snc_server.HEALTH.main_ms	HEALTH field main_ms=%llu	tools/snc_server.cpp:1827	HEALTH_DECOUPLING	test_baseline_ha.py test_gauges_admin.py +1	partial	3		
 field.snc_server.HEALTH.role	HEALTH field role=%c	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r33.py test_async_failover.py +30	partial	3		
-field.snc_server.HEALTH.shards	HEALTH field shards=%u	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r33.cpp test_baseline_ha.py +43	partial	3		
-field.snc_server.HEALTH.stall_ms	HEALTH field stall_ms=%llu	tools/snc_server.cpp:1822	HEALTH_DECOUPLING	test_afr_r33.py test_gauges_admin.py +2	no	3		
-field.snc_server.HEALTH.stall_shard	HEALTH field stall_shard=%u	tools/snc_server.cpp:1822	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	no	3		
+field.snc_server.HEALTH.shards	HEALTH field shards=%u	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r33.cpp test_baseline_ha.py +43	yes	3		
+field.snc_server.HEALTH.stall_ms	HEALTH field stall_ms=%llu	tools/snc_server.cpp:1822	HEALTH_DECOUPLING	test_afr_r33.py test_gauges_admin.py +2	yes	3		
+field.snc_server.HEALTH.stall_shard	HEALTH field stall_shard=%u	tools/snc_server.cpp:1822	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
 field.snc_server.HEALTH.term	HEALTH field term=%llu	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r42.cpp test_backup_restore.py +25	partial	3		
 field.snc_server.HEALTH.uuid	HEALTH field uuid=%s	tools/snc_server.cpp:1802	HEALTH_DECOUPLING	test_afr_r33.cpp test_afr_r42.cpp +18	yes	3		
 field.snc_server.RESOURCES.blocked	RESOURCES field blocked=%u	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +7	no	4		
@@ -1138,16 +1138,16 @@ field.snc_server.RESOURCES.disk_queued_hwm	RESOURCES field disk_queued_hwm=%llu	
 field.snc_server.RESOURCES.disk_readers	RESOURCES field disk_readers=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py +1	no	4		
 field.snc_server.RESOURCES.disk_started	RESOURCES field disk_started=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py +1	no	4		
 field.snc_server.RESOURCES.disk_stopped_on_cancel	RESOURCES field disk_stopped_on_cancel=%llu	tools/snc_server.cpp:2152	none	test_baseline_retry.py test_gauges_admin.py	no	4		
-field.snc_server.RESOURCES.emits_held	RESOURCES field emits_held=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	no	3		
+field.snc_server.RESOURCES.emits_held	RESOURCES field emits_held=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	partial	3		
 field.snc_server.RESOURCES.emits_in_flight	RESOURCES field emits_in_flight=%llu	tools/snc_server.cpp:2152	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_create_ids.cpp +6	partial	3		
-field.snc_server.RESOURCES.heap_live	RESOURCES field heap_live=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	no	3		
-field.snc_server.RESOURCES.hwm_kb	RESOURCES field hwm_kb=%ld	tools/snc_server.cpp:2152	none	test_gauges_admin.py	no	3		
-field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	no	3		
+field.snc_server.RESOURCES.heap_live	RESOURCES field heap_live=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+field.snc_server.RESOURCES.hwm_kb	RESOURCES field hwm_kb=%ld	tools/snc_server.cpp:2152	none	test_gauges_admin.py	partial	3		
+field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	partial	3		
 field.snc_server.RESOURCES.repl_retained	RESOURCES field repl_retained=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	no	4		
-field.snc_server.RESOURCES.rss_kb	RESOURCES field rss_kb=%ld	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	no	3		
-field.snc_server.RESOURCES.waiters	RESOURCES field waiters=%llu	tools/snc_server.cpp:2152	none	test_backup_restore.py test_baseline_ha.py +3	no	3		
-field.snc_server.RESOURCES.wal_unacked	RESOURCES field wal_unacked=%llu	tools/snc_server.cpp:2152	none	test_afr_r33.py test_backup_restore.py +5	no	3		
-field.snc_server.RESOURCES.wal_undurable	RESOURCES field wal_undurable=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	no	3		
+field.snc_server.RESOURCES.rss_kb	RESOURCES field rss_kb=%ld	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	partial	3		
+field.snc_server.RESOURCES.waiters	RESOURCES field waiters=%llu	tools/snc_server.cpp:2152	none	test_backup_restore.py test_baseline_ha.py +3	partial	3		
+field.snc_server.RESOURCES.wal_unacked	RESOURCES field wal_unacked=%llu	tools/snc_server.cpp:2152	none	test_afr_r33.py test_backup_restore.py +5	partial	3		
+field.snc_server.RESOURCES.wal_undurable	RESOURCES field wal_undurable=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
 field.snc_server.STATUS.achievable	STATUS field achievable=%s	tools/snc_server.cpp:2115	AFR_TWO_COPY_DEFAULT	test_two_copy.py	no	4		
 field.snc_server.STATUS.blocked	STATUS field blocked=%u	tools/snc_server.cpp:2115	none	test_baseline_ha.py test_baseline_retry.py +7	no	4		
 field.snc_server.STATUS.degraded	STATUS field degraded=%u	tools/snc_server.cpp:2115	none	test_afr_r33.py test_backup_restore.py +15	no	4		
@@ -1158,12 +1158,12 @@ field.snc_server.STATUS.min_copies	STATUS field min_copies=%d	tools/snc_server.c
 field.snc_server.STATUS.proven	STATUS field proven=%d	tools/snc_server.cpp:2115	none	test_ckpt_failover.py test_fail_closed.py +11	no	4		
 field.snc_server.STATUS.reduced	STATUS field reduced=%d	tools/snc_server.cpp:2115	AFR_TWO_COPY_DEFAULT	test_two_copy.py	no	4		
 field.snc_server.STATUS.role	STATUS field role=%c	tools/snc_server.cpp:2115	none	test_afr_r33.py test_async_failover.py +30	partial	3		
-field.snc_server.STATUS.shards	STATUS field shards=%u	tools/snc_server.cpp:2115	none	test_afr_r33.cpp test_baseline_ha.py +43	partial	3		
+field.snc_server.STATUS.shards	STATUS field shards=%u	tools/snc_server.cpp:2115	none	test_afr_r33.cpp test_baseline_ha.py +43	yes	3		
 field.snc_server.STATUS.term	STATUS field term=%llu	tools/snc_server.cpp:2115	none	test_afr_r42.cpp test_backup_restore.py +25	partial	3		
 field.snc_server.STATUS.unproven	STATUS field unproven=%llu	tools/snc_server.cpp:2115	none	test_fail_closed.py test_gauges_admin.py +4	no	5		
 field.snc_server.STATUS.uuid	STATUS field uuid=%s	tools/snc_server.cpp:2115	none	test_afr_r33.cpp test_afr_r42.cpp +18	yes	3		
-field.snc_server.STATUS.writes_waiting	STATUS field writes_waiting=%llu	tools/snc_server.cpp:2115	none	test_two_copy.py	no	3		
-file..audit-	file or directory .audit-	tools/snc_server.cpp:339	none	none	no	3		
+field.snc_server.STATUS.writes_waiting	STATUS field writes_waiting=%llu	tools/snc_server.cpp:2115	none	test_two_copy.py	partial	3		
+file..audit-	file or directory .audit-	tools/snc_server.cpp:339	none	none	partial	3		
 file..lock	file or directory .lock	src/core/links_generation.cpp:70	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 file..stale-	file or directory .stale-	tools/snc_server.cpp:1328	none	test_promote_guard.py	no	4		
 file..tmp	file or directory .tmp (7 places)	src/core/engine.cpp:206	none	test_cluster.cpp test_migrate.cpp +1	no	0		
@@ -1248,7 +1248,7 @@ flag.server.--objects	snc_server --objects	tools/snc_server.cpp:534	none	test_af
 flag.server.--pages	snc_server --pages	tools/snc_server.cpp:842	none	none	no	none		
 flag.server.--pending-budget	snc_server --pending-budget (2 places)	tools/snc_server.cpp:653	S1_ADMISSION	none	yes	1		
 flag.server.--port	snc_server --port	tools/snc_server.cpp:524	none	test_afr_r33.py test_async_failover.py +39	yes	1		
-flag.server.--rebind-authority	snc_server --rebind-authority	tools/snc_server.cpp:792	AFR_AUTHORITY_REFOUND	test_refound_state.py	no	3		
+flag.server.--rebind-authority	snc_server --rebind-authority	tools/snc_server.cpp:792	AFR_AUTHORITY_REFOUND	test_refound_state.py	yes	3		
 flag.server.--rejoin	snc_server --rejoin	tools/snc_server.cpp:814	none	test_backup_restore.py test_baseline_retry.py +11	no	4		
 flag.server.--replica-of	snc_server --replica-of	tools/snc_server.cpp:539	REPLICATION	test_afr_r33.py test_async_failover.py +18	no	4		
 flag.server.--replica-retain-mib	snc_server --replica-retain-mib	tools/snc_server.cpp:835	REPLICATION	test_baseline_retry.py test_proven.py +2	no	4		
@@ -1351,7 +1351,7 @@ gauge.ckpt_writes_inflight	GAUGES field ckpt_writes_inflight	include/snc/gauges.
 gauge.ckpt_writes_inflight_peak	GAUGES field ckpt_writes_inflight_peak	include/snc/gauges.h:289	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.emits_now	GAUGES field emits_now	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_baseline_ha.py test_gauges_admin.py +1	yes	3		
 gauge.emits_peak	GAUGES field emits_peak	include/snc/gauges.h:284	FOLLOWUP_INTAKE_DESIGN	test_gauges_admin.py test_s6.py	partial	3		
-gauge.gather_overloaded	GAUGES field gather_overloaded	include/snc/gauges.h:282	none	test_gauges_admin.py	partial	3		
+gauge.gather_overloaded	GAUGES field gather_overloaded	include/snc/gauges.h:282	none	test_gauges_admin.py	yes	3		
 gauge.index_pending	GAUGES field index_pending	include/snc/gauges.h:325	AFR_R36_INDEX_DESIGN	none	partial	3		
 gauge.intake_exchange_budget	GAUGES field intake_exchange_budget	include/snc/gauges.h:304	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
 gauge.intake_exchange_gate	GAUGES field intake_exchange_gate	include/snc/gauges.h:303	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	yes	3		
@@ -1386,31 +1386,31 @@ gauge.intake_window_outstanding	GAUGES field intake_window_outstanding	include/s
 gauge.intake_window_waits	GAUGES field intake_window_waits	include/snc/gauges.h:307	none	test_gauges_admin.py	partial	3		
 gauge.link_accounting_refusals	GAUGES field link_accounting_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode.cpp	no	5		
 gauge.link_version_refusals	GAUGES field link_version_refusals	include/snc/gauges.h:324	none	test_gauges_admin.py test_xnode_proc.py	no	5		
-gauge.pending_now	GAUGES field pending_now	include/snc/gauges.h:292	none	test_baseline_ha.py test_gauges_admin.py	no	3		
-gauge.pending_peak	GAUGES field pending_peak	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	no	3		
-gauge.published_ns	GAUGES field published_ns	include/snc/gauges.h:326	none	test_baseline_ha.py test_gauges.cpp +1	no	3		
+gauge.pending_now	GAUGES field pending_now	include/snc/gauges.h:292	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.pending_peak	GAUGES field pending_peak	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	yes	3		
+gauge.published_ns	GAUGES field published_ns	include/snc/gauges.h:326	none	test_baseline_ha.py test_gauges.cpp +1	partial	3		
 gauge.refused_followup	GAUGES field refused_followup	include/snc/gauges.h:282	FOLLOWUP_INTAKE_DESIGN	test_gauges.cpp test_gauges_admin.py +2	yes	3		
-gauge.refused_pending	GAUGES field refused_pending	include/snc/gauges.h:292	none	test_create_ids.cpp test_gauges_admin.py +2	no	3		
-gauge.refused_replay	GAUGES field refused_replay	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	partial	3		
+gauge.refused_pending	GAUGES field refused_pending	include/snc/gauges.h:292	none	test_create_ids.cpp test_gauges_admin.py +2	yes	3		
+gauge.refused_replay	GAUGES field refused_replay	include/snc/gauges.h:292	none	test_gauges_admin.py test_s1_admission.cpp	yes	3		
 gauge.refused_ring	GAUGES field refused_ring	include/snc/gauges.h:282	none	test_create_ids.cpp test_gauges.cpp +3	yes	3		
 gauge.refused_waiter	GAUGES field refused_waiter	include/snc/gauges.h:282	none	test_gauges_admin.py test_intake.cpp +1	yes	3		
-gauge.refused_wal_buffer	GAUGES field refused_wal_buffer	include/snc/gauges.h:282	none	test_gauges_admin.py test_intake.cpp +1	no	3		
-gauge.waiter_bytes_now	GAUGES field waiter_bytes_now	include/snc/gauges.h:283	none	test_gauges_admin.py	no	3		
-gauge.waiter_bytes_peak	GAUGES field waiter_bytes_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	no	3		
-gauge.waiters_now	GAUGES field waiters_now	include/snc/gauges.h:283	none	test_baseline_ha.py test_gauges_admin.py	no	3		
-gauge.waiters_peak	GAUGES field waiters_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	no	3		
-gauge.wal_active_bytes_now	GAUGES field wal_active_bytes_now	include/snc/gauges.h:285	none	test_baseline_ha.py test_gauges_admin.py	no	3		
-gauge.wal_active_bytes_peak	GAUGES field wal_active_bytes_peak	include/snc/gauges.h:285	none	test_gauges_admin.py	no	3		
+gauge.refused_wal_buffer	GAUGES field refused_wal_buffer	include/snc/gauges.h:282	none	test_gauges_admin.py test_intake.cpp +1	yes	3		
+gauge.waiter_bytes_now	GAUGES field waiter_bytes_now	include/snc/gauges.h:283	none	test_gauges_admin.py	partial	3		
+gauge.waiter_bytes_peak	GAUGES field waiter_bytes_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	partial	3		
+gauge.waiters_now	GAUGES field waiters_now	include/snc/gauges.h:283	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.waiters_peak	GAUGES field waiters_peak	include/snc/gauges.h:283	none	test_gauges.cpp test_gauges_admin.py	yes	3		
+gauge.wal_active_bytes_now	GAUGES field wal_active_bytes_now	include/snc/gauges.h:285	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+gauge.wal_active_bytes_peak	GAUGES field wal_active_bytes_peak	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
 gauge.wal_buffer_cap_bytes	GAUGES field wal_buffer_cap_bytes	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
-gauge.wal_direct	GAUGES field wal_direct	include/snc/gauges.h:285	none	test_gauges.cpp test_gauges_admin.py +1	no	3	AFR-R-54	
-gauge.wal_durable_lsn	GAUGES field wal_durable_lsn	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py +1	no	3		
-gauge.wal_flush_ewma_us	GAUGES field wal_flush_ewma_us	include/snc/gauges.h:286	none	test_gauges_admin.py test_s6.py	no	3		
-gauge.wal_flush_max_us	GAUGES field wal_flush_max_us	include/snc/gauges.h:287	none	test_gauges_admin.py	no	3		
-gauge.wal_flush_since_ns	GAUGES field wal_flush_since_ns	include/snc/gauges.h:287	none	test_gauges_admin.py	no	3		
-gauge.wal_flushes	GAUGES field wal_flushes	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	no	3		
+gauge.wal_direct	GAUGES field wal_direct	include/snc/gauges.h:285	none	test_gauges.cpp test_gauges_admin.py +1	yes	3	AFR-R-54	
+gauge.wal_durable_lsn	GAUGES field wal_durable_lsn	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py +1	yes	3		
+gauge.wal_flush_ewma_us	GAUGES field wal_flush_ewma_us	include/snc/gauges.h:286	none	test_gauges_admin.py test_s6.py	partial	3		
+gauge.wal_flush_max_us	GAUGES field wal_flush_max_us	include/snc/gauges.h:287	none	test_gauges_admin.py	partial	3		
+gauge.wal_flush_since_ns	GAUGES field wal_flush_since_ns	include/snc/gauges.h:287	none	test_gauges_admin.py	partial	3		
+gauge.wal_flushes	GAUGES field wal_flushes	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
 gauge.wal_next_lsn	GAUGES field wal_next_lsn	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges.cpp +3	yes	3		
-gauge.wal_present	GAUGES field wal_present	include/snc/gauges.h:285	none	test_gauges_admin.py	no	3		
-gauge.wal_undurable	GAUGES field wal_undurable	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	no	3		
+gauge.wal_present	GAUGES field wal_present	include/snc/gauges.h:285	none	test_gauges_admin.py	yes	3		
+gauge.wal_undurable	GAUGES field wal_undurable	include/snc/gauges.h:286	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
 gauge.xnode_accounting	GAUGES field xnode_accounting	include/snc/gauges.h:311	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 gauge.xnode_bind_mismatch	GAUGES field xnode_bind_mismatch	include/snc/gauges.h:315	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py	no	5		
 gauge.xnode_bindings	GAUGES field xnode_bindings	include/snc/gauges.h:314	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode_proc.py	no	5		
@@ -1511,7 +1511,7 @@ guarantee.AFR-G-38	A placement epoch is adopted node-wide before any state-drive
 guarantee.AFR-G-39	The control plane validates every placement value it decides (well-formed, consistent with membership); an invalid value is refused, never chosen.	docs/SNC_GUARANTEES.md:215	AFR-G-39	none	no	5		
 guarantee.AFR-G-40	Authentication. Every network endpoint authenticates its peer (a cluster member, a client or an operator principal) before acting on any request; an unauthenticated request changes no state and discloses nothing beyond what G-41 allows.	docs/SNC_GUARANTEES.md:223	AFR-G-40	none	no	4		
 guarantee.AFR-G-41	State-changing management operations (promotion, slot moves, placement changes, debug faults) and data-disclosing operations (seed transfer, MOVE HAVE, MOVE EXPORT, audit output) require an authorized principal; only non-sensitive status is separable and may be exposed more widely.	docs/SNC_GUARANTEES.md:225	AFR-G-41	none	no	4		
-guarantee.AFR-G-42	No management operation writes to a caller-chosen file-system path.	docs/SNC_GUARANTEES.md:226	AFR-G-42	none	no	3		
+guarantee.AFR-G-42	No management operation writes to a caller-chosen file-system path.	docs/SNC_GUARANTEES.md:226	AFR-G-42	none	yes	3		
 guarantee.AFR-G-43	Every listener binds only the addresses it is configured for; the default is loopback; wider exposure needs an explicit flag.	docs/SNC_GUARANTEES.md:227	AFR-G-43	none	no	4		
 guarantee.AFR-G-44	State-changing management actions are recorded in a durable, tamper-evident audit trail with principal, time, target and outcome.	docs/SNC_GUARANTEES.md:228	AFR-G-44	none	no	3		
 guarantee.AFR-G-45	Every buffer or queue that a network peer or client can grow is bounded; overload yields a retryable refusal or a bounded wait, never unbounded memory growth or a crash.	docs/SNC_GUARANTEES.md:240	AFR-G-45	none	partial	1		
@@ -1655,7 +1655,7 @@ refuse.engine.engine-start-restart-is-not-supported-f704	Engine::start: restart 
 refuse.engine.follow-up-intake-exchange-budget-must-87ed	follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)	src/core/engine.cpp:627	CROSS_NODE_EXCHANGE_DESIGN	none	partial	5		
 refuse.engine.follow-up-intake-followup-wal-cap-23ed	follow-up intake: followup_wal_cap_bytes must be at least wal_buffer_budget_bytes + R	src/core/engine.cpp:633	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 refuse.engine.legacy-data-directory-no-role-file-113f	legacy data directory …: no role file and no role tracking (written by a binary from before role files), so it may hold a standby's prefix and does not start as a primary. Start it once with --standby [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's own disk (checked against the group's other members, then started through the start barrier)	src/core/engine.cpp:1235	LEGACY_ROLE	none	no	4		
-refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:601	none	none	no	3		
+refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:601	none	none	yes	3		
 refuse.engine.no-mint-lease-block-from-the-1553	no mint lease block from the lease authority	src/core/engine.cpp:2527	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.no-named-lease-authority-an-snc-781e	no named lease authority: an SNC node mints only from lease blocks of the lease authority it names (--lease-authority)	src/core/engine.cpp:798	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.no-valid-snc-superblock-in-data-bcd0	no valid SNC superblock in … (data present: refusing to initialize, spec C13)… (start with init to create it)	src/core/engine.cpp:1160	WAL_FORMAT_V1	none	partial	0		
@@ -1665,8 +1665,8 @@ refuse.engine.promote-no-linearizable-placement-read-start-3115	promote: no line
 refuse.engine.promote-not-a-running-standby-89dd	promote: not a running standby (2 places)	src/core/engine.cpp:1812	REPLICATION	none	no	4		
 refuse.engine.promote-term-is-not-the-one-9156	promote: term … is not the one after this node's,	src/core/engine.cpp:1822	AFR_R60_Owner_Decision	test_lifecycle.cpp	no	4		
 refuse.engine.promote-this-standby-never-verified-its-6f36	promote: this standby never verified its lease authority with a primary (no handshake or seed): not promoted	src/core/engine.cpp:1845	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	no	4		
-refuse.engine.rebind-authority-this-directory-records-another-f08e	--rebind-authority: this directory records another lease authority	src/core/engine.cpp:2511	AFR_AUTHORITY_REFOUND	none	no	3		
-refuse.engine.rebind-authority-this-directory-used-leases-c924	--rebind-authority: this directory used leases above the refound floor: reseed it	src/core/engine.cpp:2517	AFR_AUTHORITY_REFOUND	none	no	3		
+refuse.engine.rebind-authority-this-directory-records-another-f08e	--rebind-authority: this directory records another lease authority	src/core/engine.cpp:2511	AFR_AUTHORITY_REFOUND	none	yes	3		
+refuse.engine.rebind-authority-this-directory-used-leases-c924	--rebind-authority: this directory used leases above the refound floor: reseed it	src/core/engine.cpp:2517	AFR_AUTHORITY_REFOUND	none	yes	3		
 refuse.engine.seed-from-has-data-but-no-7868	seed_from: … has data but no superblock; clear it first	src/core/engine.cpp:1148	WAL_FORMAT_V1	none	no	4		
 refuse.engine.snc-ckpt-io-must-be-legacy-6e83	SNC_CKPT_IO must be legacy or dsync	src/core/engine.cpp:576	CORE_CONTRACTS 13A	test_startup_errors.py	no	exempt		
 refuse.engine.snc-ckpt-sync-tokens-must-be-c5a2	SNC_CKPT_SYNC_TOKENS must be 0..256	src/core/engine.cpp:586	CORE_CONTRACTS 13A	test_startup_errors.py	yes	2		
@@ -1799,8 +1799,8 @@ refuse.snc_server.links-generation-min-takes-a-number-3a0b	--links-generation-mi
 refuse.snc_server.missing-value-for-22c7	missing value for %s	tools/snc_server.cpp:506	none	none	yes	1		
 refuse.snc_server.move-units-takes-on-or-off-3d2f	--move-units takes on or off	tools/snc_server.cpp:627	MIGRATION_FAIL_CLOSED	none	no	5		
 refuse.snc_server.pages-takes-4k-thp-or-hugetlb-083d	--pages takes 4k, thp or hugetlb	tools/snc_server.cpp:848	none	none	no	none		
-refuse.snc_server.rebind-authority-needs-data-dir-and-c334	--rebind-authority needs --data-dir and --lease-authority NEW	tools/snc_server.cpp:902	AFR_AUTHORITY_REFOUND	none	no	3		
-refuse.snc_server.rebind-authority-takes-old-new-f-784a	--rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)	tools/snc_server.cpp:807	AFR_AUTHORITY_REFOUND	none	no	3		
+refuse.snc_server.rebind-authority-needs-data-dir-and-c334	--rebind-authority needs --data-dir and --lease-authority NEW	tools/snc_server.cpp:902	AFR_AUTHORITY_REFOUND	none	yes	3		
+refuse.snc_server.rebind-authority-takes-old-new-f-784a	--rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)	tools/snc_server.cpp:807	AFR_AUTHORITY_REFOUND	none	yes	3		
 refuse.snc_server.rejoin-not-starting-dc52	rejoin: %s; not starting	tools/snc_server.cpp:1266	none	none	no	4		
 refuse.snc_server.rejoin-on-a-data-directory-with-434b	--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)	tools/snc_server.cpp:1248	none	none	no	4		
 refuse.snc_server.rejoin-space-uuid-is-not-this-3e52	--rejoin: --space-uuid is not this data directory's space	tools/snc_server.cpp:1243	none	none	no	4		
@@ -1826,9 +1826,9 @@ refuse.snc_server.shards-takes-1-to-7daf	--shards takes 1 to %u	tools/snc_server
 refuse.snc_server.snc-server-9fb7	snc_server: %s	tools/snc_server.cpp:897	none	test_fail_closed.py test_startup_errors.py	partial	1		
 refuse.snc_server.snc-server-ambiguous-identity-of-witnesses-ee4e	snc_server: ambiguous identity: %zu of %zu witnesses dial neither or both of their nodes at this node's admin endpoint (--admin-endpoint); not starting	tools/snc_server.cpp:1428	CONTROL_PLANE	none	no	4		
 refuse.snc_server.snc-server-async-replica-with-witness-ea9c	snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged writes (AFR-R-10)	tools/snc_server.cpp:922	CONTROL_PLANE	none	no	4		
-refuse.snc_server.snc-server-audit-dir-66cf	snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1167	none	none	no	3		
+refuse.snc_server.snc-server-audit-dir-66cf	snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1167	none	none	partial	3		
 refuse.snc_server.snc-server-audit-dir-holds-links-ee63	snc_server: --audit-dir %s holds --links-generation-file %s: AUDIT NAME could replace it	tools/snc_server.cpp:1191	CROSS_NODE_EXCHANGE_DESIGN	none	no	3		
-refuse.snc_server.snc-server-audit-dir-is-the-89c7	snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1175	none	none	no	3		
+refuse.snc_server.snc-server-audit-dir-is-the-89c7	snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1175	none	none	partial	3		
 refuse.snc_server.snc-server-binding-needs-tls-dir-619a	snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1099	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 refuse.snc_server.snc-server-cluster-refused-038d	snc_server: --cluster refused: %s	tools/snc_server.cpp:574	CLUSTER	test_startup_errors.py	no	5		
 refuse.snc_server.snc-server-cpus-would-give-shards-d9be	snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1067	CPU_PLACEMENT_R1	none	yes	1		
@@ -2018,10 +2018,10 @@ reply.snc_ctl.the-leases-id-in-is-not-4031	the leases ID in … is …, not --fr
 reply.snc_ctl.version-must-be-above-leases-chosen-94e4	--version must be above … (leases chosen, open, accepted)	tools/snc_ctl.cpp:280	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
 reply.snc_ctl.version-must-be-below-2-63-9559	--version must be below 2^63 (room for the instances after it)	tools/snc_ctl.cpp:281	none	none	no	none		
 reply.snc_server.ambiguous-identity-witness-dials-neither-or-1777	ambiguous identity: witness …:… dials neither or both of its nodes at this node's admin endpoint (--admin-endpoint)	tools/snc_server.cpp:418	CONTROL_PLANE	none	no	4		
-reply.snc_server.audit-da1d	AUDIT … … … … …	tools/snc_server.cpp:359	none	none	no	3		
+reply.snc_server.audit-da1d	AUDIT … … … … …	tools/snc_server.cpp:359	none	none	partial	3		
 reply.snc_server.no-another-space-5606	NO another space	tools/snc_server.cpp:2188	none	none	no	4		
-reply.snc_server.no-audit-name-is-a-file-286e	NO AUDIT NAME is a file name in --audit-dir: 1-128 of A-Z a-z 0-9 . _ - and no leading '.'	tools/snc_server.cpp:300	none	none	no	3		
-reply.snc_server.no-audit-name-needs-audit-dir-2300	NO AUDIT NAME needs --audit-dir on this node	tools/snc_server.cpp:298	none	none	no	3		
+reply.snc_server.no-audit-name-is-a-file-286e	NO AUDIT NAME is a file name in --audit-dir: 1-128 of A-Z a-z 0-9 . _ - and no leading '.'	tools/snc_server.cpp:300	none	none	yes	3		
+reply.snc_server.no-audit-name-needs-audit-dir-2300	NO AUDIT NAME needs --audit-dir on this node	tools/snc_server.cpp:298	none	none	partial	3		
 reply.snc_server.no-cannot-write-b34b	NO cannot write …: (2 places)	tools/snc_server.cpp:343	none	none	no	3		
 reply.snc_server.no-cannot-write-not-a-regular-7d9f	NO cannot write …: not a regular file	tools/snc_server.cpp:328	none	none	no	3		
 reply.snc_server.no-debug-accept-hold-ms-f446	NO DEBUG ACCEPT-HOLD <ms>	tools/snc_server.cpp:1999	none	none	no	none		
@@ -2029,7 +2029,7 @@ reply.snc_server.no-debug-ckpt-hold-commit-sync-dac9	NO DEBUG CKPT-HOLD commit|s
 reply.snc_server.no-debug-move-stop-admit-check-1d8e	NO DEBUG MOVE-STOP <admit|check|put|scan|drop|stage|reply> <unit> hold:MS|crash	tools/snc_server.cpp:2082	MIGRATION_FAIL_CLOSED	none	no	none		
 reply.snc_server.no-debug-stall-shard-ms-935e	NO DEBUG STALL <shard> <ms>	tools/snc_server.cpp:1973	none	none	no	none		
 reply.snc_server.no-gauges-shard-needed-above-8-0cde	NO GAUGES <shard> needed above 8 shards, shard <	tools/snc_server.cpp:198	none	none	no	3		
-reply.snc_server.no-gauges-shard-shard-d136	NO GAUGES [shard], shard <	tools/snc_server.cpp:202	none	none	no	3		
+reply.snc_server.no-gauges-shard-shard-d136	NO GAUGES [shard], shard <	tools/snc_server.cpp:202	none	none	yes	3		
 reply.snc_server.no-held-debug-promote-hold-e846	NO held (DEBUG PROMOTE-HOLD)	tools/snc_server.cpp:2189	REPLICATION	none	no	none		
 reply.snc_server.no-not-a-standby-5046	NO not a standby	tools/snc_server.cpp:2168	REPLICATION	none	partial	4		
 reply.snc_server.no-not-running-073e	NO not running (2 places)	tools/snc_server.cpp:1979	none	none	no	1		
@@ -2139,7 +2139,7 @@ status.shard.record_session	record_session uses, in order: OK	src/core/shard.cpp
 status.shard.refuse_moved	refuse_moved uses, in order: E_MOVED	src/core/shard.cpp:141	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.refuse_standby	refuse_standby uses, in order: E_STANDBY	src/core/shard.cpp:133	REPLICATION	none	no	4		
 status.shard.refuse_unserved	refuse_unserved uses, in order: E_MOVED E_MIGRATING	src/core/shard.cpp:154	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:927	ROUTING	none	no	3		
+status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:927	ROUTING	none	yes	3		
 status.shard.replay_if_seen	replay_if_seen uses, in order: E_BAD_ARGS E_SESSION_EXPIRED E_BAD_ARGS E_REPLAYED_OLD E_OVERLOADED	src/core/shard.cpp:1247	RETRIES	test_retry_refund.py	yes	3		
 status.shard.reseal_slot	reseal_slot uses, in order: E_STANDBY OK OK	src/core/shard.cpp:4276	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.reserve	reserve uses, in order: E_TOO_LARGE E_NO_MEMORY OK	src/core/shard.cpp:3131	S1_ADMISSION	none	no	1		
@@ -2175,13 +2175,13 @@ text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:
 text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:406	TRANSFERS	none	no	3		
 text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:400	TRANSFERS	none	no	3		
 text.admin_loop.admin-d033	admin	tools/admin_loop.h:496	HEALTH_DECOUPLING	none	no	3		
-text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	no	3		
+text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	partial	3		
 text.admin_loop.move-3bf0	MOVE	tools/admin_loop.h:765	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +5	no	3		
-text.admin_loop.no-busy-ec8d	NO busy (2 places)	tools/admin_loop.h:906	HEALTH_DECOUPLING	test_admin_loop.cpp test_health.py	no	3		
-text.admin_loop.no-keep-full-5c4a	NO keep full	tools/admin_loop.h:867	HEALTH_DECOUPLING	test_admin_loop.cpp test_kept_move.py +1	no	3		
+text.admin_loop.no-busy-ec8d	NO busy (2 places)	tools/admin_loop.h:906	HEALTH_DECOUPLING	test_admin_loop.cpp test_health.py	yes	3		
+text.admin_loop.no-keep-full-5c4a	NO keep full	tools/admin_loop.h:867	HEALTH_DECOUPLING	test_admin_loop.cpp test_kept_move.py +1	partial	3		
 text.admin_loop.no-line-too-long-41b6	NO line too long	tools/admin_loop.h:840	HEALTH_DECOUPLING	none	partial	3		
-text.admin_loop.no-stopping-52f0	NO stopping (2 places)	tools/admin_loop.h:931	HEALTH_DECOUPLING	none	no	3		
-text.admin_loop.ok-keep-5577	OK keep	tools/admin_loop.h:874	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	no	3		
+text.admin_loop.no-stopping-52f0	NO stopping (2 places)	tools/admin_loop.h:931	HEALTH_DECOUPLING	none	partial	3		
+text.admin_loop.ok-keep-5577	OK keep	tools/admin_loop.h:874	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	partial	3		
 text.admin_loop.on-the-admin-port-d582	on the admin port	tools/admin_loop.h:741	HEALTH_DECOUPLING	test_health.py test_port_auth_admin.py	no	3		
 text.client.a-replay-refused-for-ms-1764	a replay refused for … ms	src/net/client.cpp:462	RETRIES	none	no	none		
 text.client.another-shard-count-fea2	another shard count	src/net/client.cpp:176	RETRIES	test_baseline_ha.py test_two_copy.py +1	no	none		
@@ -2230,7 +2230,7 @@ text.engine.malformed-ae93	malformed	src/core/engine.cpp:187	LEGACY_ROLE	none	no
 text.engine.missing-5a01	missing	src/core/engine.cpp:184	LEGACY_ROLE	none	no	4		
 text.engine.off-on-ff49	off…on (2 places)	src/core/engine.cpp:608	CORE_CONTRACTS 13A	none	no	2		
 text.engine.primary-e3b7	primary (2 places)	src/core/engine.cpp:185	LEGACY_ROLE	none	no	4		
-text.engine.rebind-authority-this-directory-records-no-9044	--rebind-authority: this directory records no lease authority to rebind	src/core/engine.cpp:277	AFR_AUTHORITY_REFOUND	none	no	3		
+text.engine.rebind-authority-this-directory-records-no-9044	--rebind-authority: this directory records no lease authority to rebind	src/core/engine.cpp:277	AFR_AUTHORITY_REFOUND	none	yes	3		
 text.engine.reply-a5df	reply	src/core/engine.cpp:2488	none	none	no	none		
 text.engine.running-3c49	running	src/core/engine.cpp:397	ENGINE_LIFECYCLE	none	no	none		
 text.engine.stage-chain-slot-move-objs-status-975e	stage_chain slot=%u move=%llx objs=%zu status=%s units=%llu (check %llu put %llu scan %llu drop %llu stage %llu) unit_ms p50=%.3f p95=%.3f p99=%.3f max=%.3f (%s) put=%llu dropped=%llu bytes=%llu window_hw=%llu window_waits=%llu scan_restarts=%llu shard_ms=%.1f chain_ms=%.1f wait_ms=%.1f listed_entries=%zu gone=%zu report_units=%llu report_restarts=%llu runs=%llu	src/core/engine.cpp:2431	none	test_s1.py	no	none		
@@ -2449,12 +2449,12 @@ text.snc_ctl.refound-state-b8d6	refound-state	tools/snc_ctl.cpp:308	none	test_re
 text.snc_ctl.witness-state-789f	witness-state	tools/snc_ctl.cpp:307	none	test_refound_state.py	no	none		
 text.snc_server.-964c	%15s %u %31s	tools/snc_server.cpp:2074	none	none	no	3		
 text.snc_server.0-0-0-0-e562	0.0.0.0	tools/snc_server.cpp:1085	LISTENER_EXPOSURE	none	no	4		
-text.snc_server.adm-kept-adm-keep-ok-adm-3cfe	adm_kept=%llu adm_keep_ok=%llu adm_keep_full=%llu adm_kept_idle_closed=%llu adm_kept_evicted=%llu adm_kept_proto=%llu	tools/snc_server.cpp:1919	HEALTH_DECOUPLING	none	no	3		
-text.snc_server.adm-out-adm-out-hw-adm-4c49	adm_out=%llu adm_out_hw=%llu adm_write_timeouts=%llu adm_write_failed=%llu adm_write_evicted=%llu	tools/snc_server.cpp:1908	HEALTH_DECOUPLING	none	no	3		
-text.snc_server.adm-q-adm-q-hw-adm-0ef4	adm_q=%llu adm_q_hw=%llu adm_busy=%llu adm_half=%llu adm_half_hw=%llu adm_evicted=%llu adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	none	no	3		
+text.snc_server.adm-kept-adm-keep-ok-adm-3cfe	adm_kept=%llu adm_keep_ok=%llu adm_keep_full=%llu adm_kept_idle_closed=%llu adm_kept_evicted=%llu adm_kept_proto=%llu	tools/snc_server.cpp:1919	HEALTH_DECOUPLING	none	yes	3		
+text.snc_server.adm-out-adm-out-hw-adm-4c49	adm_out=%llu adm_out_hw=%llu adm_write_timeouts=%llu adm_write_failed=%llu adm_write_evicted=%llu	tools/snc_server.cpp:1908	HEALTH_DECOUPLING	none	yes	3		
+text.snc_server.adm-q-adm-q-hw-adm-0ef4	adm_q=%llu adm_q_hw=%llu adm_busy=%llu adm_half=%llu adm_half_hw=%llu adm_evicted=%llu adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	none	yes	3		
 text.snc_server.admit-4a4f	admit	tools/snc_server.cpp:2075	none	none	no	none		
 text.snc_server.check-d56d	check	tools/snc_server.cpp:2075	none	none	no	none		
-text.snc_server.ckpt-ckpt-age-ms-ckpt-last-cbee	ckpt=%s ckpt_age_ms=%llu ckpt_last_ms=%llu ckpt_done=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+text.snc_server.ckpt-ckpt-age-ms-ckpt-last-cbee	ckpt=%s ckpt_age_ms=%llu ckpt_last_ms=%llu ckpt_done=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 text.snc_server.ckpt-state-ckpt-past-target-ckpt-c7dc	ckpt_state=%s ckpt_past_target=%llu ckpt_catchup=%llu	tools/snc_server.cpp:1873	CORE_CONTRACTS 13A	none	partial	3		
 text.snc_server.ckpt-sync-k-ckpt-sync-active-7d6a	ckpt_sync_k=%u ckpt_sync_active=%llu ckpt_sync_waiting=%llu ckpt_slow_sync=%s	tools/snc_server.cpp:1897	CORE_CONTRACTS 13A	none	partial	3		
 text.snc_server.cluster-the-placement-map-5a5b	--cluster…the placement map	tools/snc_server.cpp:1027	CLUSTER	test_cluster.cpp test_cluster_shards.py +2	no	5		
@@ -2501,8 +2501,8 @@ text.snc_server.role-1631	ROLE	tools/snc_server.cpp:1571	MIGRATION_FAIL_CLOSED	t
 text.snc_server.role-bb03	role= (5 places)	tools/snc_server.cpp:1291	CONTROL_PLANE	test_async_failover.py test_health.py +5	no	4		
 text.snc_server.role-term-uuid-epoch-leases-shards-ec03	role=%c term=%llu uuid=%s epoch=%llu leases=%llu-%llu shards=%u	tools/snc_server.cpp:1802	none	test_health.py test_lease_blocks.py +3	partial	3		
 text.snc_server.role-term-uuid-shards-live-degraded-5ef3	role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu proven=%d min_copies=%d achievable=%s writes_waiting=%llu reduced=%d	tools/snc_server.cpp:2115	none	test_two_copy.py	partial	3		
-text.snc_server.rss-kb-hwm-kb-heap-live-8b60	rss_kb=%ld hwm_kb=%ld heap_live=%llu waiters=%llu overflow=%llu emits_in_flight=%llu emits_held=%llu repl_retained=%llu wal_unacked=%llu wal_undurable=%llu blocked=%u degraded=%u disk_readers=%llu disk_queued=%llu disk_queued_hwm=%llu disk_started=%llu disk_stopped_on_cancel=%llu ckpt_running=%u ckpts=%llu	tools/snc_server.cpp:2153	none	none	no	3		
-text.snc_server.s-51fc	s%u.%s=%llu	tools/snc_server.cpp:237	CORE_CONTRACTS 13A	none	no	3		
+text.snc_server.rss-kb-hwm-kb-heap-live-8b60	rss_kb=%ld hwm_kb=%ld heap_live=%llu waiters=%llu overflow=%llu emits_in_flight=%llu emits_held=%llu repl_retained=%llu wal_unacked=%llu wal_undurable=%llu blocked=%u degraded=%u disk_readers=%llu disk_queued=%llu disk_queued_hwm=%llu disk_started=%llu disk_stopped_on_cancel=%llu ckpt_running=%u ckpts=%llu	tools/snc_server.cpp:2153	none	none	yes	3		
+text.snc_server.s-51fc	s%u.%s=%llu	tools/snc_server.cpp:237	CORE_CONTRACTS 13A	none	yes	3		
 text.snc_server.s-ckpt-phase-name-s-ckpt-7114	s%u.ckpt_phase_name=%s s%u.ckpt_age_ms=%llu s%u.ckpt_phase_age_ms=%llu s%u.wal_flush_age_ms=%llu s%u.committed_start_lsn=%llu s%u.wal_replay_records=%llu s%u.consistent=%d	tools/snc_server.cpp:241	CORE_CONTRACTS 13A	none	partial	3		
 text.snc_server.s1-legacy-42e5	s1…legacy	tools/snc_server.cpp:647	none	none	no	exempt		
 text.snc_server.scan-ffa9	scan	tools/snc_server.cpp:2075	none	none	no	none		
@@ -2621,7 +2621,7 @@ text.tls.the-server-did-not-select-fcb7	the server did not select	src/net/tls.cp
 text.tls.the-server-is-not-27c5	the server is …, not	src/net/tls.cpp:170	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.tls.the-server-is-not-a-member-a9cb	the server is … …, not a member	src/net/tls.cpp:168	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136	PORT_AUTHENTICATION_DESIGN	none	no	4		
-time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	no	3		
+time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	partial	3		
 time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:273	RETRIES	none	no	none		
 time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:225	CONTROL_PLANE	none	no	5		
 time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
@@ -2687,10 +2687,10 @@ verb.snc_server.DEBUG-REPL-PAUSE-0	snc_server: request DEBUG REPL-PAUSE 0	tools/
 verb.snc_server.DEBUG-REPL-PAUSE-1	snc_server: request DEBUG REPL-PAUSE 1	tools/snc_server.cpp:2016	none	test_fail_closed.py test_index_wire.py	no	none		
 verb.snc_server.DEBUG-STALL	snc_server: request DEBUG STALL	tools/snc_server.cpp:1970	none	test_afr_r33.py test_baseline_retry.py +2	yes	none		
 verb.snc_server.GAUGES	snc_server: request GAUGES (2 places)	tools/snc_server.cpp:1963	none	test_admin_loop.cpp test_baseline_ha.py +4	yes	3		
-verb.snc_server.HEALTH	snc_server: request HEALTH	tools/snc_server.cpp:1956	HEALTH_DECOUPLING	test_admin_loop.cpp test_afr_r33.py +23	partial	3		
+verb.snc_server.HEALTH	snc_server: request HEALTH	tools/snc_server.cpp:1956	HEALTH_DECOUPLING	test_admin_loop.cpp test_afr_r33.py +23	yes	3		
 verb.snc_server.PROMOTE	snc_server: request PROMOTE (2 places)	tools/snc_server.cpp:2167	none	test_admin_loop.cpp test_afr_r33.py +9	no	4		
 verb.snc_server.RESOURCES	snc_server: request RESOURCES	tools/snc_server.cpp:2124	none	test_afr_r33.py test_backup_restore.py +6	yes	3		
-verb.snc_server.STATUS	snc_server: request STATUS	tools/snc_server.cpp:2094	none	test_admin_loop.cpp test_afr_r33.py +23	partial	0		
+verb.snc_server.STATUS	snc_server: request STATUS	tools/snc_server.cpp:2094	none	test_admin_loop.cpp test_afr_r33.py +23	yes	0		
 verb.snc_witness.ACCEPT	snc_witness: request ACCEPT	tools/snc_witness.cpp:468	CONTROL_PLANE	test_health_baseline.py test_paxos_ballots.py +3	yes	4		
 verb.snc_witness.CAS	snc_witness: request CAS	tools/snc_witness.cpp:219	CONTROL_PLANE	test_fail_closed.py test_placement.cpp	yes	4		
 verb.snc_witness.CLOCK-OFFSET-MS	snc_witness: request CLOCK-OFFSET-MS	tools/snc_witness.cpp:411	CONTROL_PLANE	none	partial	none		
