@@ -1251,13 +1251,14 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         // Behind the log: answers of this shard, some of them for the other one's client, and what a transfer sends.
         let mut own = [exec(OP_DEPOSIT, ids[0], &amount_args(1, 1)), exec(OP_GET, ids[0], &[])].concat().repeat(3);
         own.extend(exec(OP_TRANSFER, ids[1], &transfer_args(ids[2], 5, 1)));
+        own.extend(exec(OP_SET_EMAIL, ids[1], &set_email_args(1, b"new@b"))); // its key waits in the index
         e.conns[0].write_all(&own).unwrap();
         e.conns[1].write_all(&exec(OP_DEPOSIT, ids[1], &amount_args(1, 1))).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         said.push(some("GAUGES", waiting, &e));
         said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
         said.push(some("STATUS", "writes_waiting", &e));
-        for (conn, answers) in [(0, 7), (1, 1)] {
+        for (conn, answers) in [(0, 8), (1, 1)] {
             for _ in 0..answers {
                 assert_eq!(status(&mut e.conns[conn]), 0);
             }
@@ -1274,6 +1275,19 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         said.push(some("GAUGES 0", waiting, &e));
         said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
         for _ in 0..5 + 1 + 1200 {
+            assert_eq!(status(&mut e.conns[0]), 0);
+        }
+        // More transfers for shard 1 than the 64 it may be sent while it takes none.
+        e.settle(&ids);
+        assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+        std::thread::sleep(Duration::from_millis(50));
+        let many: Vec<u8> =
+            [0, 1].iter().flat_map(|&i| exec(OP_TRANSFER, ids[i], &transfer_args(ids[2], 1, 1)).repeat(40)).collect();
+        e.conns[0].write_all(&many).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        said.push(some("GAUGES 0", "intake_window_outstanding intake_exchanges_live", &e));
+        assert!(e.fact("GAUGES", "s0.intake_window_waits") > 0);
+        for _ in 0..80 {
             assert_eq!(status(&mut e.conns[0]), 0);
         }
         // At a start every account is asked for what it left unfinished.
@@ -1297,6 +1311,8 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         "writes_waiting",
         "s0.pending_now",
         "s0.emits_peak",
+        "s0.index_pending",
+        "s0.intake_window_outstanding",
         "s1.intake_resume_objects",
     ] {
         assert!(not_zero.contains(name), "{name}");
