@@ -148,7 +148,8 @@ impl Owed {
                 }
                 self.asked = now;
                 self.acked = self.acked.max(durable);
-                self.out = [self.acked, now, reads, take(&mut self.ping)].iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.out =
+                    [self.acked, now, reads, take(&mut self.ping)].iter().flat_map(|v| v.to_le_bytes()).collect();
             }
             match to.write(&self.out) {
                 Ok(n) => drop(self.out.drain(..n)),
@@ -179,13 +180,7 @@ pub(crate) fn waits(e: &io::Error) -> bool {
 }
 
 impl Line {
-    pub fn new(
-        dir: &Path,
-        authority: u64,
-        history: Option<[u8; 16]>,
-        verified: bool,
-        orders: Sender<Order>,
-    ) -> Line {
+    pub fn new(dir: &Path, authority: u64, history: Option<[u8; 16]>, verified: bool, orders: Sender<Order>) -> Line {
         let known = Mutex::new(Known { history, verified });
         Line { dir: dir.to_owned(), authority, known, orders }
     }
@@ -305,7 +300,17 @@ fn bad() -> Ended {
 
 impl Link {
     fn new(s: TcpStream, reads: u64) -> Link {
-        Link { s, start: 0, end: 0, left: 0, greeted: false, owed: Owed::default(), reads, may_read: 0, watched: EPOLLIN }
+        Link {
+            s,
+            start: 0,
+            end: 0,
+            left: 0,
+            greeted: false,
+            owed: Owed::default(),
+            reads,
+            may_read: 0,
+            watched: EPOLLIN,
+        }
     }
 
     /// Takes the control frames and the whole groups that are here, while the log has room.

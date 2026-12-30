@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use crate::conn::Waker;
 use crate::id::le64;
-use crate::replica::{LEASE as LENT, AUTHORITY, About, HEADER, HELLO, HISTORY, MAGIC, PING, RECORDS, TERM, u32_at, waits};
+use crate::replica::{
+    AUTHORITY, About, HEADER, HELLO, HISTORY, LEASE as LENT, MAGIC, PING, RECORDS, TERM, u32_at, waits,
+};
 use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, boot_ns, pin_to, set_nice};
 use crate::wal::{self, Chunk};
 

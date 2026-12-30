@@ -127,12 +127,7 @@ fn timeouts(s: &TcpStream, t: Duration) -> io::Result<()> {
 }
 
 /// Serves the node's checkpoints on `at`, one standby after another.
-pub(crate) fn serve(
-    at: SocketAddrV4,
-    dir: &Path,
-    line: Arc<Line>,
-    progress: Arc<Progress>,
-) -> Result<(), OpenError> {
+pub(crate) fn serve(at: SocketAddrV4, dir: &Path, line: Arc<Line>, progress: Arc<Progress>) -> Result<(), OpenError> {
     let refused = |_| OpenError::Unsupported(format!("cannot listen for seeds on {at}"));
     let listener = TcpListener::bind(at).map_err(refused)?;
     progress.seeds.lock().log.resize(progress.keep.len(), 0);

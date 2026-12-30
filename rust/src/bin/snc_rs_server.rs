@@ -13,8 +13,8 @@ use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Checkpointer, Config, OpenError, Order, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog,
-    wait_signal,
+    Checkpointer, Config, OpenError, Order, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover,
+    set_backlog, wait_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]

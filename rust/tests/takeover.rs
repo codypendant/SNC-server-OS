@@ -70,9 +70,16 @@ fn admin(n: &Node, line: &str) -> String {
     ask(n.port + SHARDS, line)
 }
 
+fn health(n: &Node, key: &str) -> String {
+    admin(n, "HEALTH").split_whitespace().find_map(|w| w.strip_prefix(key)).unwrap().into()
+}
+
 fn uuid(n: &Node) -> String {
-    let health = admin(n, "HEALTH");
-    health.split_whitespace().find_map(|w| w.strip_prefix("uuid=")).unwrap().into()
+    health(n, "uuid=")
+}
+
+fn term(n: &Node) -> u64 {
+    health(n, "term=").parse().unwrap()
 }
 
 fn until(n: &Node, want: &str) {
@@ -158,7 +165,8 @@ impl Lanes {
         }
         let asked = |l: &Lane, s: usize| l.shard == s && l.asked.is_some();
         for (s, c) in self.conns.iter_mut().enumerate() {
-            let all: Vec<u8> = self.lanes.iter().filter(|l| asked(l, s)).flat_map(|l| l.asked.clone().unwrap()).collect();
+            let all: Vec<u8> =
+                self.lanes.iter().filter(|l| asked(l, s)).flat_map(|l| l.asked.clone().unwrap()).collect();
             if c.write_all(&all).is_err() {
                 return false;
             }
@@ -182,25 +190,31 @@ impl Lanes {
         }
     }
 
-    /// Once no transfer is open, each account has what was asked for, once.
-    fn check(&mut self, p: &Node) {
-        let start = Instant::now();
-        while !admin(p, "AUDIT").trim_end().ends_with(" 0 1 0 0") {
-            assert!(start.elapsed() < Duration::from_secs(20), "{}", admin(p, "AUDIT"));
-            sleep(Duration::from_millis(10));
-        }
-        for (id, cents) in &self.accounts {
-            let r = call(&mut self.conns[0], frame(1, 0, OP_GET_BALANCE, 0, *id, 0, &[]));
-            assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &cents.to_le_bytes()[..]), "{id:?}");
-        }
+    fn check(&self, p: &Node) {
+        check(p, &self.accounts);
+    }
+}
+
+/// Once no transfer is open, each account has what was asked for, once.
+fn check(p: &Node, accounts: &[(ObjectId, i64)]) {
+    let start = Instant::now();
+    while !admin(p, "AUDIT").trim_end().ends_with(" 0 1 0 0") {
+        assert!(start.elapsed() < Duration::from_secs(20), "{}", admin(p, "AUDIT"));
+        sleep(Duration::from_millis(10));
+    }
+    let mut on = TcpStream::connect(("127.0.0.1", p.port)).unwrap();
+    for (id, cents) in accounts {
+        let r = call(&mut on, frame(1, 0, OP_GET_BALANCE, 0, *id, 0, &[]));
+        assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &cents.to_le_bytes()[..]), "{id:?}");
     }
 }
 
 /// The primary is killed under load and its standby promoted, again and again. A failed node returns on its own data when
-/// it has nothing that the new primary lacks, else it is seeded.
+/// it has nothing that the new primary lacks, else it is seeded. SNC_ROUNDS: how often.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn each_takeover_keeps_every_balance() {
+    let rounds = std::env::var("SNC_ROUNDS").map_or(6, |n| n.parse().unwrap());
     let one = |tag: &str, bins: [PathBuf; 2]| {
         let all = Two::new(tag, bins);
         let mut p = all.start(0, &[]);
@@ -208,7 +222,8 @@ fn each_takeover_keeps_every_balance() {
         let mut s = all.standby(1, true, &id);
         until(&p, "achievable=ha");
         let mut c = Lanes::new(&p, id.len() as u64 + tag.len() as u64);
-        for round in 0..6 {
+        let (mut before, mut killed) = (0, 0);
+        for round in 0..rounds {
             let quiet = round % 2 == 0;
             let running = Duration::from_millis(200 + c.rng.below(400));
             until(&p, "achievable=ha");
@@ -230,16 +245,31 @@ fn each_takeover_keeps_every_balance() {
                     while c.round() {}
                 });
             }
-            promote(&s);
-            assert!(s.status(&format!("term={}", round + 1)), "{}", admin(&s, "STATUS"));
+            if c.rng.chance(50) {
+                // It dies while it takes over.
+                assert_eq!(admin(&s, "PROMOTE").trim_end(), "OK");
+                sleep(Duration::from_millis(c.rng.below(1200)));
+                s.kill();
+                killed += 1;
+                let i = (round + 1) % 2;
+                let done = fs::read_to_string(s.dir.join("role")).unwrap().starts_with("primary");
+                s = if done { all.start(i, &[]) } else { all.standby(i, false, &id) };
+            }
+            if !s.status("role=p") {
+                promote(&s);
+            }
+            let now = term(&s);
+            assert!(now == before + 1 || now == before + 2, "{before} {now}");
+            before = now;
             std::mem::swap(&mut p, &mut s);
             // It waits for a standby of its own.
-            s = all.standby((round + 2) % 2, !quiet, &id);
+            s = all.standby(round % 2, !quiet, &id);
             c.to(&p);
             c.quiet();
             c.check(&p);
-            until(&s, &format!("term={}", round + 1));
+            until(&s, &format!("term={now}"));
         }
+        println!("{tag}: {rounds} takeovers, {killed} of them cut short once");
     };
     scope(|t| {
         t.spawn(|| one("take-cr", [cxx_bin(), rust_bin()]));
@@ -270,7 +300,8 @@ fn a_primary_that_was_away_acknowledges_nothing_after_a_takeover() {
         signal(&old, "-CONT");
         late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         for _ in 0..20 {
-            let r = try_resp(&mut late).unwrap_or_else(|e| panic!("{e} {}\n{}\n{}", old.log(), new.log(), admin(&old, "STATUS")));
+            let r = try_resp(&mut late)
+                .unwrap_or_else(|e| panic!("{e} {}\n{}\n{}", old.log(), new.log(), admin(&old, "STATUS")));
             assert_ne!(r.status, Status::Ok as u16);
             late.write_all(&what).unwrap();
             sleep(Duration::from_millis(20));
@@ -297,9 +328,8 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
         let s = all.start(1, &flags);
         until(&p, "achievable=ha");
         let mut c = Lanes::new(&p, 1);
-        let on = |shard: u16, f: Vec<u8>| {
-            call(&mut TcpStream::connect(("127.0.0.1", s.port + shard)).unwrap(), f).status
-        };
+        let on =
+            |shard: u16, f: Vec<u8>| call(&mut TcpStream::connect(("127.0.0.1", s.port + shard)).unwrap(), f).status;
         let read = |id| frame(1, 0, OP_GET_BALANCE, 0, id, 0, &[]);
         let start = Instant::now();
         while (0..2).any(|i| on(0, read(c.accounts[i].0)) != Status::Ok as u16) {
@@ -362,4 +392,76 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
         let r = call(&mut conns[0], read(id));
         assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &c.accounts[0].1.to_le_bytes()[..]));
     }
+}
+
+/// Killed before any write of its promotion, a standby starts as one again, and the next promotion keeps everything.
+#[cfg(feature = "faults")]
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn killed_at_any_step_of_a_promotion_it_is_promoted_later() {
+    let all = Two::new("take-kill", [rust_bin(), rust_bin()]);
+    let p = all.start(0, &[]);
+    let id = uuid(&p);
+    let s = all.standby(1, true, &id);
+    until(&p, "achievable=ha");
+    let mut c = Lanes::new(&p, 2);
+    (0..20).for_each(|_| assert!(c.round()));
+    c.quiet();
+    c.check(&p);
+    drop((p, s));
+    let base = all.dir(1);
+    let one = |point: &str| {
+        let mut killed = 0;
+        for n in 1.. {
+            let dir = all.work.path().join(format!("{point}-{n}"));
+            assert!(Command::new("cp").arg("-r").args([&base, &dir]).status().unwrap().success());
+            let (port, links) = (free_ports(SHARDS + 1), free_ports(SHARDS).to_string());
+            let start = |env: &[(&str, String)]| {
+                Node::spawn(&rust_bin(), &dir, port, &all.auth, &["--standby", &links, "--space-uuid", &id], env)
+            };
+            let mut s = start(&[("SNC_FAULT", format!("{point}:{n}:kill"))]);
+            while !s.gone() && !s.answers() {
+                sleep(Duration::from_millis(5));
+            }
+            let started = !s.gone();
+            if started {
+                assert_eq!(admin(&s, "PROMOTE").trim_end(), "OK");
+                while !s.gone() && !s.log().contains("promoted to primary") {
+                    sleep(Duration::from_millis(5));
+                }
+                if !s.gone() {
+                    break; // it has no such step
+                }
+                killed += 1;
+            }
+            let s = start(&[]).up();
+            let was = term(&s);
+            assert!(s.status("role=s") && was <= 1);
+            assert_eq!(admin(&s, "PROMOTE").trim_end(), "OK");
+            until(&s, "role=n");
+            assert_eq!(term(&s), was + 1);
+            check(&s, &c.accounts);
+            println!(
+                "{point} {n}: killed {}, at term {was} after",
+                if started { "in the promotion" } else { "before" }
+            );
+            drop(s);
+            let _ = fs::remove_dir_all(&dir);
+        }
+        killed
+    };
+    scope(|t| {
+        let all = ["sb-write", "file-write", "file-rename"].map(|p| {
+            (
+                p,
+                t.spawn({
+                    let one = &one;
+                    move || one(p)
+                }),
+            )
+        });
+        for (point, killed) in all {
+            assert!(killed.join().unwrap() > 0, "{point}");
+        }
+    });
 }

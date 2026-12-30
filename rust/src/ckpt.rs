@@ -4,9 +4,9 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -369,7 +369,18 @@ impl Checkpointer {
         lock: Arc<File>,
         (progress, line): (Arc<Progress>, Arc<Line>),
     ) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, line, asked: None, first: None, remapped: false }
+        Checkpointer {
+            dir: dir.to_owned(),
+            sb,
+            shards,
+            epoch,
+            lock,
+            progress,
+            line,
+            asked: None,
+            first: None,
+            remapped: false,
+        }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with
