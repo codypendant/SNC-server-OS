@@ -6,6 +6,7 @@ use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::wire::{Resp, ask, call, frame, read_resp};
 use common::{account_records, log};
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
 use snc_core::testdir::{TestDir, free_ports, lease_flags};
@@ -96,67 +97,9 @@ impl Drop for Server {
     }
 }
 
-fn frame(kind: u8, flags: u8, op: u32, req_id: u64, target: ObjectId, expected: u64, args: &[u8]) -> Vec<u8> {
-    let mut f = Vec::new();
-    f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
-    f.extend_from_slice(&[kind, flags, 0, 0]);
-    f.extend_from_slice(&op.to_le_bytes());
-    f.extend_from_slice(&0u32.to_le_bytes());
-    f.extend_from_slice(&req_id.to_le_bytes());
-    f.extend_from_slice(&target.to_bytes());
-    f.extend_from_slice(&expected.to_le_bytes());
-    f.extend_from_slice(args);
-    f
-}
-
-#[derive(Debug)]
-struct Resp {
-    flags: u8,
-    status: u16,
-    app_code: u16,
-    req_id: u64,
-    id: ObjectId,
-    version: u64,
-    body: Vec<u8>,
-}
-
-fn read_resp(s: &mut TcpStream) -> Resp {
-    let mut h = [0u8; 48];
-    s.read_exact(&mut h).unwrap();
-    let len = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
-    assert_eq!(h[4], 16);
-    let mut body = vec![0u8; len - 48];
-    s.read_exact(&mut body).unwrap();
-    let u16_at = |i: usize| u16::from_le_bytes(h[i..i + 2].try_into().unwrap());
-    let u64_at = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
-    assert_eq!(u32::from_le_bytes(h[12..16].try_into().unwrap()), 1);
-    Resp {
-        flags: h[5],
-        status: u16_at(6),
-        app_code: u16_at(8),
-        req_id: u64_at(16),
-        id: ObjectId::from_bytes(&h[24..40]),
-        version: u64_at(40),
-        body,
-    }
-}
-
-fn call(s: &mut TcpStream, f: Vec<u8>) -> Resp {
-    s.write_all(&f).unwrap();
-    read_resp(s)
-}
-
 fn balance(s: &mut TcpStream, id: ObjectId) -> Option<i64> {
     let r = call(s, frame(1, 0, OP_GET_BALANCE, 0, id, 0, &[]));
     (r.status == Status::Ok as u16).then(|| i64::from_le_bytes(r.body[..8].try_into().unwrap()))
-}
-
-fn ask(admin: u16, line: &str) -> String {
-    let mut c = TcpStream::connect(("127.0.0.1", admin)).unwrap();
-    c.write_all(format!("{line}\n").as_bytes()).unwrap();
-    let mut said = String::new();
-    c.read_to_string(&mut said).unwrap();
-    said
 }
 
 #[test]

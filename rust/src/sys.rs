@@ -107,6 +107,10 @@ impl Epoll {
         self.ctl(EPOLL_CTL_DEL, fd, 0, 0)
     }
 
+    pub fn fd(&self) -> i32 {
+        self.0.as_raw_fd()
+    }
+
     /// Up to 64 ready (token, events), after at most `wait` (rounded up to a millisecond; None: no limit).
     pub fn wait(&self, wait: Option<Duration>) -> io::Result<Vec<(u64, u32)>> {
         let ms = wait.map_or(-1, |w| i32::try_from(w.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));

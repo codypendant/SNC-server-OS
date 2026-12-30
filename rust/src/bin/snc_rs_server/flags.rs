@@ -25,8 +25,7 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
     ("--replica-retain-mib", true, "replication"), ("--catchup-mib-s", true, "replication"),
-    ("--report-ms", true, "replication"), ("--standby", true, "replication"),
-    ("--standby-host", true, "replication"), ("--standby-reads", true, "replication"),
+    ("--report-ms", true, "replication"), ("--standby-reads", true, "replication"),
     ("--seed-port", true, "replication"), ("--seed-from", true, "replication"), ("--rejoin", true, "replication"),
     ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
     ("--resume-single-copy", true, "witnesses"),
@@ -63,7 +62,11 @@ pub struct Flags {
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub io_fence_adopt: bool,
-    pub space_uuid: bool,
+    pub space_uuid: Option<[u8; 16]>,
+    /// Where a standby listens for its primary: shard s on the port plus s.
+    pub standby: Option<u16>,
+    pub standby_host: Ipv4Addr,
+    pub standby_host_given: bool,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
     /// How long a record waits for others before its flush.
@@ -108,7 +111,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         mint_local: true,
         placement_unchecked: false,
         io_fence_adopt: false,
-        space_uuid: false,
+        space_uuid: None,
+        standby: None,
+        standby_host: Ipv4Addr::LOCALHOST,
+        standby_host_given: false,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
@@ -123,6 +129,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         rebind: None,
     };
     let mut shards = 0;
+    let mut standby_host = None;
     let mut leases = Vec::new();
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
@@ -209,11 +216,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 f.placement_unchecked = true;
             }
             "--space-uuid" => {
-                if !valid_uuid(&val()) {
-                    refuse("--space-uuid takes 32 hex digits, not all zero");
-                }
-                f.space_uuid = true;
+                let given = uuid(&val());
+                f.space_uuid = Some(given.unwrap_or_else(|| refuse("--space-uuid takes 32 hex digits, not all zero")));
             }
+            "--standby" => f.standby = Some(leading_number(&val()) as u16),
+            "--standby-host" => standby_host = Some(val()),
             "--leases" => {
                 leases = members(&val()).unwrap_or_else(|| refuse("--leases takes [NAME@]HOST:PORT[,...]"));
             }
@@ -256,6 +263,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
     }
+    if f.standby.is_some() && f.data_dir.is_none() {
+        refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
+    }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
         if shards > i64::from(MAX_SHARDS) {
@@ -268,11 +278,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
-    if !f.host.is_loopback() {
-        refuse(&format!(
-            "snc_server: binding {host} needs --tls-dir: without it every listener is loopback only \
-             (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
-        ));
+    f.standby_host_given = standby_host.is_some();
+    f.standby_host = standby_host.map_or(f.host, |h| {
+        h.parse().unwrap_or_else(|_| refuse(&format!("snc_server: --standby-host {h} is not an IPv4 address")))
+    });
+    for h in [f.host, f.standby_host] {
+        if !h.is_loopback() {
+            refuse(&format!(
+                "snc_server: binding {h} needs --tls-dir: without it every listener is loopback only \
+                 (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
+            ));
+        }
     }
     if !audit_dir.as_os_str().is_empty() {
         let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
@@ -395,9 +411,10 @@ fn positive(flag: &str, v: &str) -> u64 {
     n.unwrap_or_else(|| refuse(&format!("{flag} takes a positive number")))
 }
 
-fn valid_uuid(v: &str) -> bool {
-    let h: Vec<u8> = v.bytes().filter(|&c| c != b'-').collect();
-    h.len() == 32 && h.iter().all(u8::is_ascii_hexdigit) && h.iter().any(|&c| c != b'0')
+fn uuid(v: &str) -> Option<[u8; 16]> {
+    let h: String = v.chars().filter(|&c| c != '-').collect();
+    let digits = h.len() == 32 && h.bytes().all(|c| c.is_ascii_hexdigit());
+    u128::from_str_radix(&h, 16).ok().filter(|&n| digits && n != 0).map(u128::to_be_bytes)
 }
 
 fn members(list: &str) -> Option<Vec<(String, u16)>> {

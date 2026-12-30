@@ -16,6 +16,7 @@ pub mod lease;
 mod node;
 pub mod pacer;
 mod part;
+mod replica;
 pub mod ring;
 mod session;
 mod shard;
@@ -40,6 +41,7 @@ pub use index::MAX_KEY;
 #[doc(hidden)]
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
+pub use replica::LinkStats;
 #[doc(hidden)]
 pub use session::request_hash;
 pub use session::{Seq, now_s};

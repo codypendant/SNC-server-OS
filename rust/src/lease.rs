@@ -40,6 +40,10 @@ impl Leases {
         Leases::new(authority, move |want| ask_members(&members, want))
     }
 
+    pub(crate) fn authority(&self) -> u64 {
+        self.authority
+    }
+
     pub(crate) fn ask(&self, want: u64) -> Option<Block> {
         (self.take)(want)
     }
