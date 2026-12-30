@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use snc_core::clock;
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Ran, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
-use snc_core::{Durability, ExecOptions, MAX_KEY, ObjectId, Pending, SLOTS, Seq, Shard, Status, is_index, owner};
+use snc_core::{Durability, ExecOptions, Item, MAX_KEY, ObjectId, Pending, SLOTS, Seq, Shard, Status, is_index, owner};
 
 use crate::gauges::{self, Board, Live};
 
@@ -89,6 +89,7 @@ type Request = (Asker, Call<Vec<u8>>);
 enum Msg {
     Run(Vec<Request>),
     Answers(Answers),
+    FollowUps(Vec<Item>),
 }
 
 /// Finished frames, one after another, for the receiver's clients.
@@ -304,9 +305,21 @@ impl Worker<'_> {
                     all.each().for_each(|(to, f)| s.deliver(to, f, &mut conns));
                     s.reuse(all);
                 }
+                Msg::FollowUps(all) => {
+                    s.shard.prefetch(all.iter().map(Item::target));
+                    all.into_iter().for_each(|i| s.shard.follow_up(i));
+                }
             });
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
+            did |= s.shard.run_follow_ups();
+            for dst in (0..s.shards).filter(|&d| d != s.id) {
+                let all = s.shard.follow_ups_for(dst);
+                if !all.is_empty() {
+                    s.requests.outbox.deliver(dst.into(), Msg::FollowUps(all));
+                    did = true;
+                }
+            }
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;

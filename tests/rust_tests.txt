@@ -7,15 +7,15 @@ test_server_cli.py : pass
 test_missing_log.py : pass
 test_retry_refund.py retry : pass
 test_retry_refund.py legacy : pass
-test_retry_refund.py refund : needs transfers
-test_retry_refund.py gone : needs transfers
+test_retry_refund.py refund : pass
+test_retry_refund.py gone : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
 test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : pass
-test_startup_errors.py : needs clusters, transfers, replication, witnesses
+test_startup_errors.py : needs clusters, replication, witnesses
 test_default_shards.py : pass
 test_ckpt_cli.py : pass
 test_ckpt_errors.py : pass
@@ -30,8 +30,8 @@ test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : needs debug hooks, transfers
-test_net_bench_rate.py : needs transfers
-test_net_bench_verify.py : needs transfers
+test_net_bench_rate.py : pass
+test_net_bench_verify.py : pass
 test_index_wire.py : needs replication, debug hooks
 
 test_snc_bench_cli.py : needs replication

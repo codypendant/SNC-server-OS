@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33 ring_script
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench xengine test_afr_r33 ring_script
       - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
         run: |
           cargo build --release
@@ -137,7 +137,7 @@ jobs:
           sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
             --check "python3 $S check $R $A 1000000000" -- \
             python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
-            --transfer 0 --reads 20 --start-balance 1000000000 --session
+            --transfer 50 --reads 20 --xfer-local 0 --start-balance 1000000000 --session
       - name: Storage faults stop the server or its open, acknowledged deposits survive (spec C7, R-0)
         if: ${{ !cancelled() }}
         run: |

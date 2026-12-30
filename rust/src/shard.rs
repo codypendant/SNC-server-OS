@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
 use crate::clock::now_ns;
+use crate::followup::{FollowUps, Item};
 use crate::id::{IdMap, Minter, ObjectId};
 use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
@@ -18,7 +19,8 @@ use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
 use crate::types::{
-    Apply, CATALOG, FIRST_USER_TYPE, OpDesc, Reject, Status, TypeDesc, is_index, largest_record, op_desc, type_desc,
+    Apply, CATALOG, FIRST_USER_TYPE, FollowUp, OpDesc, Pair, Reject, Status, TypeDesc, is_index, largest_record,
+    op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
@@ -107,6 +109,11 @@ impl Object {
         type_desc(self.type_id).expect("objects have registered types").key(&self.payload)
     }
 
+    /// What it has to send again after a start.
+    fn unfinished(&self) -> Vec<(ObjectId, FollowUp)> {
+        (type_desc(self.type_id).expect("objects have registered types").resume)(&self.payload)
+    }
+
     /// As a checkpoint holds it. None: deleted.
     pub(crate) fn image(&self, id: ObjectId) -> Option<Record<'_>> {
         (!self.deleted).then_some(Record {
@@ -158,6 +165,9 @@ pub struct Shard {
     index: Index,
     /// The newest connection that used each session held here (AFR-R-62).
     newest: IdMap<u64>,
+    follow_ups: FollowUps,
+    /// Recovered objects with something unfinished.
+    unfinished: Vec<ObjectId>,
     minter: Minter,
     block: Block,
     /// The superblock's; 0 in memory.
@@ -734,8 +744,12 @@ impl Shard {
         let shard = |(s, (objects, end)): (u16, Recovered)| {
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             let mut index = Index::default();
+            let mut unfinished = Vec::new();
             for (id, o) in &objects {
                 index.insert(o.key(), *id);
+                if !o.unfinished().is_empty() {
+                    unfinished.push(*id);
+                }
             }
             Ok(Shard {
                 id: s,
@@ -744,6 +758,8 @@ impl Shard {
                 index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
+                follow_ups: FollowUps::new(s, shards),
+                unfinished,
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
@@ -784,6 +800,8 @@ impl Shard {
             index: Index::default(),
             tombstones: VecDeque::new(),
             newest: IdMap::default(),
+            follow_ups: FollowUps::new(id, shards),
+            unfinished: Vec::new(),
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
@@ -907,6 +925,7 @@ impl Shard {
             self.unhold(WAITER);
         }
         self.index.settle(self.durable_lsn());
+        self.follow_ups.settle(self.durable_lsn());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -1026,9 +1045,10 @@ impl Shard {
 
     /// `p` carries `BadArgs`; an application rejection turns it into `App`.
     fn rejected(rej: Reject, mut p: Pending) -> Pending {
-        if let Reject::App(code) = rej {
-            p.reply.status = Status::App;
-            p.reply.app_code = code;
+        match rej {
+            Reject::BadArgs => {}
+            Reject::TooLarge => p.reply.status = Status::TooLarge,
+            Reject::App(code) => (p.reply.status, p.reply.app_code) = (Status::App, code),
         }
         p
     }
@@ -1234,7 +1254,7 @@ impl Shard {
             }
             return p;
         }
-        let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let mutation = desc.filter(|(_, op)| !matches!(op.apply, Apply::Create(_) | Apply::Delete));
         let seq = opts.session.filter(|_| mutation.is_some());
         let seq = seq.map(|s| (s, request_hash(false, op_id, id, opts.expected_version, args)));
         if let Some((s, request)) = seq
@@ -1244,6 +1264,7 @@ impl Shard {
         }
         let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
         let (wal, waiter) = match mutation {
+            Some((_, OpDesc { apply: Apply::Reply(_) | Apply::Unlogged(_), .. })) => (0, if lazy { 0 } else { WAITER }),
             // Its own record and that of a second object of this shard, which a transfer writes too.
             Some((t, op)) => {
                 let waits = opts.durability == Durability::Durable;
@@ -1273,23 +1294,29 @@ impl Shard {
         };
         let (mut lsn, mut version) = (obj.last_lsn, obj.version);
         let (t, op) = match desc {
-            Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
-            _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
+            None | Some((_, OpDesc { apply: Apply::Create(_) | Apply::Delete, .. })) => {
+                return self.observed(Status::UnknownOp, id, 0, lsn, lazy);
+            }
+            Some(known) => known,
         };
         if t.type_id != obj.type_id {
             return self.observed(Status::TypeMismatch, id, 0, lsn, lazy);
         }
-        if args.len() > op.max_args {
-            return self.observed(Status::BadArgs, id, 0, lsn, lazy);
+        if args.len() > op.max_args || matches!(op.apply, Apply::Reply(_) | Apply::Unlogged(_)) {
+            return self.observed(Status::BadArgs, id, 0, lsn, lazy); // no client may call a follow-up
         }
         if opts.expected_version != 0 && opts.expected_version != version {
             return self.observed(Status::VersionConflict, id, version, lsn, lazy);
+        }
+        let second = if let Apply::Pair(p) = &op.apply { (p.second)(args) } else { None };
+        if second == Some(id) {
+            return self.observed(Status::BadArgs, id, version, lsn, lazy);
         }
         if let Err(rej) = (op.validate)(&obj.payload, args) {
             return Self::rejected(rej, self.observed(Status::BadArgs, id, version, lsn, lazy));
         }
         let mut result = Vec::new();
-        let wait = match op.apply {
+        let wait = match &op.apply {
             Apply::Read(read) => {
                 read(&obj.payload, args, &mut result);
                 if opts.allow_undurable { 0 } else { lsn }
@@ -1317,7 +1344,17 @@ impl Shard {
                 }
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
-            Apply::Create(_) | Apply::Delete => unreachable!(),
+            Apply::Pair(p) => {
+                let second = second.expect("validated");
+                (version, lsn) = match self.run_pair(id, p, second, args, seq, &mut result) {
+                    Ok(made) => made,
+                    Err((rej, seen)) => {
+                        return Self::rejected(rej, self.observed(Status::BadArgs, id, version, seen, lazy));
+                    }
+                };
+                if opts.durability == Durability::Durable { lsn } else { 0 }
+            }
+            Apply::Create(_) | Apply::Delete | Apply::Reply(_) | Apply::Unlogged(_) => unreachable!("refused above"),
         };
         if result.len() > op.max_result {
             eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
@@ -1327,6 +1364,109 @@ impl Shard {
         p.reply.durable = self.durable(lsn);
         p.reply.result = result;
         p
+    }
+
+    /// Changes `id`, and `second` with it if this shard owns that. The new version and its LSN, or why not and the LSN
+    /// that was decided on.
+    fn run_pair(
+        &mut self,
+        id: ObjectId,
+        p: &Pair,
+        second: ObjectId,
+        args: &[u8],
+        seq: Option<(Seq, u64)>,
+        result: &mut Vec<u8>,
+    ) -> Result<(u64, u64), (Reject, u64)> {
+        let here = self.owns(second);
+        let [obj, other] = self.objects.get_disjoint_mut([&id, &second]);
+        let obj = obj.expect("looked up by run");
+        let other = other.filter(|_| here);
+        let seen = other.as_ref().map_or(0, |o| o.last_lsn).max(obj.last_lsn);
+        let mut other = other.filter(|o| !o.deleted && o.type_id == obj.type_id);
+        (p.validate)(&obj.payload, other.as_ref().map(|o| &o.payload[..]), args).map_err(|rej| (rej, seen))?;
+        let version = obj.version + 1;
+        let before = obj.payload.len();
+        let sends = (p.apply)(version, &mut obj.payload, other.as_mut().map(|o| &mut o.payload[..]), args, result);
+        self.stats.payload_bytes += (obj.payload.len() - before) as u64;
+        obj.version = version;
+        let size = wal::record_size(obj.payload.len());
+        if let Some(o) = other {
+            o.version += 1;
+            let session = seq.map_or(0, |_| wal::record_size(session::SIZE));
+            o.log(&mut self.wal, RecType::Update, second, session + size);
+        }
+        if let Some((seq, request)) = seq {
+            self.remember(seq, request, id, version, size);
+        }
+        let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
+        if let Some(what) = sends {
+            self.send(Item { source: id, target: second, what }, lsn);
+        }
+        Ok((version, lsn))
+    }
+
+    fn send(&mut self, i: Item, lsn: u64) {
+        let durable = self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn);
+        self.follow_ups.send(i, lsn, durable);
+    }
+
+    /// Runs one that has come to its target's shard.
+    pub fn follow_up(&mut self, i: Item) {
+        let (t, op) = op_desc(i.what.op).expect("a follow-up to a known op");
+        let found = self.objects.get_mut(&i.target);
+        let seen = found.as_ref().map_or(0, |o| o.last_lsn);
+        let Some(obj) = found.filter(|o| !o.deleted && o.type_id == t.type_id) else {
+            if i.what.fail_op != 0 {
+                // It waits until the delete is durable: undone by a crash, that would bring the target back (X-21).
+                let what = FollowUp { op: i.what.fail_op, fail_op: 0, args: i.what.args };
+                self.send(Item { source: i.target, target: i.source, what }, seen);
+            }
+            return;
+        };
+        let before = obj.payload.len() as u64;
+        let sends = match op.apply {
+            Apply::Reply(apply) => {
+                let what = apply(i.source, &mut obj.payload, i.what.args);
+                obj.version += 1;
+                let lsn = obj.log(&mut self.wal, RecType::Update, i.target, 0);
+                what.map(|what| (what, lsn))
+            }
+            Apply::Unlogged(apply) => {
+                apply(i.source, &mut obj.payload, i.what.args);
+                None
+            }
+            _ => unreachable!("a follow-up to an op that is none"),
+        };
+        debug_assert!((t.check)(&obj.payload));
+        self.stats.payload_bytes = self.stats.payload_bytes - before + obj.payload.len() as u64;
+        if let Some((what, lsn)) = sends {
+            self.send(Item { source: i.target, target: i.source, what }, lsn);
+        }
+    }
+
+    /// Runs the follow-ups for this shard's own objects, and has some of the recovered ones send again what they have
+    /// unfinished. Whether there was anything to do.
+    pub fn run_follow_ups(&mut self) -> bool {
+        const PAGE: usize = 256;
+        let some = self.unfinished.len().saturating_sub(PAGE);
+        let page = self.unfinished.split_off(some);
+        for source in &page {
+            let Some(o) = self.objects.get(source).filter(|o| !o.deleted) else { continue };
+            // What it shows now may be newer than its last record, so it waits for the log as it stands.
+            let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
+            for (target, what) in o.unfinished() {
+                self.send(Item { source: *source, target, what }, lsn);
+            }
+        }
+        let mine = self.follow_ups.take(self.id);
+        let did = !mine.is_empty() || !page.is_empty();
+        mine.into_iter().for_each(|i| self.follow_up(i));
+        did
+    }
+
+    /// What may go to that shard now.
+    pub fn follow_ups_for(&mut self, shard: u16) -> Vec<Item> {
+        self.follow_ups.take(shard)
     }
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {

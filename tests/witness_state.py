@@ -3,6 +3,21 @@ starts only on an existing state file, or with --new-state 1 on its first
 start. Test clusters start every witness fresh and restart it on the same
 file, so the flag goes on when the file does not exist yet."""
 import os
+import re
+
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
+# A NOTREADY whose reply was lost can be chosen after the one asked again: READY
+# is refused then, and the primary records NOT READY once more.
+_ONLY_GRANTS = re.compile(
+    rf"({GRANTED}\n)+"
+    r"(witness: READY after v=\d+ refused \(NO not ready since v=\d+\); NOT READY again first\n"
+    rf"(witness: recorded NOT READY \(this primary (started|was promoted)\) at v=\d+\n|{GRANTED}\n)({GRANTED}\n)*)*")
+
+
+def only_grants(said):
+    """True if a primary's witness lines between two READYs name no reason
+    for NOT READY but its standby's stall (a grant)."""
+    return _ONLY_GRANTS.fullmatch("".join(l + "\n" for l in said)) is not None
 
 
 def first_start(args, binary_knows_it=True):
