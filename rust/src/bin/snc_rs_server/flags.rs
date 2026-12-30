@@ -240,7 +240,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--seed-port" => f.seed_port = leading_number(&val()) as u16,
             "--seed-from" => {
                 let at = val();
-                f.seed_from = Some(at.split_once('@').map_or(at.as_str(), |(_, at)| at).into()).filter(|a: &String| !a.is_empty());
+                f.seed_from = Some(at.split_once('@').map_or(at.as_str(), |(_, at)| at).into())
+                    .filter(|a: &String| !a.is_empty());
             }
             "--replica-of" => {
                 let at = val();

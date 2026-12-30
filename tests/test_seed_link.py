@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Seeding a standby (docs/REPLICATION.md, SNCSEED4), with either side made of bytes: who gets a seed, what is in it, what
+the node keeps for it, and what a standby makes of every bad one.
+
+Usage: test_seed_link.py BUILD [CASE...]
+"""
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import test_fail_closed as fc
+import test_primary_link as pl
+import test_standby_link as sl
+import witness_state
+from ports import free_ports
+
+BUILD = sys.argv[1]
+MAGIC = b"SNCSEED4"
+OPEN = pl.OPEN
+
+
+class Header:
+    names = "magic status files uuid seq next_lease term history authority".split()
+    form = struct.Struct("<8sII16sQQQ16sQ")
+
+    def __init__(self, b):
+        self.__dict__.update(zip(self.names, self.form.unpack(b)))
+
+    def packed(self, **k):
+        return self.form.pack(*({**self.__dict__, **k}[n] for n in self.names))
+
+
+def request(port, uuid, authority):
+    s = socket.create_connection(("127.0.0.1", port), 5)
+    s.settimeout(20)
+    s.sendall(struct.pack("<8s16sQ", MAGIC, uuid, authority))
+    return s, Header(pl.exactly(s, 80))
+
+
+def files(s, n):
+    """What follows a header: (name, size, bytes)."""
+    all = []
+    for _ in range(n):
+        name, pad, size = struct.unpack("<IIQ", pl.exactly(s, 16))
+        assert pad == 0
+        all.append((pl.exactly(s, name), size, pl.exactly(s, size)))
+    return all
+
+
+def checkpoints(d):
+    return sorted(int(n) for n in os.listdir(f"{d}/ckpt") if n.isdigit())
+
+
+def held(p, seq):
+    d = f"{p.dir}/ckpt/{seq:016d}"
+    return {n.encode(): open(f"{d}/{n}", "rb").read() for n in os.listdir(d)}
+
+
+def primary(work, auth, *flags):
+    port = free_ports(1)[0]
+    p = pl.Primary(work, auth, *pl.ALONE, "--seed-port", str(port), *flags)
+    p.seeds = port
+    p.uuid = bytes.fromhex(p.status()["uuid"])
+    return p
+
+
+def case_serve(work, auth):
+    """A primary sends its last checkpoint as it is on its disk, and refuses other spaces and other authorities."""
+    p = primary(work, auth)
+    s, h = request(p.seeds, p.uuid, p.authority)
+    history = open(f"{p.dir}/history", "rb").read()[8:24]
+    sb = open(f"{p.dir}/superblock.a", "rb").read()
+    assert (h.magic, h.status, h.uuid, h.term, h.history, h.authority) == (MAGIC, 0, p.uuid, 0, history, p.authority)
+    assert struct.pack("<Q", h.next_lease) in sb and h.next_lease > 1, h.__dict__
+    assert [h.seq] == checkpoints(p.dir)[-1:]
+    sent = files(s, h.files)
+    assert {n: b for n, _, b in sent} == held(p, h.seq) and len(sent) == h.files > 1
+    s.sendall(b"\1")
+    p.says(f"seed of checkpoint {h.seq} sent")
+    for want, uuid, authority in [(1, bytes(15) + b"\1", p.authority), (1, bytes(15) + b"\1", 0), (4, p.uuid, 0),
+                                  (4, bytes(16), p.authority + 1), (0, bytes(16), p.authority)]:
+        s, h = request(p.seeds, uuid, authority)
+        assert (h.status, h.files if want else 0) == (want, 0), (want, h.__dict__)
+        if want:
+            assert s.recv(1) == b""
+        s.close()
+    p.says(f"seed of checkpoint {h.seq} failed")
+    s = socket.create_connection(("127.0.0.1", p.seeds), 5)
+    s.sendall(b"SNCSEED3" + bytes(24))
+    s.settimeout(5)
+    assert sl.closed(s)
+    if pl.rust():
+        silent, since = socket.create_connection(("127.0.0.1", p.seeds), 5), time.monotonic()
+        assert request(p.seeds, p.uuid, p.authority)[1].status == 0 and time.monotonic() - since < 3
+        silent.close()
+    return p
+
+
+def case_from_standby(work, auth):
+    """A standby sends one too, but only once a primary has shown it the same authority."""
+    port = free_ports(1)[0]
+    n = sl.Standby(work, auth, "--seed-port", str(port))
+    assert request(port, sl.UUID, n.authority)[1].status == 3
+    s, got = n.connect()
+    assert got == (0, 1)
+    s2, h = request(port, sl.UUID, n.authority)
+    assert (h.status, h.history) == (0, sl.HISTORY)
+    files(s2, h.files)
+    s2.sendall(b"\1")
+    return n
+
+
+def fresh(p, **k):
+    """A link of now, not one that it has given up already."""
+    while not pl.waits(p.links[0]):
+        p.links[0].accept()[0].close()
+    return p.linked(**k)
+
+
+def case_kept(work, auth):
+    """Checkpoints go on while one is sent. That one stays, and so does the log from it on until a standby is past it."""
+    p = primary(work, auth, "--checkpoint-s", "2")
+    n = p.linked()
+
+    def follow(want):
+        """Writes until there is a checkpoint after that one."""
+        while checkpoints(p.dir)[-1] <= want:
+            s = p.ask(OPEN)
+            n.follow(0.1)
+            assert pl.answered(s)[0] == pl.OK
+
+    follow(1)
+    seq, end = checkpoints(p.dir)[-1], pl.end_of_log(p)
+    while checkpoints(p.dir)[-1] == seq:
+        n.follow(0.05)
+    s, h = request(p.seeds, p.uuid, p.authority)
+    assert h.seq == seq + 1
+    n.s.close()
+    pl.fill(p, 70)  # into the next part of the log
+    last = pl.end_of_log(p)
+    n = fresh(p, next_lsn=last + 1, crc=pl.crc_of(p, last))  # and that standby has it
+    p.shows(live="1")
+    n.s.close()
+    while checkpoints(p.dir)[-1] < h.seq + 3:
+        assert pl.answered(p.ask(OPEN))[0] == pl.OK
+    assert h.seq in checkpoints(p.dir) and len(checkpoints(p.dir)) < 4, (h.seq, checkpoints(p.dir))
+    sent = files(s, h.files)
+    assert {n: b for n, _, b in sent} == held(p, h.seq)
+    s.sendall(b"\1")
+    p.says(f"seed of checkpoint {h.seq} sent")
+    fc.wait(lambda: h.seq not in checkpoints(p.dir), "it goes")
+
+    # A standby made of it asks for the log from there. (C++ counts what the one before had: it may be gone.)
+    n = fresh(p, next_lsn=end + 1)
+    if pl.rust():
+        while (f := n.frame())[0] != pl.RECORDS:
+            n.ack(end, f[1])
+        assert f[1] == end + 1, f[:3]
+        n.s.close()
+    # Once it has that, nothing keeps it.
+    last = pl.end_of_log(p)
+    n = fresh(p, next_lsn=last + 1, crc=pl.crc_of(p, last))
+    n.log = [(last, 0)]
+    was = pl.segments(p)
+    fc.wait(lambda: n.follow(0.1) or pl.segments(p)[0] > end + 1, f"the log goes: {was}")
+    return p
+
+
+class Fetch:
+    """A standby that is seeded by this test."""
+
+    def __init__(self, work, auth, name="s", uuid=None, extra=()):
+        self.dir, self.log = f"{work}/{name}", open(f"{work}/{name}.log", "a+")
+        self.l = socket.socket()
+        self.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.at, port, self.admin, link = free_ports(4)
+        self.l.bind(("127.0.0.1", self.at))
+        self.l.listen(4)
+        self.l.settimeout(20)
+        self.args = [f"{BUILD}/snc_server", "--shards", "1", "--port", str(port), "--admin-port", str(self.admin),
+                     "--standby", str(link), "--data-dir", self.dir, "--seed-from", f"127.0.0.1:{self.at}", *auth.args,
+                     *(["--space-uuid", uuid.hex()] if uuid else []), *extra]
+        pl.nodes.append(self)
+        self.start()
+
+    def start(self):
+        self.proc = subprocess.Popen(self.args, stdout=self.log, stderr=subprocess.STDOUT)
+
+    def asked(self):
+        s, _ = self.l.accept()
+        s.settimeout(20)
+        return s, struct.unpack("<8s16sQ", pl.exactly(s, 32))
+
+    def text(self):
+        self.log.seek(0)
+        return self.log.read()
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
+        self.l.close()
+
+
+def packed(all):
+    return b"".join(struct.pack("<IIQ", len(n), 0, size) + n + b for n, size, b in all)
+
+
+def case_fetch(work, auth):
+    """What a standby makes of a seed: the files it was sent, or a refusal with its reason and nothing that starts."""
+    p = primary(work, auth)
+    s, good = request(p.seeds, p.uuid, p.authority)
+    sent = files(s, good.files)
+    s.sendall(b"\1")
+    whole = packed(sent)
+    name, size, data = sent[0]
+    cut = "seed: transfer failed"
+    bad = [
+        (dict(status=1), b"", "seed: the primary is another space"),
+        (dict(status=2), b"", "seed: the primary has no checkpoint yet"),
+        (dict(status=4), b"", "seed: the primary names another lease authority (L1-E)"),
+        (dict(magic=b"SNCSEED3"), whole, "seed: no answer from 127.0.0.1:{at}"),
+        (dict(authority=0), whole, "seed: the primary names another lease authority (L1-E)"),
+        (dict(authority=good.authority ^ 1), whole, "seed: the primary names another lease authority (L1-E)"),
+        (dict(term=2**64 - 1), whole, "seed: the primary's term is not a valid one"),
+        (dict(next_lease=2), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
+        (dict(history=bytes(16)), whole, "seed: the primary sent no history (AFR-R-33)"),
+        ({}, whole[:-1], cut), ({}, whole[:20], cut), ({}, b"", cut),
+        (dict(files=0), b"", cut),
+    ] + [({}, packed([(n, size, data)] + sent[1:]), cut)
+         for n in (b"", b"../x", b".x", b"a/b", b"x" * 256)]
+
+    def refused(i, f):
+        k, body, why = bad[i]
+        s, asked = f.asked()
+        assert asked == (MAGIC, p.uuid, p.authority)
+        try:
+            s.sendall(good.packed(**k) + body)
+            s.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass  # it has read enough
+        code = f.proc.wait(20)
+        assert why.format(at=f.at) in f.text() and not os.path.exists(f"{f.dir}/superblock.a"), (i, code, why, f.text())
+        codes[i] = code
+
+    codes = {}
+    for first in range(0, len(bad), 4):
+        some = [threading.Thread(target=refused, args=(i, Fetch(work, auth, f"bad{i}", p.uuid)))
+                for i in range(first, min(first + 4, len(bad)))]
+        [t.start() for t in some]
+        [t.join() for t in some]
+    assert codes == {i: -6 if "history" in why else 1 for i, (_, _, why) in enumerate(bad)}, codes
+
+    # Not ready is asked again. What it got is then what it was sent, and it asks no more.
+    f = Fetch(work, auth, "good")
+    for _ in range(3):
+        s, asked = f.asked()
+        assert asked == (MAGIC, bytes(16), p.authority)
+        s.sendall(good.packed(status=3, files=0))
+    s, _ = f.asked()
+    s.sendall(good.packed() + whole)
+    assert pl.exactly(s, 1) == b"\1"
+    said = f"snc: seeded from 127.0.0.1:{f.at}: checkpoint {good.seq}, {good.files} files, "
+    fc.wait(lambda: said in f.text(), f"{said}: {f.text()}")
+    fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
+    st = dict(x.split("=") for x in fc.ask(f.admin, "STATUS").split())
+    assert bytes.fromhex(st["uuid"]) == p.uuid, st
+    f.proc.kill()
+    f.proc.wait()
+    f.start()
+    fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
+    assert pl.waits(f.l)
+    return p
+
+
+def case_half(work, auth):
+    """A directory with data and no superblock is not seeded over, and one that was cut short says how to go on."""
+    p = primary(work, auth)
+    s, good = request(p.seeds, p.uuid, p.authority)
+    whole = packed(files(s, good.files))
+    f = Fetch(work, auth)
+    s, _ = f.asked()
+    s.sendall(good.packed() + whole[:-1])
+    s.close()
+    f.proc.wait(20)
+    was = f.text()
+    f.start()
+    assert f.proc.wait(20) == 1
+    assert f"seed_from: {f.dir} has data but no superblock; clear it first" in f.text()[len(was):], f.text()
+    shutil.rmtree(f.dir)
+    f.l.close()  # nobody listens for a while
+    f.start()
+    time.sleep(0.5)
+    assert f.proc.poll() is None, f.text()
+    f.l = socket.socket()
+    f.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    f.l.bind(("127.0.0.1", f.at))
+    f.l.listen(4)
+    f.l.settimeout(20)
+    s, _ = f.asked()
+    s.sendall(good.packed() + whole)
+    assert pl.exactly(s, 1) == b"\1"
+    return p
+
+
+def main():
+    names = sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]
+    for name in names:
+        case = globals()[f"case_{name}"]
+        work = tempfile.mkdtemp(prefix="snc-seed-")
+        auth = witness_state.Authority(BUILD, work)
+        try:
+            n = case(work, auth)
+            assert n.proc.poll() is None, n.text()
+            print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
+        finally:
+            for all in (pl.nodes, sl.nodes):
+                while all:
+                    all.pop().kill()
+            auth.stop()
+            shutil.rmtree(work)
+
+
+if __name__ == "__main__":
+    main()

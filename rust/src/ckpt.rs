@@ -310,9 +310,9 @@ fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done], kept: &Kept) -> io::Resu
     for e in fs::read_dir(&all)? {
         let name = e?.file_name();
         let seq = name.to_str().and_then(|n| u64::from_str_radix(n, 16).ok());
-        if seq.is_some_and(|q| {
-            q < sb.active_ckpt && dir_of(dir, q) == all.join(&name) && !kept.checkpoints.contains(&q)
-        }) {
+        if seq
+            .is_some_and(|q| q < sb.active_ckpt && dir_of(dir, q) == all.join(&name) && !kept.checkpoints.contains(&q))
+        {
             // One that stays is tried again next time.
             let _ = fault("ckpt-remove").and_then(|_| fs::remove_dir_all(all.join(name)));
         }

@@ -238,7 +238,8 @@ pub(crate) fn fetch(dir: &Path, from: &str, authority: u64, cfg: &Config) -> Res
         s.read_exact(&mut name).map_err(cut)?;
         let name = String::from_utf8(name).ok().filter(|n| !n.is_empty() && !n.starts_with('.') && !n.contains('/'));
         let path = to.join(name.ok_or_else(|| no("transfer failed"))?);
-        let mut f = fault("seed-create").and_then(|_| File::create(&path)).map_err(failed("seed: cannot create", &path))?;
+        let mut f =
+            fault("seed-create").and_then(|_| File::create(&path)).map_err(failed("seed: cannot create", &path))?;
         receive(&mut s, &mut f, size)?;
         fault("seed-sync").and_then(|_| f.sync_all()).map_err(failed("seed: fsync failed", &path))?;
         total += size;
@@ -275,7 +276,10 @@ fn receive(s: &mut TcpStream, f: &mut File, mut left: u64) -> Result<(), OpenErr
         let n = left.min(b.len() as u64) as usize;
         s.read_exact(&mut b[..n]).map_err(|_| no("transfer failed"))?;
         fault("seed-write").and_then(|_| f.write_all(&b[..n])).map_err(|e| {
-            OpenError::Io(io::Error::new(e.kind(), format!("seed: write failed (os error {})", e.raw_os_error().unwrap_or(0))))
+            OpenError::Io(io::Error::new(
+                e.kind(),
+                format!("seed: write failed (os error {})", e.raw_os_error().unwrap_or(0)),
+            ))
         })?;
         left -= n as u64;
     }
@@ -315,7 +319,8 @@ fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(TcpStream, Offer),
             0 => {
                 let (files, uuid) = (u32_at(&h, 12), h[16..32].try_into().unwrap());
                 let history = h[56..72].try_into().unwrap();
-                let o = Offer { files, uuid, seq: of(32), next_lease: of(40), term: of(48), history, authority: of(72) };
+                let o =
+                    Offer { files, uuid, seq: of(32), next_lease: of(40), term: of(48), history, authority: of(72) };
                 return Ok((s, o));
             }
             NOT_YET => thread::sleep(Duration::from_millis(200)),
