@@ -210,10 +210,6 @@ fn wait_for(n: &Node, what: &str) {
     }
 }
 
-fn signal(n: &Node, how: &str) {
-    assert!(std::process::Command::new("kill").args([how, &n.child.id().to_string()]).status().unwrap().success());
-}
-
 /// Its standby comes late, goes away, comes back, and hangs. One primary may go on alone after 300 ms, one never.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]

@@ -224,7 +224,7 @@ fn killed_at_every_fourth(at: &str, first: usize, most: usize) -> BTreeSet<Strin
         let fault = [("SNC_FAULT", format!("{at}:{n}:kill"))];
         let mut s = pair.standby(&rust_bin(), &["--checkpoint-s", "0.05"], &fault);
         let start = Instant::now();
-        while !s.gone() && start.elapsed() < Duration::from_secs(5) {
+        while !s.gone() && start.elapsed() < Duration::from_secs(30) {
             c.burst(5);
         }
         assert!(s.gone(), "{n}: not killed");

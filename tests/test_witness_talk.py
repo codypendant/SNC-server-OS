@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -170,6 +171,7 @@ def case_unnamed(work, auth):
     time.sleep(0.4)
     assert once(p, OPEN)[0] == STALE and p.status()["achievable"] == "wait"
     r.primary = 0
+    assert p.text().count("is not on record yet") == 1, p.text()
     prints(p, r"recorded NOT READY \(this primary started\) at v=\d+")
     assert once(p, OPEN)[0] == OK
     prints(p, r"standby back in sync \(READY after v=\d+\)")
@@ -475,6 +477,45 @@ def case_older(work, auth):
     return p
 
 
+def case_told_once(work, auth):
+    """Refused by the witnesses while its standby is away, it asks on and says so once, each time that it is away."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    for times in (1, 2):
+        stop = keeps(p, n)
+        prints(p, r"standby back in sync \(READY after v=\d+\)", times)
+        r.instead = {"NOTREADY": "NO quorum"}
+        stop()
+        n.s.close()
+        asked = lambda: sum(l.startswith("NOTREADY") for l in p.w.lines())
+        was = asked()
+        fc.wait(lambda: asked() > was + 3, "it asks on")
+        assert p.text().count("durable writes wait") == times, p.text()
+        r.instead = {}
+        prints(p, "NOT READY recorded; writes wait for the standby", times)
+        n = p.fresh()
+    return p
+
+
+def case_flags(work, auth):
+    """What cannot work with witnesses is refused, and makes nothing."""
+    d = f"{work}/none"
+    base = ["--shards", "1", "--port", "1", "--data-dir", d, *auth.args]
+    w, pair = ["--witness", "127.0.0.1:9"], ["--replica-of", "127.0.0.1:9"]
+    for args, why in [
+            (w, "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without "
+                "it the node would acknowledge writes that no other node holds (TC-4)"),
+            (w + pair + ["--async-replica"], "snc_server: --async-replica with --witness: the witnesses would promote a "
+                                             "standby that lacks acknowledged writes (AFR-R-10)"),
+            (w + pair + ["--host", "0.0.0.0"], "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, "
+                                               "the address the witnesses dial this node's admin port at"),
+            *((["--witness", x] + pair, "--witness takes [NAME@]HOST:PORT[,...]") for x in ("", "127.0.0.1", "127.0.0.1:x")),
+    ]:
+        e = subprocess.run([f"{BUILD}/snc_server", *base, *args], capture_output=True, text=True, timeout=20)
+        assert e.returncode == 2 and why in e.stderr + e.stdout and not os.path.exists(d), (args, e)
+
+
 def main():
     for name in sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]:
         case = globals()[f"case_{name}"]
@@ -482,7 +523,7 @@ def main():
         auth = witness_state.Authority(BUILD, work)
         try:
             p = case(work, auth)
-            assert p.proc.poll() is None, p.text()
+            assert p is None or p.proc.poll() is None, p.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             while pl.nodes:
