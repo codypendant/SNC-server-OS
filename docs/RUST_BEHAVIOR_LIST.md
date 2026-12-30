@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `e134f470`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `0db188d0`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -25,7 +25,7 @@ Two kinds of row:
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (371, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (372, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -84,11 +84,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 249 | 160 | 64 | 25 |
 | 2 | 148 | 98 | 39 | 11 |
 | 3 | 473 | 265 | 151 | 57 |
-| 4 | 789 | 205 | 52 | 532 |
+| 4 | 790 | 205 | 52 | 533 |
 | 5 | 482 | 4 | 3 | 475 |
 | No slice in the plan | 436 | 26 | 8 | 402 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,727** | **821** | **374** | **1,532** |
+| **Total** | **2,728** | **821** | **374** | **1,533** |
 
 The stage of each row was assigned by rule and by eye.
 

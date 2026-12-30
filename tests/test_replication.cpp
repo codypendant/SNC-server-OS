@@ -1255,6 +1255,84 @@ void test_silent_hello() {
   std::printf("silent hello: an unanswered Hello is dropped and dialed again\n");
 }
 
+// 9c. A standby whose host drops the SYN (a full accept queue here; a
+// firewall or a powered-off host on a network): the dial is given up after
+// the timeout and started again, not left to the kernel's ~2 minutes.
+void test_silent_dial() {
+  std::string pd = temp_dir("p");
+  std::vector<int> fds;
+  for (u16 s = 0; s < kShards; ++s) {
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(static_cast<u16>(g_port + s));
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)), 0);
+    CHECK_EQ(::listen(fd, 0), 0);
+    int filler = ::socket(AF_INET, SOCK_STREAM, 0);
+    CHECK_EQ(::connect(filler, reinterpret_cast<sockaddr*>(&a), sizeof(a)), 0);
+    fds.push_back(fd);
+    fds.push_back(filler);
+  }
+  pid_t pid = fork_child();
+  if (pid == 0) {
+    Engine eng(primary_config(pd, true, true, 300));
+    eng.start();
+    ::pause();
+    _exit(0);
+  }
+  // A dial is a local port in SYN_SENT to the shard's port that the last
+  // sample did not have.
+  auto dialing = [](u16 port) {
+    std::set<unsigned> out;
+    std::ifstream f("/proc/net/tcp");
+    std::string line;
+    std::getline(f, line);
+    while (std::getline(f, line)) {
+      unsigned lp = 0, rp = 0, st = 0;
+      if (std::sscanf(line.c_str(), " %*u: %*x:%x %*x:%x %x", &lp, &rp, &st) == 3 && rp == port && st == 2)
+        out.insert(lp);
+    }
+    return out;
+  };
+  using Clock = std::chrono::steady_clock;
+  std::vector<std::vector<Clock::time_point>> at(kShards);
+  std::vector<std::set<unsigned>> last(kShards);
+  const auto until = Clock::now() + std::chrono::seconds(10);
+  auto done = [&] {
+    for (const auto& v : at)
+      if (v.size() < 3) return false;
+    return true;
+  };
+  while (!done() && Clock::now() < until) {
+    for (u16 s = 0; s < kShards; ++s) {
+      auto now = dialing(static_cast<u16>(g_port + s));
+      for (unsigned lp : now)
+        if (!last[s].count(lp)) at[s].push_back(Clock::now());
+      last[s] = std::move(now);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ::kill(pid, SIGKILL);
+  ::waitpid(pid, nullptr, 0);
+  for (int fd : fds) ::close(fd);
+  rm_rf(pd);
+  for (u16 s = 0; s < kShards; ++s) {
+    if (at[s].size() < 3) {
+      std::printf("silent dial: shard %u dialed %zu time(s) in 10 s\n", s, at[s].size());
+      CHECK(false);
+    }
+    const double gap = std::chrono::duration<double>(at[s][2] - at[s][0]).count();
+    if (gap < 0.6) {
+      std::printf("silent dial: shard %u dialed three times in %.3fs, inside two timeouts\n", s, gap);
+      CHECK(false);
+    }
+  }
+  std::printf("silent dial: an unanswered dial is dropped and started again\n");
+}
+
 // 10. Reads on the standby: under a lease from its sync primary, a read on
 // the standby sees every deposit the primary acknowledged before it; with
 // the primary stopped the lease runs out and reads answer E_STALE.
@@ -2032,6 +2110,7 @@ int main() {
   test_gated();
   test_hung();
   test_silent_hello();
+  test_silent_dial();
   test_standby_reads();
   test_lease_hold();
   test_primary_lease();

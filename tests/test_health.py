@@ -52,6 +52,8 @@ SNC_SANITIZED is unset; under ASan/TSan they are printed, not asserted.
 
 Usage: test_health.py BUILD_DIR [TEST ...]   (default: all)
 """
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -308,6 +310,10 @@ class Proxy:
     def heal(self):
         with self.lock:
             for s in self.frozen:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)  # close() alone waits for a _pump still in recv()
+                except OSError:
+                    pass
                 try:
                     s.close()
                 except OSError:
@@ -612,23 +618,98 @@ def t3():
     assert peak >= 5500, seq
 
 
+SETUP_TRIES = 3
+
+
+def fail_over(pr, action):
+    """The fault on node 0 while READY is on record; returns (promoted, seconds). A NOT READY node 0 asked for before
+    the fault can be chosen after the READY read, and then no promotion is right: if node 0's lines name nothing but its
+    standby's stall, the fault is taken back and tried again. So a node to kill is stopped first."""
+    for _ in range(SETUP_TRIES):
+        ready = pr.wait_ready(30, term=0)
+        assert ready, f"never READY: {pr.state()}"
+        t0 = time.time()
+        if action == "partition":
+            for x in pr.proxies:
+                x.cut()
+        else:
+            pr.nodes[0].signal(signal.SIGSTOP)
+        late, killed = None, False
+        while time.time() < t0 + FAILOVER_MS / 1000 + 8:
+            st = pr.state()
+            if st and st[2] == 1:
+                if action == "kill" and not killed:  # one slow read can outlast the 0.2 s
+                    pr.nodes[0].signal(signal.SIGKILL)
+                return pr.wait_promoted(t0 + FAILOVER_MS / 1000 + 8 - time.time()), time.time() - t0
+            if st and st[0] > ready[0] and st[3] and not killed:
+                late = st
+                break
+            if action == "kill" and not killed and time.time() > t0 + 0.2:
+                pr.nodes[0].signal(signal.SIGKILL)
+                killed = True
+            time.sleep(0.05)
+        if not late:
+            return False, time.time() - t0
+        if action == "partition":
+            for x in pr.proxies:
+                x.heal()
+        else:
+            pr.nodes[0].signal(signal.SIGCONT)
+        said = witness_state.since_ready(pr.nodes[0], late[0])
+        assert said and witness_state.only_grants(said), f"NOT READY {late} after READY {ready}: node 0 said {said}"
+        log(f"  {action} again: node 0's standby stalled just before it ({late})")
+    raise AssertionError(f"node 0's standby stalled before each of {SETUP_TRIES} faults")
+
+
+def fail_over_self_test():
+    """A killed node 0 gets SIGKILL however late the witnesses are read, and only once no late NOT READY can follow."""
+    class Node:
+        lines = ["witness: standby back in sync (READY after v=2)", witness_state.GRANTED,
+                 "witness: standby back in sync (READY after v=4)"]
+
+        def __init__(self):
+            self.sent = []
+
+        def signal(self, sig):
+            self.sent.append(sig)
+
+    class Fake:
+        def __init__(self, *reads):
+            self.nodes, self.reads = [Node()], list(reads)
+
+        def wait_ready(self, timeout, term=None):
+            return self.reads.pop(0)
+
+        def state(self):
+            wait, st = self.reads.pop(0)
+            time.sleep(wait)
+            return st
+
+        def wait_promoted(self, timeout):
+            return True
+
+    ready, promoted = (3, 0, 0, False), (6, 1, 1, True)
+    stop, cont, kill = signal.SIGSTOP, signal.SIGCONT, signal.SIGKILL
+    for reads, sent in (([ready, (0.3, promoted)], [stop, kill]),
+                        ([ready, (0.3, ready), (0, ready), (0, promoted)], [stop, kill]),
+                        ([ready, (0.3, (4, 0, 0, True)), (5, 0, 0, False), (0.3, promoted)], [stop, cont, stop, kill])):
+        pr = Fake(*reads)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert fail_over(pr, "kill")[0]
+        assert pr.nodes[0].sent == sent, (reads, pr.nodes[0].sent)
+
+
 def failover_scenario(name, action):
     pr = Pair(proxied=(action == "partition"))
     try:
         pr.load = Load(pr.to0_cli, pr.work)
+        t_end = time.time() + 15
+        while not pr.load.acked and time.time() < t_end:
+            time.sleep(0.05)
+        assert pr.load.acked, f"no load before the fault, {pr.load.failed} batches failed"
         time.sleep(1.0)
-        assert pr.load.acked, "no load before the fault"
-        t0 = time.time()
         extra = {}
-        if action == "kill":
-            pr.nodes[0].signal(signal.SIGKILL)
-        elif action == "stop":
-            pr.nodes[0].signal(signal.SIGSTOP)
-        elif action == "partition":
-            for x in pr.proxies:
-                x.cut()
-        promoted = pr.wait_promoted(FAILOVER_MS / 1000 + 8)
-        t_prom = time.time() - t0
+        promoted, t_prom = fail_over(pr, action)
         pr.load.stop()
         if action == "partition":
             # A client on node 0's side of the cut: nothing acknowledged.
@@ -658,6 +739,7 @@ def failover_scenario(name, action):
         extra["promoted_roles"] = (fields(h).get("role"), fields(st).get("role"))
         res = dict(name=name, promoted=promoted, promote_s=round(t_prom, 2), missing=missing, total=total, **extra)
         log(f"  {res}")
+        assert promoted, (res, pr.state())
         pr.stop()
         return res
     except BaseException:
@@ -692,9 +774,8 @@ def t8():
     try:
         pr.load = Load(pr.cli[0], pr.work)
         time.sleep(1.0)
-        pr.nodes[0].signal(signal.SIGKILL)
+        assert fail_over(pr, "kill")[0], f"node 1 not promoted: {pr.state()}"
         pr.nodes[0].p.wait(timeout=30)
-        assert pr.wait_promoted(10), "node 1 not promoted"
         pr.load.stop()
         r, _ = ask(pr.adm[1], "DEBUG STALL 0 5000")
         assert r == "OK", r
@@ -992,6 +1073,7 @@ TESTS = dict(t1=t1, t2=t2, t3=t3, t4=t4, t5=t5, t6=t6, t7=t7, t8=t8, t10=t10, t1
 
 
 def main():
+    fail_over_self_test()
     names = ONLY or list(TESTS)
     for n in names:
         t0 = time.time()
