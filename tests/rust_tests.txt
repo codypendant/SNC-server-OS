@@ -13,6 +13,7 @@ test_retry_refund.py own : pass
 test_transfer_room.py : pass
 test_standby_link.py : pass
 test_primary_link.py : pass
+test_seed_link.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass

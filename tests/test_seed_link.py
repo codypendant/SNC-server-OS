@@ -116,13 +116,6 @@ def case_from_standby(work, auth):
     return n
 
 
-def fresh(p, **k):
-    """A link of now, not one that it has given up already."""
-    while not pl.waits(p.links[0]):
-        p.links[0].accept()[0].close()
-    return p.linked(**k)
-
-
 def case_kept(work, auth):
     """Checkpoints go on while one is sent. That one stays, and so does the log from it on until a standby is past it."""
     p = primary(work, auth, "--checkpoint-s", "2")
@@ -144,7 +137,7 @@ def case_kept(work, auth):
     n.s.close()
     pl.fill(p, 70)  # into the next part of the log
     last = pl.end_of_log(p)
-    n = fresh(p, next_lsn=last + 1, crc=pl.crc_of(p, last))  # and that standby has it
+    n = p.fresh(next_lsn=last + 1, crc=pl.crc_of(p, last))  # and that standby has it
     p.shows(live="1")
     n.s.close()
     while checkpoints(p.dir)[-1] < h.seq + 3:
@@ -156,16 +149,18 @@ def case_kept(work, auth):
     p.says(f"seed of checkpoint {h.seq} sent")
     fc.wait(lambda: h.seq not in checkpoints(p.dir), "it goes")
 
-    # A standby made of it asks for the log from there. (C++ counts what the one before had: it may be gone.)
-    n = fresh(p, next_lsn=end + 1)
-    if pl.rust():
-        while (f := n.frame())[0] != pl.RECORDS:
-            n.ack(end, f[1])
-        assert f[1] == end + 1, f[:3]
-        n.s.close()
+    # A standby made of it asks for the log from there.
+    n = p.fresh(next_lsn=end + 1)
+    if not pl.rust():  # what the one before had counts for this one too
+        p.says("standby shard 0 needs WAL records no longer on disk: reseed it")
+        return p
+    while (f := n.frame())[0] != pl.RECORDS:
+        n.ack(end, f[1])
+    assert f[1] == end + 1, f[:3]
+    n.s.close()
     # Once it has that, nothing keeps it.
     last = pl.end_of_log(p)
-    n = fresh(p, next_lsn=last + 1, crc=pl.crc_of(p, last))
+    n = p.fresh(next_lsn=last + 1, crc=pl.crc_of(p, last))
     n.log = [(last, 0)]
     was = pl.segments(p)
     fc.wait(lambda: n.follow(0.1) or pl.segments(p)[0] > end + 1, f"the log goes: {was}")
