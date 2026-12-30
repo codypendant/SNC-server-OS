@@ -120,6 +120,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | D-14 | A received transfer whose source is deleted before a restart stays on record for good in C++, so that account can never be deleted | C++ defect, open | S3-5, proposed: the question after a start ends the record if the source is gone (`an_entry_whose_source_is_deleted_ends_in_rust`) |
 | D-15 | A deposit can fill a balance while a refund to it is under way; in C++ the refund then makes it negative | C++ defect, open | S3-6, proposed: a deposit or credit leaves room for every open refund, else the answer is overflow (`a_refund_still_fits_in_rust`). In a directory where C++ already let the balance fill, the refund stays open, a line in the log says so, and a start after a withdrawal pays it (`a_refund_without_room_from_cxx_is_neither_lost_nor_wrapped`) |
+| D-16 | Rust sent lookups, deletes, creates, transfers and requests with an expected version 32 to a ring slot, as C++ does only with small `EXEC`, so a stalled shard's asker refused later | closed | each takes a slot of its own, and both refuse the same number (`refused_repeats_and_lookups_are_counted_as_in_the_cxx_engine`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -155,6 +156,11 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
   `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
+- `--rebind-authority OLD:NEW@F` as in C++ (`docs/AFR_AUTHORITY_REFOUND.md` 4.2): only a directory of OLD, only when F is above every
+  ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A directory with C++'s
+  `lease_authority` file is refused until the authority itself is built.
+- `SNC_TRACE=1` writes C++'s lines for long turns and slow admin answers (`docs/TRACING.md`).
+- Backup and restore: a copy of a stopped directory starts on either engine, and `docs/BACKUP_RESTORE.md` applies as it stands.
 
 - A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
   `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks

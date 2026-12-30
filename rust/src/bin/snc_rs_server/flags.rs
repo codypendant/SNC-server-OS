@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
+use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, CkptConfig, Intake, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, Rebind, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -19,7 +20,7 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
+    ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
@@ -80,6 +81,7 @@ pub struct Flags {
     pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
+    pub rebind: Option<Rebind>,
 }
 
 fn refuse(why: &str) -> ! {
@@ -118,6 +120,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
+        rebind: None,
     };
     let mut shards = 0;
     let mut leases = Vec::new();
@@ -216,10 +219,15 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--lease-authority" => {
                 let v = val();
-                let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
-                f.lease_authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
+                f.lease_authority = authority(&v).unwrap_or(0);
                 if f.lease_authority == 0 {
                     refuse("--lease-authority takes the authority's ID (hex)");
+                }
+            }
+            "--rebind-authority" => {
+                f.rebind = rebind(&val());
+                if f.rebind.is_none() {
+                    refuse("--rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)");
                 }
             }
             _ => {
@@ -238,6 +246,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     for (host, port) in &leases {
         f.leases.push(dialed(host, *port));
+    }
+    if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
+        refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
     if f.leases.is_empty() || f.lease_authority == 0 {
         refuse(
@@ -325,10 +336,21 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             not_built(var, needs);
         }
     }
-    if std::env::var_os("SNC_TRACE").is_some_and(|v| v.as_encoded_bytes().starts_with(b"1")) {
-        not_built("SNC_TRACE", "trace lines");
-    }
     f
+}
+
+/// An ID in hex, not 0.
+fn authority(v: &str) -> Option<u64> {
+    let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
+    u64::from_str_radix(v, 16).ok().filter(|&id| hex && id != 0)
+}
+
+fn rebind(v: &str) -> Option<Rebind> {
+    let (old, rest) = v.split_once(':')?;
+    let (new, floor) = rest.split_once('@')?;
+    let digits = floor.len() <= 20 && floor.bytes().all(|c| c.is_ascii_digit());
+    let r = Rebind { old: authority(old)?, new: authority(new)?, floor: floor.parse().ok().filter(|_| digits)? };
+    (r.old != r.new && r.floor >= FIRST_BLOCK_LEASE).then_some(r)
 }
 
 /// strtoll's reading, as snc_server reads --shards and the ports: leading blanks, a sign, digits; else 0.
