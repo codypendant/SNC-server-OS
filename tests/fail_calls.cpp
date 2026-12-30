@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -63,6 +64,15 @@ int accept4(int fd, struct sockaddr* addr, socklen_t* size, int flags) {
   const int least = 1;
   if (r >= 0 && f && !std::strcmp(f, "smallsend")) setsockopt(r, SOL_SOCKET, SO_SNDBUF, &least, sizeof(least));
   return r;
+}
+// "rename": AUDIT's own name for its file stays, the one asked for is refused.
+int renameat(int from, const char* a, int to, const char* b) noexcept {
+  if (std::strstr(a, ".audit-") && hit("rename", ENOSPC)) return -1;
+  return next(&renameat, "renameat")(from, a, to, b);
+}
+int rename(const char* a, const char* b) noexcept {
+  if (std::strstr(a, ".audit-") && hit("rename", ENOSPC)) return -1;
+  return next(&rename, "rename")(a, b);
 }
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {

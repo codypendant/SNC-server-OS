@@ -33,6 +33,8 @@
       131,072 requests of a shard that wait for others
   c16 admin limits as they act: 64 answers on their way, each for 5 s, 64 idle kept connections; the trace lines of what
       timed out; RESOURCES while requests wait
+  c17 what the admin port counts: answers under way, broken off and not accepted; memory; records in the log and those a
+      start would read again; what each step of a transfer logs. AUDIT NAME: its file is the old or the new one, whole
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -55,6 +57,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_fail_closed as fc  # noqa: E402
+import test_retry_refund as rr  # noqa: E402
 import test_startup_errors as se  # noqa: E402
 import witness_state  # noqa: E402
 from ports import free_ports  # noqa: E402
@@ -822,6 +825,14 @@ def c16(work, lease):
         assert fc.ask(admin, "AUDIT x") == "NO AUDIT NAME needs --audit-dir on this node"
 
         whole = len(ask_raw(admin, b"GAUGES\n")[0])
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1)
+            s.connect(("127.0.0.1", admin))
+            s.sendall(b"GAUGES\n")
+            fc.wait(lambda: s.recv(1, socket.MSG_PEEK), "an answer begun")
+            assert [fact("HEALTH", n) for n in ("adm_out", "adm_write_failed")] == [1, 0]
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        fc.wait(lambda: [fact("HEALTH", n) for n in ("adm_out", "adm_write_failed")] == [0, 1], "broken off")
         slow, t = [], time.time()
         for _ in range(65):
             s = socket.socket()
@@ -885,6 +896,104 @@ def c16(work, lease):
             for _ in range(3):
                 assert len(c.recv(56, socket.MSG_WAITALL)) == 56
             assert fact("RESOURCES", "heap_live") > 0
+    finally:
+        node.kill()
+
+
+def c17(work, lease):
+    base, (admin,) = free_ports(2)[0], free_ports(1)
+    out = f"{work}/lists"
+    os.makedirs(out)
+    args = ["--shards", "2", "--port", str(base), "--data-dir", f"{work}/counted", *lease]
+    node = Node(args)
+    listening = {l.split()[9] for l in open(f"/proc/{node.p.pid}/net/tcp") if l.split()[3] == "0A"}
+    mine = {os.readlink(f"/proc/{node.p.pid}/fd/{f}") for f in os.listdir(f"/proc/{node.p.pid}/fd")}
+    assert sum(f"socket:[{inode}]" in mine for inode in listening) == 2  # no --admin-port, no admin port
+    node.stop(signal.SIGTERM)
+
+    facts = lambda line: dict(x.split("=", 1) for x in fc.ask(admin, line).split() if "=" in x)  # noqa: E731
+    fact = lambda line, name: int(facts(line)[name])  # noqa: E731
+    node = Node([*args, "--admin-port", str(admin), "--audit-dir", out, "--checkpoint-s", "0"],
+                env=os.environ | {"LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "rename:2"})
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert facts("HEALTH")["leases"] == facts("STATUS")["leases"] != "0-0"
+
+        # Records: each operation is one flush of its own here.
+        a, b = (rr.Client(base + s) for s in (0, 1))
+        near, far = a.create(100), b.create(100)
+
+        def logged():
+            lsns = lambda: [fact("GAUGES", f"s{s}.wal_next_lsn") for s in (0, 1)]  # noqa: E731
+            was = None
+            while was != (was := lsns()):  # what a transfer sends goes on after its answer
+                time.sleep(0.2)
+            g = facts("GAUGES")
+            assert all(g[f"s{s}.consistent"] == "1" for s in (0, 1)), g
+            for s in (0, 1):
+                again = int(g[f"s{s}.wal_next_lsn"]) - int(g[f"s{s}.committed_start_lsn"])
+                assert int(g[f"s{s}.wal_replay_records"]) == again > 0, g
+            return [int(g[f"s{s}.{n}"]) for n in ("wal_next_lsn", "wal_flushes") for s in (0, 1)]
+
+        def step(ask):
+            was = logged()
+            r = ask()
+            assert r[0] == 0, r
+            return [n - o for n, o in zip(logged(), was)]
+
+        assert step(lambda: a.ask(rr.EXEC, rr.DEPOSIT, near, rr.amount(5))) == [1, 0, 1, 0]
+        assert step(lambda: a.ask(rr.EXEC, rr.BALANCE, near)) == [0, 0, 0, 0]
+        # Debit and settle here, the credit there; that the recipient then forgets the transfer is not logged.
+        pay = lambda to: a.ask(rr.EXEC, rr.TRANSFER, near, struct.pack("<16sqQ", to, 1, 1))  # noqa: E731
+        assert step(lambda: pay(far)) == [2, 1, 2, 1]
+        assert b.ask(rr.EXEC, rr.BALANCE, far)[4] == 2  # its version: created, credited
+
+        # Memory, as the system sees it.
+        was = facts("RESOURCES")
+        for _ in range(200):
+            a.create(1)
+        now, status = facts("RESOURCES"), open(f"/proc/{node.p.pid}/status").read()
+        assert int(now["heap_live"]) - int(was["heap_live"]) >= 200 * 200, (was, now)
+        for name, key in [("rss_kb", "VmRSS"), ("hwm_kb", "VmHWM")]:
+            assert abs(int(now[name]) - int(re.search(rf"{key}:\s+(\d+)", status)[1])) < 2048, (name, now, status)
+
+        # The list's file. The second rename fails.
+        ids = fc.ask(admin, "AUDIT list")
+        assert ids == "AUDIT 202 405 0 1 0 0", ids
+        first = open(f"{out}/list").read()
+        assert fc.ask(admin, "AUDIT list") == "NO cannot write list: No space left on device"
+        assert open(f"{out}/list").read() == first and os.listdir(out) == ["list"]
+        seen, kept, done = set(), [], threading.Event()
+
+        def watch():
+            while not done.is_set():
+                seen.update(n for n in os.listdir(out) if n != "list")
+                kept.append(open(f"{out}/list").read())
+
+        t = threading.Thread(target=watch)
+        t.start()
+        for _ in range(300):
+            assert a.ask(rr.EXEC, rr.DEPOSIT, near, rr.amount(1))[0] == 0
+            assert fc.ask(admin, "AUDIT list").startswith("AUDIT 202 ")
+        done.set()
+        t.join()
+        assert len(set(kept)) > 10 and all(text.count("\n") == 202 and text[-1] == "\n" for text in kept)
+        assert len(seen) > 5 and all(re.fullmatch(r"\.audit-[0-9a-f]{16}", n) for n in seen), seen
+        os.unlink(f"{out}/list")
+        os.rmdir(out)
+        assert fc.ask(admin, "AUDIT list") == "NO cannot write list: No such file or directory"
+
+        # No descriptor left for a new connection.
+        c = Kept(admin)
+        used = max(int(f) for f in os.listdir(f"/proc/{node.p.pid}/fd")) + 1
+        limit = resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, (used, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+        waiting = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(used)]
+        time.sleep(0.3)
+        failed = lambda: int(re.search(r" adm_accept_fail=(\d+)", c.ask(b"K 1 HEALTH").decode())[1])  # noqa: E731
+        assert failed() > 0
+        resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, limit)
+        for s in waiting:
+            s.close()
     finally:
         node.kill()
 
@@ -1035,6 +1144,8 @@ def main():
         print("c15 limits by default")
         c16(work, auth.args)
         print("c16 slow and silent admin clients, RESOURCES")
+        c17(work, auth.args)
+        print("c17 what the admin port counts, AUDIT NAME's file")
         print("test_server_cli: ok")
     finally:
         if node:
