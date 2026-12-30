@@ -332,6 +332,17 @@ def case_diverged(work, auth):
     n = p.linked(next_lsn=last + 2, crc=n.log[-1][1] ^ 1)
     p.says(text.format(f" past LSN {last}"), 2)
     assert answered(s)[0] == OK  # alone
+
+    # What it says it holds is no acknowledgement before the disk has shown that these are the same records.
+    p.kill()
+    p.start(*WAITS, "--replica-retain-mib", "0")
+    n = p.dialed()
+    asked = [p.ask(OPEN) for _ in range(5)]
+    last = end_of_log(p)
+    n.s.close()
+    n = p.linked(next_lsn=last - 1, crc=7)
+    p.says(text.format(unknown), 3)
+    assert n.closed() and all(waits(s) for s in asked)
     return p
 
 
