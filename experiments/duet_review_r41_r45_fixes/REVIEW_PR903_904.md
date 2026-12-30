@@ -9,3 +9,11 @@ new writes are above it, so nothing new is shown before the standby acknowledges
 on the two uncaught mistakes). Stated gap, same as C++: without witnesses a read after a restart can show what the
 standby lacks (closed by D1). Not read: sender.rs catch-up from disk, the replaced-primary stop, checkpoint retention.
 Planted mistakes (38 of 40 caught) and the 15 link cases are the author's, not rerun.
+
+## #904 changed to HOLD (2026-12-30 ~22:30 UTC), agreeing with Codex's HOLD at 22:24:31 UTC
+Duet's check at 22:25:36 found Codex's hold, posted before it. READ to confirm: Link::hear (sender.rs ~418) raises acked
+from every answer, while place() has parked the standby's tail in `claims` awaiting the disk reader's CRC check
+(verified() is the only path meant to credit it). A ping answer during that check carries the standby's durable LSN, so
+Shard::safe can release synchronous OKs before divergence is known. Duet did not see this before reading Codex.
+Also agree with Codex: --replica-of without (or with an empty) --data-dir, or with an empty host, should be refused, not
+silently started unreplicated.
