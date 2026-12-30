@@ -104,6 +104,11 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   `tests/test_standby_link.py`). One thread writes the superblock, so no checkpoint runs beside it. With `--replica-of`
   it then has a standby of its own. Without witnesses nothing tells an old primary that was away, until it asks its
   standby: until then it may serve a stale read, as in C++, and acknowledges nothing that needs both copies.
+- **Witnesses** (`--witness`, `src/readiness.rs`, `docs/SYNC_READINESS.md`): a primary gives no client an answer until most
+  of them name it. It serves while its standby lets it, or while they hold NOT READY, which keeps them from promoting
+  anybody; a write needs both copies in either case. It says READY once every shard's standby holds all, naming the
+  NOT READY that this follows. What it asks next is a function without a clock or a socket, tried in every order against
+  a model of the rest (`src/readiness/model.rs`, 11 million states; `tests/test_witness_talk.py` for the process).
 - **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
   goes on alone only once that leave is over.
 
