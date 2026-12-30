@@ -491,15 +491,16 @@ def fill(p, mib):
 
 
 def transfers(p, n):
-    """Groups of two records."""
+    """Groups of two records, with some of one between them."""
     a, b = (answered(p.ask(CREATE, fc.ACCOUNT, args=NEW))[1] for _ in range(2))
     s = socket.create_connection(("127.0.0.1", p.port), 5)
     s.settimeout(20)
     there, back = (struct.pack("<IBBHIIQ16sQ16sqQ", 80, EXEC, 0, 0, fc.OP_TRANSFER, 0, 1, x, 0, y, 1, 0) * 50
                    for x, y in ((a, b), (b, a)))
+    one = struct.pack("<IBBHIIQ16sQ", 64, EXEC, 0, 0, fc.OP_DEPOSIT, 0, 1, a, 0) + DEPOSIT
     for _ in range(n // 1000):
-        s.sendall((there + back) * 10)
-        assert all(answered(s)[0] == OK for _ in range(1000))
+        s.sendall((there + one + back) * 10)
+        assert all(answered(s)[0] == OK for _ in range(1010))
 
 
 def case_disk(work, auth):
