@@ -7,7 +7,8 @@ Plan: `RUST_BUILD_PLAN.md` section 4. Design: `RUST_STAGE3_DESIGN.md`. Labels: R
 
 `snc_rs_server` now does what a single C++ node does: client sessions with numbered requests, the email index, transfers
 between accounts and shards, the limits on transfers under way, `--rebind-authority`, `SNC_TRACE`, and backup and restore.
-**A directory with open sessions and unfinished transfers can go from C++ to Rust and back**, at 1, 2 and 4 shards.
+**A directory with open sessions and unfinished transfers can go from C++ to Rust and back**, at 1, 2 and 4 shards. The
+exception is a directory with a `lease_authority` file, which Rust refuses until Stage 4.
 
 Still refused by name with exit 3: pairs, witnesses and TLS (Stage 4), clusters and slot moves (Stage 5). C++ stays the
 default engine (RB-7).
@@ -23,7 +24,7 @@ and 884 (corrections found by comparing, and tests).
 
 | Criterion | State |
 |---|---|
-| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 303 of 473 rows. What is missing in the other 170, and why, is in section 3. Of them 23 are Stage 4 or 5 and 42 are a question for you (S3-7) |
+| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 303 of 473 rows. What is missing in the other 170, and why, is in section 3. Of them 23 are Stage 4 or 5, 42 are S3-7, and the last 105 are S3-10 |
 | Coverage shows no unexplained C++ code in the stage's area | RUN, section 4 |
 | Differential test extended, in CI on fixed and random seeds | yes: 37 tests, 19 after Stage 2. Sessions, lookups and transfers are among the random requests |
 | C++ process tests of the capability pass with Rust | `test_retry_refund.py`, `test_system_objects.py session`, `test_net_bench_rate.py`, `test_net_bench_verify.py`, `test_gauges_admin.py`, `test_transfer_room.py`; `test_server_cli.py` with a new case |
@@ -126,6 +127,58 @@ two lines for answers nobody asked for.
 `const.session.kSessionIndexId`, `default.admin_loop.timeout`, `layout.account.SeqArgs`,
 `refuse.shard.snc-index-part-for-unknown-request-5c27`, `refuse.shard.snc-index-response-for-unknown-request-ee4e`
 
+### 3.3 The other 105 rows, for S3-10
+
+Of the 170 open rows 42 are above and 23 belong to Stages 4 and 5. For the rest I propose:
+
+**55 rows accepted as they are.** 36 times and ages, which differ from run to run; the 5 numbers inside messages and the
+2 peaks of section 3.1; 11 guarantees that need more than Stage 3 or that C++ does not give either; and
+`status.shard.open_session`, whose refusals for lack of authority or memory stay in scope for Stage 4.
+
+`field.snc_server.GAUGES.ckpt_age_ms`, `field.snc_server.GAUGES.ckpt_last_commit_ms`,
+`field.snc_server.GAUGES.ckpt_last_ms`, `field.snc_server.GAUGES.ckpt_last_reclaim_ms`,
+`field.snc_server.GAUGES.ckpt_last_shards_ms`, `field.snc_server.GAUGES.ckpt_phase_age_ms`,
+`field.snc_server.GAUGES.sync_tokens_wait_max_us`, `field.snc_server.GAUGES.wal_flush_age_ms`,
+`field.snc_server.HEALTH.ckpt_age_ms`, `field.snc_server.HEALTH.ckpt_last_ms`, `field.snc_server.HEALTH.main_ms`,
+`gauge.ckpt_last_drain_us`, `gauge.ckpt_last_durable_wait_us`, `gauge.ckpt_last_snapshot_us`,
+`gauge.ckpt_last_sync_us`, `gauge.ckpt_last_total_us`, `gauge.ckpt_last_walk_us`, `gauge.ckpt_phase_since_ns`,
+`gauge.ckpt_started_ns`, `gauge.ckpt_step_max_ns`, `gauge.ckpt_token_wait_ewma_us`, `gauge.ckpt_token_wait_last_us`,
+`gauge.ckpt_token_wait_max_us`, `gauge.ckpt_token_wait_since_ns`, `gauge.ckpt_wal_baseline_us`,
+`gauge.ckpt_write_lat_ewma_us`, `gauge.ckpt_write_lat_ge100ms`, `gauge.ckpt_write_lat_last_us`,
+`gauge.ckpt_write_lat_lt100ms`, `gauge.ckpt_write_lat_lt10ms`, `gauge.ckpt_write_lat_lt1ms`,
+`gauge.ckpt_write_lat_max_us`, `gauge.published_ns`, `gauge.wal_flush_ewma_us`, `gauge.wal_flush_max_us`,
+`gauge.wal_flush_since_ns`
+
+`enum.account.codes.kSettleOk`, `enum.account.codes.kSettleRefused`, `enum.account.codes.kSettleRetry`,
+`layout.account.CreditArgs`, `layout.account.SettleArgs`, `gauge.intake_exchanges_live_peak`,
+`gauge.intake_staged_peak`
+
+`guarantee.AFR-G-09`, `guarantee.AFR-G-21`, `guarantee.AFR-G-24`, `guarantee.AFR-G-25`, `guarantee.AFR-G-29`,
+`guarantee.AFR-G-60`, `guarantee.AFR-G-65`, `guarantee.AFR-G-44`, `guarantee.AFR-G-52`, `guarantee.AFR-G-53`,
+`guarantee.AFR-G-54`
+
+**50 rows closed by one more pull request, before any code of Stage 4 lands.** Each gets a test on both servers, or its
+reason by name if no test can show it. The same pull request looks once more for a test of the broken build of #870 that
+none catches (section 2.1), and makes Rust weigh a lookup's small part as C++ does (section 3.1).
+
+`field.snc_server.GAUGES.ckpt_phase_name`, `field.snc_server.GAUGES.consistent`,
+`field.snc_server.GAUGES.wal_replay_records`, `field.snc_server.HEALTH.adm_accept_fail`,
+`field.snc_server.HEALTH.adm_out`, `field.snc_server.HEALTH.adm_write_failed`,
+`field.snc_server.HEALTH.ckpt_slow_phase`, `field.snc_server.HEALTH.ckpt_sync_writes`,
+`field.snc_server.RESOURCES.emits_held`, `field.snc_server.RESOURCES.heap_live`, `field.snc_server.RESOURCES.hwm_kb`,
+`field.snc_server.RESOURCES.rss_kb`, `field.snc_server.RESOURCES.wal_unacked`, `field.snc_server.STATUS.leases`,
+`gauge.ckpt_catchup_steps`, `gauge.ckpt_final_pending`, `gauge.ckpt_sync_writes`, `gauge.ckpt_sync_writes_total`,
+`gauge.ckpt_walk_budget_ns`, `gauge.ckpt_window_full`, `gauge.index_pending`, `gauge.intake_resume_coalesced`,
+`gauge.intake_resume_owed`, `gauge.intake_resume_restarts`, `gauge.intake_window_waits`, `gauge.wal_flushes`,
+`reply.snc_server.audit-da1d`, `reply.snc_server.no-cannot-write-b34b`, `reply.snc_server.no-unknown-request-e8df`,
+`text.shard.durable-wait-bbe8`, `text.shard.snapshot-e940`, `text.snc_server.dsync-legacy-776d`,
+`text.snc_server.no-unknown-request-e8df`, `text.snc_server.proc-self-status-3d71`, `text.snc_server.vmhwm-4702`,
+`text.snc_server.vmrss-4cc1`, `config.followup_wal_cap_bytes`, `config.session_ttl_s`, `const.admin_loop.kWriteMs`,
+`const.gauges.kPublishNs`, `const.session.kSessionCreateOp`, `const.snc.kMaxEmitArgs`,
+`contract.shard.gauges.publish-interval`, `default.server.admin_port`, `time.admin_loop.run`, `time.gauges.read`,
+`contract.shard.refund-waits-for-delete`, `contract.shard.unlogged-op`, `contract.snc_server.audit.file`,
+`file..audit-`
+
 ## 4. C++ code in the stage's area that no shared test runs
 
 RUN: clang source coverage of the `snc_server` of PR 874 under the differential, rebind and cross-engine tests and 13
@@ -147,9 +200,10 @@ Each question asks for yes, no or defer.
 
 | # | Question | Recommendation |
 |---|---|---|
-| **S3-7** | Exempt the 42 rows named in section 3.2 that are only C++'s inner checks, names and details, or that only a program using the C++ library can reach? | **Yes**, as S1-8 and S2-8. No client or operator can see a difference |
-| **S3-8** | Accept the differences of 3.1? | **Yes.** None changes an answer about data |
-| **S3-9** *cody* | Accept Stage 3, and go for the design of Stage 4 (pairs, witnesses, promotion, TLS)? | **Yes**, design first. It will bring one question of its own: which TLS library Rust uses (RB-6). No code that needs it starts before that answer |
+| **S3-7** | Exempt the 42 rows named in section 3.2 that are only C++'s inner checks, names and details, or that only a program using the C++ library can reach? | **Yes**, as S1-8 and S2-8, for a server on its own. It decides nothing about messages between nodes (Stage 5) |
+| **S3-8** | Accept the differences of 3.1? | **Yes.** None changes an answer about data. The one on `--waiter-budget-bytes` can change who is refused near that limit, and goes away with S3-10 |
+| **S3-9** *cody* | Go for the design of Stage 4 (pairs, witnesses, promotion, TLS)? Design only | **Yes.** It will bring one question of its own: which TLS library Rust uses (RB-6). No code that needs it starts before that answer |
+| **S3-10** *cody* | Accept Stage 3 as section 3.3 says: 55 rows as they are, and 50 closed by one more pull request before any code of Stage 4 lands? | **Yes.** The 50 are missing tests, not known differences. That pull request can be written while the design is reviewed |
 
 **R640.** One visit for Stages 1 to 3 together is still my recommendation. It blocks no code and is not part of these questions.
 
