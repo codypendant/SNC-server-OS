@@ -86,6 +86,46 @@ reading both sources and the tests (READ).
 
 Those of Stage 1 and 2 are in their results and in `rust/README.md`.
 
+### 3.2 The 42 rows of S3-7, by name
+
+**19 checks of C++ on its own operations.** An operation that breaks a rule of the engine ends the process. A client
+cannot reach them: an unknown code, or one that only a transfer's own messages may use, is answered before any operation
+runs (READ, `shard.cpp` 617 to 633), and I found no arguments that make an account operation break a rule (READ). RUN,
+`experiments/rust_stage3_ops/any_op.py`: 35,680 requests with every code from 0 to 1100, with fitting and malformed
+arguments, get the same answers from both servers; after 60,000 more at once, with full outboxes, both still run. Three
+of the 19 exist only in debug builds of C++ (`an-admitted-op-appended…`, `op-changed-the-length…`, `op-declared-keeps…`).
+
+`fatal.shard.a-follow-up-emitted-more-than-ef0f`, `fatal.shard.a-follow-up-emitted-to-a-3341`,
+`fatal.shard.a-follow-up-was-emitted-to-546e`, `fatal.shard.a-resume-hook-emitted-more-than-2a9b`,
+`fatal.shard.an-admitted-op-appended-more-wal-344f`, `fatal.shard.an-op-emitted-more-than-it-e565`,
+`fatal.shard.an-op-emitted-more-than-its-53ee`, `fatal.shard.emit-args-too-large-9d15`,
+`fatal.shard.emit-from-a-non-mutate-op-4cdf`, `fatal.shard.emit-outside-apply-24b6`,
+`fatal.shard.local-from-a-non-mutate-op-e8fb`, `fatal.shard.local-of-a-system-type-44f7`,
+`fatal.shard.local-on-a-second-object-7f02`, `fatal.shard.op-changed-the-length-or-index-545d`,
+`fatal.shard.op-declared-keeps-index-key-changed-dafb`, `fatal.shard.reserve-emits-above-the-op-s-2490`,
+`fatal.shard.reserve-emits-outside-the-validate-of-2875`, `fatal.shard.resize-beyond-reserved-length-ce20`,
+`fatal.shard.unlogged-op-emitted-or-used-local-a4e2`
+
+**16 names used only for debugging.**
+
+`text.account.account-create-5f7a`, `text.account.account-delete-c0e0`, `text.account.account-deposit-f4fd`,
+`text.account.account-email-7c99`, `text.account.account-get-960d`, `text.account.account-get-balance-dd7d`,
+`text.account.account-set-email-c2a1`, `text.account.account-transfer-bca1`, `text.account.account-withdraw-0567`,
+`text.account.account-xfer-bounced-3ae9`, `text.account.account-xfer-credit-6e6a`,
+`text.account.account-xfer-forget-ba9d`, `text.account.account-xfer-query-dcf7`,
+`text.account.account-xfer-settle-975d`, `text.session.system-session-client-id-40be`,
+`text.session.system-session-create-ff31`
+
+**2 settings only a program that uses the C++ library reaches.**
+
+`refuse.engine.follow-up-intake-followup-wal-cap-23ed`, `refuse.shard.snc-shard-followup-wal-cap-bytes-d9c3`
+
+**5 inner details of C++.** The number of an inner index, a poll wait, the arguments of a message inside one server, and
+two lines for answers nobody asked for.
+
+`const.session.kSessionIndexId`, `default.admin_loop.timeout`, `layout.account.SeqArgs`,
+`refuse.shard.snc-index-part-for-unknown-request-5c27`, `refuse.shard.snc-index-response-for-unknown-request-ee4e`
+
 ## 4. C++ code in the stage's area that no shared test runs
 
 RUN: clang source coverage of the `snc_server` of PR 874 under the differential, rebind and cross-engine tests and 13
@@ -107,7 +147,7 @@ Each question asks for yes, no or defer.
 
 | # | Question | Recommendation |
 |---|---|---|
-| **S3-7** | Exempt the `no` rows of section 3 marked S3-7: 42 rows that are only C++'s inner checks, names and details, or that only a program using the C++ library can reach? | **Yes**, as S1-8 and S2-8. No client or operator can see a difference |
+| **S3-7** | Exempt the 42 rows named in section 3.2 that are only C++'s inner checks, names and details, or that only a program using the C++ library can reach? | **Yes**, as S1-8 and S2-8. No client or operator can see a difference |
 | **S3-8** | Accept the differences of 3.1? | **Yes.** None changes an answer about data |
 | **S3-9** *cody* | Accept Stage 3, and go for the design of Stage 4 (pairs, witnesses, promotion, TLS)? | **Yes**, design first. It will bring one question of its own: which TLS library Rust uses (RB-6). No code that needs it starts before that answer |
 
