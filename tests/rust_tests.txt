@@ -48,7 +48,8 @@ test_refound_state.py : needs clusters
 test_backup_restore.py : pass
 test_afr_r33.py : pass
 test_async_failover.py : pass
-test_two_copy.py : needs clusters
+test_two_copy.py s1 s2 s5 s6 s7 t1 t2 t3 t4 t5 t6a t6b t7a t7b t7c t7c_ckpt t7d t7d_fewer t8 t9 t11 t12 : pass
+test_two_copy.py t10 : needs clusters
 test_primary_lease.py : pass
 test_proven.py : pass
 test_standby_term_pair.py : pass
