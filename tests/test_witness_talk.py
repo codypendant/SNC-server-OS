@@ -221,6 +221,32 @@ def case_lease(work, auth):
     return p
 
 
+def case_short(work, auth):
+    """It is ready only while its standby holds all that its own disk does, and lets it serve."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000")
+    ready = lambda: [l for l in p.w.lines() if l.startswith("READY")]
+    n = p.linked()
+    s = p.ask(OPEN)
+    last = pl.end_of_log(p)
+    n.until(last, ack=False)  # its pings are answered
+    for _ in range(3):
+        kind, at, _, _ = n.frame()
+        assert kind == pl.PING
+        n.ack(0, at)
+    assert pl.waits(s) and not ready(), ready()
+    n.s.close()
+    time.sleep(1)
+    n = p.fresh(next_lsn=last + 1, crc=n.log[-1][1])
+    assert pl.answered(s)[0] == OK
+    time.sleep(0.4)
+    assert not ready(), ready()
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    stop()
+    return p
+
+
 def case_answers(work, auth):
     """Each answer that the witnesses can give, the lost ones too, and what it asks next."""
     r = Record()
@@ -327,6 +353,36 @@ def case_regressed(work, auth):
     return p
 
 
+def case_one_of_two(work, auth):
+    """One shard whose standby is behind, away or lost something is enough."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000", shards=2)
+    stop, n = keeps(p, p.linked(0)), p.linked(1)
+    s = p.ask(OPEN, shard=1)
+    last = pl.end_of_log(p, 1)
+    n.until(last, ack=False)
+    for _ in range(3):
+        kind, at, _, _ = n.frame()
+        assert kind == pl.PING
+        n.ack(0, at)
+    assert pl.waits(s) and not [l for l in p.w.lines() if l.startswith("READY")]
+    n.ack(last)
+    assert pl.answered(s)[0] == OK
+    also = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    also()
+    n.s.close()
+    n = p.fresh(shard=1)
+    prints(p, r"recorded NOT READY \(the standby lost acknowledged records\) at v=\d+")
+    also = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    also()
+    n.s.close()
+    prints(p, "NOT READY recorded; writes wait for the standby")
+    stop()
+    return p
+
+
 def case_seed(work, auth):
     """A seed waits for NOT READY; a standby that has only a part of it is never promoted."""
     r, port = Record(), free_ports(1)[0]
@@ -350,6 +406,11 @@ def case_seed(work, auth):
     while (got := seed())[1] == 3:  # READY again meanwhile, as this standby is still there
         time.sleep(0.02)
     assert got[1] == 0
+    got[0].close()
+    prints(p, r"standby back in sync \(READY after v=\d+\)", p.text().count("(a seed is asked for)") + 1)
+    asked = len(p.w.asked)
+    time.sleep(1)
+    assert all(l.startswith("SLOT") for l in p.w.lines()[asked:]), "NOT READY once for each time that a seed is asked for"
     stop()
     return p
 
@@ -400,9 +461,10 @@ def case_most(work, auth):
 
 
 def case_older(work, auth):
-    """A witness of an older build is passed over, and it says so once."""
+    """A witness of an older build is passed over, and it says so once; so is one that does not answer."""
     r = Record()
-    p = primary(work, auth, [lambda line: "NO unknown request" if not line.startswith("SLOT") else r.slot(), r], learned=False)
+    p = primary(work, auth, [lambda line: "NO unknown request" if not line.startswith("SLOT") else r.slot(), lambda _: None, r],
+                learned=False)
     r.space = p.uuid
     stop = keeps(p, p.linked())
     prints(p, r"standby back in sync \(READY after v=\d+\)")

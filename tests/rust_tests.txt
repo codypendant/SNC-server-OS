@@ -42,24 +42,24 @@ test_index_wire.py : needs clusters, debug hooks
 
 test_snc_bench_cli.py : pass
 test_lease_witness.py : needs clusters
-test_lease_growth.py : needs witnesses, failover
+test_lease_growth.py : needs guarded promotion
 test_refound_state.py : needs clusters
 test_backup_restore.py : needs witnesses, failover; seen a start as a primary is not built yet
 test_afr_r33.py : pass
-test_async_failover.py : needs witnesses, failover
-test_two_copy.py : needs witnesses, failover, debug hooks
-test_primary_lease.py : needs witnesses, failover, debug hooks
-test_proven.py : needs witnesses, failover, debug hooks
-test_standby_term_pair.py : needs witnesses, failover, debug hooks
+test_async_failover.py : pass
+test_two_copy.py : needs guarded promotion
+test_primary_lease.py : needs guarded promotion
+test_proven.py : needs guarded promotion
+test_standby_term_pair.py : needs guarded promotion
 test_empty_primary.py : needs clusters, witnesses, failover, debug hooks
-test_promote_guard.py : needs witnesses, failover, debug hooks
-test_restart_yield.py : needs witnesses, failover, debug hooks
-test_ready_order.py : needs witnesses, failover, debug hooks
-test_sync_readiness.py : needs witnesses, failover, debug hooks
-test_health.py : needs witnesses, failover, debug hooks
-test_ckpt_failover.py : needs witnesses, failover, debug hooks
-test_baseline_ha.py : needs witnesses, failover
-test_baseline_retry.py : needs witnesses, failover, debug hooks
+test_promote_guard.py : needs guarded promotion
+test_restart_yield.py : needs guarded promotion
+test_ready_order.py : needs guarded promotion
+test_sync_readiness.py : needs guarded promotion
+test_health.py : needs guarded promotion
+test_ckpt_failover.py : needs guarded promotion
+test_baseline_ha.py : needs guarded promotion, reports
+test_baseline_retry.py : needs guarded promotion
 
 test_cluster_shards.py : needs clusters
 test_control.py : needs clusters, witnesses, failover
