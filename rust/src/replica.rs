@@ -260,8 +260,7 @@ impl About {
         Verdict::Admit
     }
 
-    fn answer(&self, status: u32, shard: &Shard) -> Vec<u8> {
-        let (next, crc) = shard.log_end();
+    fn answer(&self, status: u32, (next, crc): (u64, u32)) -> Vec<u8> {
         [&MAGIC[..], &status.to_le_bytes(), &crc.to_le_bytes(), &next.to_le_bytes(), &self.line.authority.to_le_bytes()]
             .concat()
     }
@@ -366,7 +365,7 @@ impl Link {
         let (next, _) = shard.log_end();
         if !self.greeted && shard.durable_lsn() + 1 >= next {
             // The primary counts what the answer names as acknowledged, so all of it is durable.
-            self.owed = Owed { out: about.answer(0, shard), acked: next - 1, ping: 0, asked: 0 };
+            self.owed = Owed { out: about.answer(0, shard.log_end()), acked: next - 1, ping: 0, asked: 0 };
             self.greeted = true;
         }
         let mut did = false;
@@ -568,7 +567,10 @@ impl Receiver {
                     self.link = Some(Link::new(p.s, self.reads));
                     self.stats.connects += 1;
                 }
-                Verdict::Refuse(why) => drop((&p.s).write(&self.about.answer(why, shard))),
+                Verdict::Refuse(why) => {
+                    let end = if self.fencing { (0, 0) } else { shard.log_end() };
+                    let _ = (&p.s).write(&self.about.answer(why, end));
+                }
                 Verdict::Later | Verdict::Close => {}
             }
         }
