@@ -430,7 +430,10 @@ impl Link {
             }
             let whole = self.have / ANSWER * ANSWER;
             for a in self.input[..whole].chunks(ANSWER) {
-                self.acked = self.acked.max(le64(a));
+                // Until its last record is known to be ours, what it holds counts for nothing.
+                if self.claims.is_none() {
+                    self.acked = self.acked.max(le64(a));
+                }
                 pinged = pinged.max(le64(&a[24..]));
                 if le64(&a[8..]) != 0 {
                     (self.asked, reads) = (self.asked.max(le64(&a[8..])), reads.max(le64(&a[16..])));
