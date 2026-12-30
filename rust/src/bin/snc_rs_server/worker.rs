@@ -694,6 +694,7 @@ impl State {
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
         // One that another shard sent: a promotion does not reach all at once.
         if let Some(why) = self.shard.standby_refuses(c.kind == EXEC && is_read(c.op)) {
+            let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
             return self.refusal(to, why, c.id, out);
         }
         let p = match c.kind {
