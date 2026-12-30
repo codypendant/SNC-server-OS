@@ -98,13 +98,14 @@ fn nothing_shows_a_write_that_the_standby_lacks() {
         let mut c = Client::new(&p);
         let create =
             |cents, email: &[u8]| frame(2, 0, TYPE_ID, 0, ObjectId::NULL, 0, &create_args(cents, 1, email, b"n"));
-        let on = |c: &mut Client, shard, cents| {
+        let on = |c: &mut Client, shard, cents, email| {
             // Minted where the request arrives.
-            let id = c.one(shard, create(cents, b"a@b"));
+            let id = c.one(shard, create(cents, email));
             assert_eq!(owner(id, SHARDS), shard);
             id
         };
-        let (a, gone, still, b) = (on(&mut c, 0, 100), on(&mut c, 0, 0), on(&mut c, 0, 0), on(&mut c, 1, 100));
+        let (a, b) = (on(&mut c, 0, 100, b"a@b"), on(&mut c, 1, 100, b"a@b"));
+        let (gone, still) = (on(&mut c, 0, 0, b"gone"), on(&mut c, 0, 0, b"a@b"));
         let ((session, _), one) = (c.sessions[0], amount_args(1, 1));
         settled(&p, &s);
         let admin = p.port + SHARDS;
@@ -142,6 +143,7 @@ fn nothing_shows_a_write_that_the_standby_lacks() {
             (ok, Asked::to(&p, 1, "lookup from the other shard", lookup(b"new@b"))),
             (ok, ask0("session", frame(7, 0, 0, 0, ObjectId::NULL, 0, &[]))),
             (ok, ask0("delete", frame(3, 0, 0, 0, gone, 0, &[]))),
+            (ok, ask0("lookup of the deleted", lookup(b"gone"))),
             (Status::NotFound, ask0("reader of the deleted", exec(0, OP_GET_BALANCE, gone, 0, &[]))),
             (ok, Asked::to(&p, 1, "from the other shard", exec(0, OP_GET_BALANCE, a, 0, &[]))),
         ];
