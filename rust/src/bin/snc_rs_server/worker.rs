@@ -695,7 +695,7 @@ impl State {
         // One that another shard sent: a promotion does not reach all at once.
         if let Some(why) = self.shard.standby_refuses(c.kind == EXEC && is_read(c.op)) {
             let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
-            return self.refusal(to, why, c.id, out);
+            return self.refusal(to, why, if c.kind == CREATE { ObjectId::NULL } else { c.id }, out);
         }
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
