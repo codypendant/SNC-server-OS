@@ -1,8 +1,8 @@
 # Rust Stage 4: design
 
-**Status: PROPOSED**, revision 1. cody accepted the Stage 3 result on 2026-12-30 and asked for this design ("Accept all,
-start Stage 4 design"). It contains no engine code and gives no go for any. The TLS library is its own question (RB-6,
-section 6).
+**Status: PROPOSED**, revision 2 (answers Codex 8214766434 and Duet `7d01e51d`). cody accepted the Stage 3 result on
+2026-12-30 and asked for this design ("Accept all, start Stage 4 design"). It contains no engine code and gives no go
+for any. The TLS library is its own question (RB-6, section 6).
 
 **In short.** Stage 4 makes two Rust nodes a pair: one serves, the other holds a full copy and takes over. The bytes on
 the wire and on disk stay those of C++, so every half is built against a C++ other half before two Rust halves meet. One
@@ -63,8 +63,17 @@ not been driven there with an honest primary (not run). In a synchronous pair th
 1. A standby applies the stream one atomic group at a time, not one frame at a time. It needs room for one group.
 2. A record that claims more than the format allows (1 MiB of payload), or a group of more than 4 records, ends the
    link, as a damaged record does today. The largest group the engine writes has 3 (object, second object, session).
-3. While the standby's own log has more than its budget waiting for the disk (`--wal-buffer-budget-bytes`, as for a
-   primary), it stops reading. TCP then slows the primary.
+   Whoever later writes a larger group must first raise this limit in both engines, or a mixed pair breaks the link on
+   an honest stream.
+3. While the standby's own log has its budget or more waiting for the disk (`--wal-buffer-budget-bytes`, as for a
+   primary), it stops reading. TCP then slows the primary. With less waiting, it takes the next group whole, so a budget
+   smaller than a group still makes progress.
+
+**The most it can hold,** per shard: the budget, one whole group above it (at most 4 records), and one receive buffer
+that has room for the largest group. That is the budget plus about 8 MiB, whatever the primary sends.
+
+**Two positions stay apart.** What the standby's own disk holds decides its acknowledgement, its checkpoints and what it
+may delete. What both copies hold decides the primary's OK. Neither stands in for the other (section 2, first point).
 
 Why not a limit on the frame: a frame is a whole flush, and a flush has no largest size in the protocol. A limit would
 refuse an honest primary for ever.
@@ -76,6 +85,10 @@ refuse an honest primary for ever.
 | The primary's lease questions wait behind the data that is not read | **Real.** If the standby needs more than 0.9 s for its budget, the lease runs out and the primary answers `E_STALE` to reads. Today the standby would take the data in and answer. It is safe, not wrong, and a first catch-up is not affected: NOT READY is on record then, and the primary may serve reads. To be tested with a disk slowed to 50 ms a write |
 | A standby that reads slowly is taken for a silent one | The primary counts acknowledgements, and those go on |
 
+**Tests of the rule,** on both engines: `standby_memory.py` stays below the limit above; a budget smaller than one
+group; a disk that stands still for longer than the lease, then goes on, after which the pair serves and becomes READY
+again; the link cut and made again inside a frame.
+
 I recommend the rule for both engines, as the plan says for a gap that a stage settles: the Rust one in slice A1, the
 C++ one as a pull request of its own with the shared test, both reviews and cody's merge tap.
 
@@ -85,7 +98,7 @@ Each is a stated limit in both engines, and a test pins it.
 
 | Gap | Why it stays |
 |---|---|
-| **Pairs without witnesses** (AFR-R-10 to 13, and the emptied primary without witnesses, ED-5): a replaced primary can forget that it was replaced, `PROMOTE` has no check, an acknowledged write can be lost | Nothing on two nodes can tell a dead partner from a cut cable. Such a pair starts only with `--accept-acked-write-loss`. Supported use has three witnesses. **S4-3** asks cody to confirm it |
+| **Pairs without witnesses** (AFR-R-10 to 13, and the emptied primary without witnesses, ED-5): a replaced primary can forget that it was replaced, and `PROMOTE` has no check. If the primary may go on alone (asynchronous, or a synchronous timeout above 0), an acknowledged write can be lost | Nothing on two nodes can tell a dead partner from a cut cable. READ, `snc_server.cpp` 927: a pair that may go on alone starts only with `--accept-acked-write-loss`; a synchronous pair with `--replica-timeout-ms 0` starts without it, because it never goes on alone. Rust keeps both, and D3 tests the accepted and the refused starts. **S4-3** asks cody to confirm it |
 | An old copy put back by hand without the restore procedure (AFR-R-55) | Decided: BR-4, deferred |
 | A witness restored from an old state file (AFR-R-19); a placement read costs a write round (AFR-R-31) | Decided: RB-5, today's protocol |
 | Restarts where both copies are equal resume the old term; two faults at once | Stated in [REPLICATION](REPLICATION.md), "Not covered" |
@@ -97,23 +110,41 @@ Each is a stated limit in both engines, and a test pins it.
 | Slice | Builds | Shown by |
 |---|---|---|
 | **A1. Standby** | `--standby`: hello and its refusals, records into log, memory and index, acknowledgements, role and history files, no client answers (`E_STANDBY`); S4-2 | a C++ primary with a Rust standby: same logs record for record; the standby killed at every write; every refusal of the hello; the stray connections of `test_afr_r42`; the memory test of section 3 |
-| **A2. Primary** | `--replica-of`, synchronous and `--async-replica`: send at the start of a flush, two-copy rule of `durable_lsn`, catch-up from memory and disk, rate limit, timeouts, log kept for the standby | a Rust primary with a C++ standby, then two Rust nodes; the cases of `test_replication` (late, outage, hung, diverged, silent hello); a hung or slow standby; every acknowledged write is in the standby's log |
+| **A2. Primary** | `--replica-of`, synchronous and `--async-replica`: send at the start of a flush, two-copy rule of `durable_lsn`, catch-up from memory and disk, rate limit, timeouts, log kept for the standby | a Rust primary with a C++ standby, then two Rust nodes; the cases of `test_replication` (late, outage, hung, diverged, silent hello); a hung or slow standby; every write whose OK stands for two copies is in the standby's log at the moment of the OK. Writes that need only this copy (asynchronous, or a primary allowed to go on alone) are tested apart, also with the standby away: OK from the local disk, and no claim about the other copy |
 | **B. Seeding** | `--seed-port`, `--seed-from`; checkpoints and log pinned while sent; the checkpoint at the first start of a seeded standby (Stage 2, S2-3) | each engine seeded by the other; a kill at every step; the primary's checkpoint and a seed at once; a seed cut short is fetched again |
 | **C. Promotion** | `PROMOTE` and SIGUSR1, term adoption, the listener that refuses the old term, withdrawal, transfers resumed, sessions kept; `--standby-reads` | failover under transfers and sequenced requests: every balance exact, every resend answered; promotion against a running checkpoint and against adoption; the 200 kills of Stage 3's transfers with a failover instead of a restart |
 | **D1. Lease and readiness** | the primary lease; `--witness`: NOT READY, READY, `SLOT`, the first record; `achievable` and the other STATUS fields | `test_primary_lease`, `test_sync_readiness`, `test_two_copy`, `test_ready_order`, `test_resend_refusals`; the witness talk tried in every order (below) |
 | **D2. Promotion proof** | `proven` frames, the guarded `PROMOTE`, `FORCE`, the endpoint check | `test_proven`, `test_promote_guard`, `test_standby_term_pair` |
-| **D3. Starts** | the check against the standby, `ha-hold`, `--rejoin`, `--resume-single-copy`, exits 5 to 12, `--adopt-role` | `test_restart_yield`, `test_empty_primary` without clusters, `test_backup_restore`; every exit from both engines in the same state |
+| **D3. Starts** | the check against the standby, `ha-hold`, `--rejoin`, `--resume-single-copy`, exits 5 to 12, `--adopt-role`, and which pairs without witnesses may start | `test_restart_yield`, `test_empty_primary` without clusters, `test_backup_restore`; every exit from both engines in the same state |
 | **E1 to E3. TLS** | E1 the library, stream, seed and witness ports; E2 the admin port; E3 the client port | the three `test_port_auth` suites, with C++ and Rust on either end of each port. **Not before RB-6** |
 
 **Order.** A1, A2, then B and C side by side, then D1, D2, D3. E1 can start beside A2 once RB-6 is answered. That is ten
 slices; with the witness it is close to the 14 of the plan.
 
-**Witness talk in every order (D1).** The function of section 2 is run together with a small model of the witnesses'
-record (version, READY or NOT READY, term) and of the standby (has every acknowledged write, or not). Every order of:
-request lost, answer lost, late duplicate, standby gone, standby back without its last flush, primary restarted,
-promotion. Checked in every state: READY is on record only if the standby holds every acknowledged write; no two nodes
-may serve; from every state without further faults the pair becomes READY. Three broken builds must fail it: `after=`
-left out, READY on the old proof, the lease check left out.
+**Witness talk in every order (D1, D2).** The function of section 2 runs together with a small model of the rest:
+
+- the witnesses' record: version, READY or NOT READY, term, which node is primary;
+- per shard of the standby: what its disk holds, and whether it holds a proof (`proven`), for which term. A restart of
+  the process loses the proof and may lose the last flush. A lost link loses neither;
+- the primary: its term, and the NOT READY that its next READY names (`after=N`).
+
+Every order of: request lost, answer lost, late duplicate, link lost, standby restarted with and without its last flush,
+standby reseeded, primary restarted, promotion asked for.
+
+| Checked | Rule |
+|---|---|
+| When READY is sent | each shard of the standby holds everything acknowledged up to then, shown at this term, after the NOT READY that `after=N` names |
+| While READY is on record | **no claim that the standby holds everything now.** It may have restarted since and lack its last flush |
+| When a node is promoted | the record is READY, every shard holds a proof of the current term from this process, and nothing acknowledged is missing. A proof from before a restart or of an older term promotes nothing |
+| Always | no two nodes may serve |
+| Later READY again | only from states with a witness majority that can be reached, both nodes able to run and records moving. Left out: states that wait for an operator (`ha-hold`, a rejoin or a reseed) |
+
+One trace is written out as a test of its own, in the model and with processes: READY is on record, the standby restarts
+without its last flush, and promotion is asked for before it has caught up. It must be refused until the link has proven
+the standby again.
+
+Broken builds that must fail: `after=` left out, READY on the old proof, a proof kept across a restart, a proof of an
+older term accepted, one shard's proof taken for all, the lease check left out.
 
 **Mixed pairs.** The process tests start both nodes from one build directory. A small wrapper picks the engine per data
 directory, in four ways: C++/Rust, Rust/C++, Rust/Rust, and a node that changes engine at every restart. The last one is
@@ -122,13 +153,15 @@ the rolling change from C++ to Rust and back. `rust-witness.yml` already does th
 **Shared by all,** as in Stage 3: the behavior list, broken builds that each slice's tests must catch, the cases Duet
 names run at volume, no skipped test.
 
-**Merge rule, proposed.** As in Stage 3 (green on both engines, Duet at the exact head), and slices **A1, A2, C, D1, D2
-and D3 need Codex too**: they decide who serves and when a write is OK, or write a file that decides it. The C++ part of
-S4-2 needs both reviews and cody's tap.
+**Merge rule, proposed.** As in Stage 3, green on both engines, and **every slice needs Codex and Duet at the exact
+head**: A1, A2, C and D1 to D3 decide who serves and when a write is OK; B publishes a seed and the state a standby
+restarts from; E1 to E3 change what a port accepts. The C++ part of S4-2 needs both reviews and cody's tap.
+
+**The stage's result** comes after the TLS slices. If RB-6 is still open when D3 is merged, a result for A1 to D3 names
+TLS as deferred, and the stage is not called finished.
 
 **Time (INF).** Stage 3 took about 11 hours from the go to the last merged code. This stage has twice the slices and the
-hardest tests, so two to four days at the same review pace, TLS included if RB-6 is answered early. After D3 comes a
-result document, as after every stage.
+hardest tests, so two to four days at the same review pace, TLS included if RB-6 is answered early.
 
 ## 6. RB-6: which TLS library?
 
@@ -195,9 +228,9 @@ Codex and Duet: please answer yes, no or defer for each. *cody* marks what chang
 |---|---|---|
 | **S4-1** *cody* | Go for slices A1 to D3 of section 5, in that order, under the merge rule there? | **Yes**, after the pull request with the last Stage 3 tests is merged (S3-10) |
 | **S4-2** *cody* | Bound what a standby takes into memory, in both engines (AFR-R-15)? | **Yes.** No byte changes, and one bad connection can end a standby today |
-| **S4-3** *cody* | Leave pairs without witnesses as they are, with their stated limits? | **Yes.** They need an explicit flag, and two nodes alone cannot do better |
+| **S4-3** *cody* | Leave pairs without witnesses as they are, with their stated limits (section 4)? | **Yes.** One that may go on alone needs an explicit flag, and two nodes alone cannot do better |
 | **RB-6** *cody* | Use rustls for the Rust side's TLS if it passes the comparison of section 6? | **Yes.** Without a pass, back to cody |
-| **S4-4** | Is the list of what needs Codex besides Duet right? | **Yes** |
+| **S4-4** | Does every slice, B and TLS included, need Codex besides Duet? | **Yes** |
 
 ## 9. Outside sources (EXT)
 
