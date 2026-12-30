@@ -269,7 +269,7 @@ pub fn init(dir: &Path, cluster: &str, own: u8, cpus: Vec<usize>) -> Result<(), 
             thread::sleep(Duration::from_secs(86_400));
         }
     };
-    let started = named("snc-tls").spawn(handshakes).and_then(|_| named("snc-tls-expiry").spawn(expiry));
+    let started = deaf(|| named("snc-tls").spawn(handshakes).and_then(|_| named("snc-tls-expiry").spawn(expiry)));
     started.map(drop).map_err(|e| format!("a thread: {}", strerror(&e)))
 }
 
