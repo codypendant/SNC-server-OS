@@ -409,8 +409,8 @@ impl Link {
         self.acked = self.acked.max(self.claims.take().unwrap_or(0));
     }
 
-    /// Takes in the acknowledgements that are here. The latest ping answered for the first time, else 0.
-    /// The newest ping answered, and how long the standby asks to serve reads.
+    /// Takes in the acknowledgements that are here: the latest ping answered for the first time, and how long the standby
+    /// asks to serve reads, else 0.
     fn hear(&mut self) -> Result<(u64, u64), NoLink> {
         let (mut pinged, mut reads) = (0, 0);
         loop {
