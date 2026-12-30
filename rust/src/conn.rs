@@ -23,6 +23,7 @@ const ACCEPTS: usize = 16;
 const ACCEPT_REST: Duration = Duration::from_millis(100);
 const LISTENER: u64 = u64::MAX;
 const WAKE: u64 = u64::MAX - 1;
+const WATCHED: u64 = u64::MAX - 2;
 
 /// One connection, for an answer that comes later. It names nothing once the connection is closed. In the order in
 /// which these `Conns` took them.
@@ -34,7 +35,7 @@ const SLOT_BITS: u32 = 24;
 
 impl ConnId {
     fn new(slot: usize, number: u64) -> ConnId {
-        assert!(slot < 1 << SLOT_BITS && number < (1 << (64 - SLOT_BITS)) - 1); // never LISTENER or WAKE
+        assert!(slot < 1 << SLOT_BITS && number < (1 << (64 - SLOT_BITS)) - 1); // never LISTENER, WAKE or WATCHED
         ConnId(number << SLOT_BITS | slot as u64)
     }
 
@@ -153,6 +154,11 @@ impl Conns {
         })
     }
 
+    /// Ends the wait of `poll` while this descriptor is readable.
+    pub fn watch(&self, fd: i32) -> Result<(), Failed> {
+        self.epoll.add(fd, EPOLLIN, WATCHED).map_err(CTL)
+    }
+
     /// From now on only sends answers.
     pub fn close_to_requests(&mut self) {
         self.closing = true;
@@ -175,6 +181,9 @@ impl Conns {
             }
             if token == WAKE {
                 let _ = (&*self.waker.0).read(&mut [0; 8]);
+                continue;
+            }
+            if token == WATCHED {
                 continue;
             }
             let id = ConnId(token);

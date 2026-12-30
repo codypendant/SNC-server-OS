@@ -167,6 +167,7 @@ pub struct Node {
     timed: Arc<Timed>,
     progress: Arc<Progress>,
     durable: bool,
+    standby: bool,
     audit_dir: Option<AuditDir>,
     debug: bool,
     half: Crowd,
@@ -191,7 +192,7 @@ impl Node {
         (uuid, term): (String, u64),
         (lo, hi): (u64, u64),
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
-        durable: bool,
+        (durable, standby): (bool, bool),
         audit_dir: Option<AuditDir>,
         debug: bool,
         keep: bool,
@@ -205,6 +206,7 @@ impl Node {
             timed,
             progress,
             durable,
+            standby,
             audit_dir,
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
@@ -490,7 +492,8 @@ impl Node {
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
-                ("PROMOTE", _) => "NO not a standby".into(),
+                ("PROMOTE", _) if !self.standby => "NO not a standby".into(),
+                ("PROMOTE", None) => "NO PROMOTE is not built yet".into(),
                 _ => "NO unknown request".into(),
             };
             if since.elapsed() >= SLOW {
@@ -525,12 +528,13 @@ impl Node {
         });
         let (sync_active, sync_waiting) = p.tokens.now();
         format!(
-            "role=n term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+            "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
              ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
              adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
+            self.role(),
             self.term,
             self.uuid,
             self.leases,
@@ -617,16 +621,32 @@ impl Node {
         out
     }
 
+    fn role(&self) -> char {
+        if self.standby { 's' } else { 'n' }
+    }
+
     fn status(&self) -> String {
-        let waiting: u64 = self.desks.iter().map(|d| d.ask(|s| s.shard.stats().waiters)).sum();
-        let (copies, achievable) = if self.durable { (1, "local") } else { (0, "none") };
+        let (mut waiting, mut live, mut proven) = (0, 0, 0);
+        for d in self.desks.iter() {
+            let (waiters, link) = d.ask(|s| (s.shard.stats().waiters, s.shard.link().unwrap_or_default()));
+            waiting += waiters;
+            live += usize::from(link.live);
+            proven += usize::from(link.proven);
+        }
+        let (copies, achievable) = match (self.durable, self.standby) {
+            (false, _) => (0, "none"),
+            (true, true) => (1, "wait"),
+            (true, false) => (1, "local"),
+        };
         format!(
-            "role=n term={} uuid={} shards={} live=0 degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven=0 \
+            "role={} term={} uuid={} shards={} live={live} degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven={} \
              min_copies={copies} achievable={achievable} writes_waiting={waiting} reduced=0",
+            self.role(),
             self.term,
             self.uuid,
             self.desks.len(),
             self.leases,
+            u8::from(proven == self.desks.len()),
         )
     }
 
@@ -670,12 +690,14 @@ impl Node {
             }
             (dir, _) => dir.as_ref(),
         };
-        let list = to.is_some();
+        let (list, standby) = (to.is_some(), self.standby);
         let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
             let (n, sum, pending, some) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
-                for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
+                // A standby serves none of its accounts.
+                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !standby);
+                for (id, o) in served {
                     let cents = balance(&o.payload).0;
                     n += 1;
                     sum = sum.wrapping_add(cents);

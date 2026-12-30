@@ -257,6 +257,9 @@ impl Worker<'_> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
         board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
+        if let Some(fd) = s.shard.link_fd() {
+            conns.watch(fd)?;
+        }
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -276,7 +279,7 @@ impl Worker<'_> {
             }
             let wait = if sleep {
                 board.asleep();
-                None
+                s.shard.link_quiet()
             } else {
                 Some(Duration::ZERO)
             };
@@ -333,6 +336,7 @@ impl Worker<'_> {
             });
             turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
+            did |= s.shard.poll_link();
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
             turn.lap(IO);
@@ -514,6 +518,11 @@ impl State {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
+        if self.shard.is_standby() && matches!(kind, EXEC | CREATE | DELETE | OPEN) {
+            to.forwarded = !here && kind != OPEN && (kind != CREATE || !target.is_null());
+            let id = if matches!(kind, EXEC | DELETE) { target } else { ObjectId::NULL };
+            return Some(self.refusal(to, Status::Standby, id, out));
+        }
         let read = kind == EXEC && here && is_read(what);
         if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() {
             let numbered = session.filter(|_| kind == CREATE || (kind == EXEC && here && is_mutation(what)));
@@ -591,12 +600,11 @@ impl State {
 
     /// A client's lookup: asks every shard. True once it is answered into `out`.
     fn look_up(&mut self, client: Asker, index: u32, args: &[u8], out: &mut Vec<u8>) -> bool {
-        let sound = args.len() >= LOOKUP_PREFIX
-            && (1..=MAX_FOUND).contains(&u32_at(args, 0))
-            && u32_at(args, 4) == 0
-            && args.len() - LOOKUP_PREFIX <= MAX_KEY
-            && is_index(index);
-        if !sound {
+        let formed = args.len() >= LOOKUP_PREFIX && (1..=MAX_FOUND).contains(&u32_at(args, 0)) && u32_at(args, 4) == 0;
+        if formed && self.shard.is_standby() {
+            return self.refusal(client, Status::Standby, ObjectId::NULL, out);
+        }
+        if !formed || args.len() - LOOKUP_PREFIX > MAX_KEY || !is_index(index) {
             return self.refusal(client, Status::BadArgs, ObjectId::NULL, out);
         }
         let kept = if self.shards > 1 { LOOKUP } else { 0 };

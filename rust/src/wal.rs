@@ -54,7 +54,7 @@ pub struct Record<'a> {
     pub payload: &'a [u8],
 }
 
-pub fn record_size(payload_len: usize) -> usize {
+pub const fn record_size(payload_len: usize) -> usize {
     (RECORD_HEADER + payload_len + 7) & !7
 }
 
@@ -90,16 +90,19 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
 /// `kRecGroupNext`, the one flag there is.
 const GROUP_NEXT: u16 = 1;
 
+/// What the header of a record claims: its size, and whether its atomic group goes on.
+pub(crate) fn claimed(h: &[u8]) -> Option<(usize, bool)> {
+    let (total, payload_len) = (u32_at(h, 4) as usize, u32_at(h, 52) as usize);
+    let sound = payload_len <= MAX_PAYLOAD && record_size(payload_len) == total;
+    sound.then_some((total, u16_at(h, 18) & GROUP_NEXT != 0))
+}
+
 /// The size of the self-validating record (C3) at the front of `b`, of any type and flags.
-fn whole(b: &[u8]) -> Option<usize> {
+pub(crate) fn whole(b: &[u8]) -> Option<usize> {
     if b.len() < RECORD_HEADER {
         return None;
     }
-    let total = u32_at(b, 4) as usize;
-    let payload_len = u32_at(b, 52) as usize;
-    if total > b.len() || payload_len > MAX_PAYLOAD || record_size(payload_len) != total {
-        return None;
-    }
+    let (total, _) = claimed(b).filter(|(total, _)| *total <= b.len())?;
     (crc32c(&b[4..total]) == u32_at(b, 0)).then_some(total)
 }
 
@@ -374,11 +377,13 @@ pub struct ScanEnd {
     pub max_lease: u64,
     /// The last LSN of a group cut off before its last record, 0 if there is none.
     pub hole: u64,
+    /// The checksum of the last record, 0 if none was read.
+    pub last_crc: u32,
 }
 
 impl ScanEnd {
     pub fn empty() -> ScanEnd {
-        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0, hole: 0 }
+        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0, hole: 0, last_crc: 0 }
     }
 }
 
@@ -437,6 +442,7 @@ pub fn scan(
     let mut torn_tails = 0;
     let mut max_lease = 0;
     let mut hole = 0;
+    let mut last_crc = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, stream, first);
         let buf = fs::read(&path).map_err(context(&format!("cannot read WAL segment {}", path.display())))?;
@@ -476,6 +482,7 @@ pub fn scan(
                     )));
                 };
                 expected += 1;
+                last_crc = u32_at(b, 0);
                 off += len;
                 let last = !r.group_next;
                 group.push(r);
@@ -535,7 +542,7 @@ pub fn scan(
             }
         }
     }
-    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole })
+    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole, last_crc })
 }
 
 /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
@@ -633,7 +640,7 @@ impl Segments {
         encode_frame(&f, buf);
         encode_frame(&f, &mut buf[FRAME + b.len..]);
         buf[used..].fill(0);
-        if let Err(e) = self.file.write_all_at(buf, self.off) {
+        if let Err(e) = fault("wal-write").and_then(|_| self.file.write_all_at(buf, self.off)) {
             fatal("WAL write", e);
         }
         if let Err(e) = self.file.sync_data() {
@@ -681,6 +688,8 @@ pub struct Writer {
     spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
+    /// The checksum of record `next_lsn - 1`, 0 if unknown.
+    pub(crate) last_crc: u32,
     /// The last record of `active` announced more of its group.
     group_open: bool,
     /// The start of the flush in flight.
@@ -740,6 +749,7 @@ impl Writer {
             stats: Stats::default(),
             next_lsn,
             durable_lsn: next_lsn - 1,
+            last_crc: 0,
             group_open: false,
             to_sync: Some(to_sync),
             synced,
@@ -792,26 +802,45 @@ impl Writer {
         group_rest: usize,
     ) -> u64 {
         let size = record_size(payload.len());
-        assert!(size + group_rest <= MAX_FLUSH - 2 * FRAME);
-        if self.active.len + size + group_rest > MAX_FLUSH - 2 * FRAME {
+        let lsn = self.next_lsn;
+        let to = self.room(size + group_rest);
+        let r = Record { lsn, rec_type, type_id, id, version, schema_ver, group_next: group_rest > 0, payload };
+        encode(&r, to);
+        let crc = u32_at(to, 0);
+        self.group_open = r.group_next;
+        self.added(size, 1, crc);
+        lsn
+    }
+
+    /// Buffers one atomic group of `n` records as it is, its first the next LSN; `crc`: its last record's.
+    pub(crate) fn append_group(&mut self, group: &[u8], n: u64, crc: u32) {
+        self.room(group.len())[..group.len()].copy_from_slice(group);
+        self.added(group.len(), n, crc);
+    }
+
+    /// Where the next record goes, with `size` bytes free there.
+    fn room(&mut self, size: usize) -> &mut [u8] {
+        assert!(size <= MAX_FLUSH - 2 * FRAME);
+        if self.active.len + size > MAX_FLUSH - 2 * FRAME {
             assert!(!self.group_open, "an atomic group larger than announced");
             let full = self.fresh();
             self.full_bytes += full.len;
             self.full.push_back(full);
         }
-        let lsn = self.next_lsn;
         let b = &mut self.active;
         if b.len == 0 {
-            b.first = lsn;
+            b.first = self.next_lsn;
             self.since = Instant::now();
         }
-        self.group_open = group_rest > 0;
-        let r = Record { lsn, rec_type, type_id, id, version, schema_ver, group_next: self.group_open, payload };
-        b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
-        b.last = lsn;
-        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + b.len);
-        self.next_lsn += 1;
-        lsn
+        &mut b.raw[b.start + FRAME + b.len..]
+    }
+
+    fn added(&mut self, size: usize, n: u64, crc: u32) {
+        self.active.len += size;
+        self.next_lsn += n;
+        self.active.last = self.next_lsn - 1;
+        self.last_crc = crc;
+        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + self.active.len);
     }
 
     /// Takes the active buffer and leaves an empty one.
@@ -958,13 +987,16 @@ pub(crate) fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
 }
 
 /// Test builds only (`--features faults`): SNC_FAULT=POINT:N fails the N-th pass through POINT with EIO;
-/// POINT:N:kill aborts the process there instead. `any` stands for every point.
+/// POINT:N:kill aborts the process there instead. `any` stands for every point but `wal-write`, the one of each flush.
 #[cfg(feature = "faults")]
 pub(crate) fn fault(point: &str) -> io::Result<()> {
     use std::sync::atomic::AtomicU64;
     static PASSES: AtomicU64 = AtomicU64::new(0);
     let spec = std::env::var("SNC_FAULT").unwrap_or_default();
-    let Some((_, n)) = spec.split_once(':').filter(|(p, _)| *p == point || *p == "any") else { return Ok(()) };
+    let Some((_, n)) = spec.split_once(':').filter(|(p, _)| *p == point || (*p == "any" && point != "wal-write"))
+    else {
+        return Ok(());
+    };
     let (n, kill) = n.split_once(':').map_or((n, false), |(n, k)| (n, k == "kill"));
     if PASSES.fetch_add(1, Ordering::Relaxed) + 1 != n.parse::<u64>().unwrap_or(0) {
         return Ok(());

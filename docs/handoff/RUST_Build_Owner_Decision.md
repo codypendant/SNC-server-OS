@@ -167,3 +167,20 @@ recommends them:
 - S3-9: the go for the design of Stage 4, and only for that. The TLS library (RB-6) is a question of its own.
 - S3-10: the 55 rows named in its section 3.3 are accepted as they are. They keep their state in the list, because
   accepted is not shown.
+
+## The Stage 4 design accepted, and the TLS library (2026-12-30)
+
+15:06:04 UTC, on the card "Start building Rust Stage 4, two nodes as a pair, without TLS?": cody chose "Accept all, start
+Stage 4". So, as `docs/RUST_STAGE4_DESIGN.md` recommends them:
+
+- S4-1: the go for slices A1 to D3, in that order. Each needs both reviewers' approval of the exact head and no merge
+  tap.
+- S4-2: the bounded receive of a standby (section 3), in both engines. The C++ part is a pull request of its own, with
+  both reviews and cody's merge tap.
+- S4-3: pairs without witnesses stay as they are, with their stated limits.
+- S4-4: Codex and Duet both review every slice.
+
+15:06:06 UTC: cody chose "Yes, if it passes" on a card that asked "Choose rustls for the Rust side's TLS, if it passes our
+comparison?". The card said: "I compare it with OpenSSL against the limits in PR 890. If it passes, it becomes the Rust
+engine's first outside library. If not, I come back with the numbers." The limits are in section 6 of the design. This
+is no go for TLS code before the comparison has passed.

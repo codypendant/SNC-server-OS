@@ -16,7 +16,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 36] = [
+const BUILT: [(&str, Option<&str>); 38] = [
     ("--rebind-authority", Some("a1:b2@4294967296 --data-dir d --lease-authority b2")),
     ("--session-ttl-s", Some("1")),
     ("--shards", Some("1")),
@@ -51,6 +51,8 @@ const BUILT: [(&str, Option<&str>); 36] = [
     ("--io-fence-adopt", None),
     ("--sb-placement", Some("unchecked")),
     ("--space-uuid", Some("4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e")),
+    ("--standby", Some("1")),
+    ("--standby-host", Some("127.0.0.1")),
     ("--leases", Some("127.0.0.1:1")),
     ("--lease-authority", Some("1")),
 ];

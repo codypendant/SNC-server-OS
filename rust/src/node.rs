@@ -17,7 +17,9 @@ const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const HISTORY_MAGIC: &[u8; 8] = b"SNCHIST1";
 const HISTORY_HEAD: usize = 32;
 const HISTORY_STREAMS: usize = 65536;
+const AUTHORITY_MAGIC: &[u8; 8] = b"SNCAUTH1";
 const PRIMARY: &[u8] = b"primary\n";
+const STANDBY: &[u8] = b"standby\n";
 
 fn damaged(path: &Path) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, format!("damaged {}", path.display()))
@@ -129,8 +131,8 @@ pub fn write_fence(dir: &Path, adopt: bool) -> io::Result<()> {
     put(dir, "io_fence", &[&FENCE_MAGIC[..], &crc32c(FENCE_MAGIC).to_le_bytes()].concat())
 }
 
-pub fn write_primary(dir: &Path) -> io::Result<()> {
-    put(dir, "role", PRIMARY)
+pub fn write_role(dir: &Path, standby: bool) -> io::Result<()> {
+    put(dir, "role", if standby { STANDBY } else { PRIMARY })
 }
 
 /// Through a link too, as in C++. What cannot be read is empty.
@@ -141,14 +143,48 @@ fn role(dir: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// Whether the directory is a primary's own. Standbys are a later stage, and a missing or unreadable role may hide one.
+/// Whether the directory is a primary's own. A missing or unreadable role may hide a standby.
 pub fn is_primary(dir: &Path) -> bool {
     role(dir).is_some_and(|r| r == PRIMARY)
 }
 
-/// No role, or a primary's: init may run.
-pub fn may_become_primary(dir: &Path) -> bool {
-    role(dir).is_none_or(|r| r == PRIMARY)
+pub fn is_standby(dir: &Path) -> bool {
+    role(dir).is_some_and(|r| r == STANDBY)
+}
+
+/// No role, or one that init of that role leaves behind: it may run.
+pub fn may_become(dir: &Path, standby: bool) -> bool {
+    role(dir).is_none_or(|r| r == PRIMARY || (standby && r == STANDBY))
+}
+
+/// The lease authority that a primary proved here (docs/AFR_LEASE_BLOCKS_FIRST_START.md, L1-E).
+pub fn read_authority(dir: &Path) -> Result<Option<u64>, OpenError> {
+    let b = match fs::read(dir.join("lease_authority")) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        r => r.unwrap_or_default(),
+    };
+    let id = |b: &[u8]| le64(&b[8..]);
+    let ok = b.len() == 20 && &b[..8] == AUTHORITY_MAGIC && b[16..] == crc32c(&b[..16]).to_le_bytes() && id(&b) != 0;
+    if ok {
+        return Ok(Some(id(&b)));
+    }
+    let why = format!("damaged lease_authority file in {}: reseed this directory", dir.display());
+    Err(OpenError::Unsupported(why))
+}
+
+pub fn write_authority(dir: &Path, id: u64) -> io::Result<()> {
+    let mut b = [&AUTHORITY_MAGIC[..], &id.to_le_bytes()].concat();
+    b.extend(crc32c(&b).to_le_bytes());
+    put(dir, "lease_authority", &b)
+}
+
+pub fn enter_standby(dir: &Path) -> io::Result<()> {
+    let path = dir.join("lease_authority");
+    match fault("file-remove").and_then(|_| fs::remove_file(&path)) {
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(failed("cannot remove", &path)(e)),
+        _ => sync_dir(dir)?,
+    }
+    write_role(dir, true)
 }
 
 /// What init made, for one that is undone.
@@ -160,7 +196,7 @@ pub fn remove(dir: &Path) {
 
 /// Which line of WAL a directory continues: its random ID, and for each stream the last LSN of a dropped group that
 /// ID already answers for (docs/formats/SMALL_FILES.md).
-type History = ([u8; 16], Vec<u64>);
+pub type History = ([u8; 16], Vec<u64>);
 
 /// The file, or what is wrong with it. One that opens and cannot be read is an error: it may well be good.
 pub fn read_history(dir: &Path) -> io::Result<Result<History, &'static str>> {
@@ -188,24 +224,30 @@ fn parse_history(b: &[u8]) -> Option<History> {
     })
 }
 
-fn write_history(dir: &Path, (id, forked): &History) -> io::Result<()> {
+pub fn write_history(dir: &Path, (id, forked): &History) -> io::Result<()> {
     let mut b = [&HISTORY_MAGIC[..], id, &(forked.len() as u32).to_le_bytes(), &[0; 4]].concat();
     b.extend(forked.iter().flat_map(|l| l.to_le_bytes()));
     b.extend(crc32c(&b).to_le_bytes());
     put(dir, "history", &b)
 }
 
-/// A primary's history, durable before its first WAL write. A standby may hold what recovery dropped here, so a group
-/// dropped and not yet answered for takes a new ID, as does a missing or damaged file. `found`: from
-/// `read_history`, before the start changed anything. `ends`: each stream's last hole and next LSN.
+/// The directory's history, durable before its first WAL write. Its other copy may hold what recovery dropped here, so a
+/// group dropped and not yet answered for takes a new ID, as does a missing or damaged file. `found`: from
+/// `read_history`, before the start changed anything. `ends`: each stream's last hole and next LSN. None: a standby
+/// that has none yet and holds nothing; it takes its primary's.
 pub fn open_history(
     dir: &Path,
     found: Result<History, &'static str>,
     fresh: bool,
     remapped: bool,
+    standby: bool,
     ends: &[(u64, u64)],
-) -> io::Result<()> {
+) -> io::Result<Option<[u8; 16]>> {
     let lost = found.as_ref().err().copied();
+    if standby && lost.is_some() && !remapped {
+        return Ok(None);
+    }
+    let who = if standby { "this standby" } else { "its standbys" };
     let (mut id, mut forked) = found.unwrap_or_default();
     // A stream that starts over gives these LSNs out again.
     let mut changed = false;
@@ -226,14 +268,14 @@ pub fn open_history(
     }
     if let Some(s) = dropped {
         eprintln!(
-            "snc: recovery dropped an incomplete atomic group (stream {s}, LSN {}): new history; its standbys must be \
+            "snc: recovery dropped an incomplete atomic group (stream {s}, LSN {}): new history; {who} must be \
              reseeded (AFR-R-33)",
             ends[s].0
         );
     } else if remapped {
-        eprintln!("snc: the shard count changed: new history; its standbys must be reseeded");
+        eprintln!("snc: the shard count changed: new history; {who} must be reseeded");
     } else if let Some(what) = lost.filter(|_| !fresh) {
         eprintln!("snc: {what} history file: new history; its standbys must be reseeded (AFR-R-33)");
     }
-    Ok(())
+    Ok(Some(id))
 }

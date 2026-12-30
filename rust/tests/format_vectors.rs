@@ -218,7 +218,7 @@ fn history() {
     fs::create_dir(dir.path()).unwrap();
     let file = dir.path().join("history");
     let of = |ends: &[_], remapped| {
-        open_history(dir.path(), read_history(dir.path()).unwrap(), false, remapped, ends).unwrap()
+        open_history(dir.path(), read_history(dir.path()).unwrap(), false, remapped, false, ends).unwrap()
     };
     let open = |ends: &[_]| of(ends, false);
     fs::write(&file, &bytes).unwrap();

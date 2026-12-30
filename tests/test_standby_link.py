@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""A standby and a primary made of bytes (docs/REPLICATION.md, SNCREPL6): every answer to a Hello, stray connections,
+records, and how much of a stream it keeps in memory (AFR-R-15, docs/RUST_STAGE4_DESIGN.md section 3).
+
+Usage: test_standby_link.py BUILD [CASE...]
+"""
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+import test_fail_closed as fc
+import witness_state
+from ports import free_ports
+
+BUILD = sys.argv[1]
+MAGIC = b"SNCREPL6"
+UUID = bytes(range(1, 17))
+HISTORY = bytes(range(17, 33))
+PING, LEASE, PROVEN = 2, 1, 3
+CREATE, UPDATE, DELETE = 1, 2, 3
+ACCOUNT = 256
+nodes = []
+
+
+def slot_crc(shards):
+    c = (shards ^ 0xFFFFFFFF) & 0xFFFFFFFF
+    for b in b"".join(struct.pack("<H", s % shards) for s in range(4096)):
+        c = fc._CRC32C[(c ^ b) & 0xFF] ^ c >> 8
+    return c ^ 0xFFFFFFFF
+
+
+def oid(n):
+    return struct.pack("<QQ", 1 << 56 | 1 << 33, n)
+
+
+def slot(o):
+    hi, lo = struct.unpack("<QQ", o)
+    x, y = hi ^ 0x6782737BEA4239B9, lo ^ 0xAF56BC3B0996523A
+    p, m = x * y, 2**64 - 1
+    h = 16 + int.from_bytes(x.to_bytes(8, "little"), "big") + y + (p & m ^ p >> 64) & m
+    h = (h ^ h >> 37) * 0x165667919E3779F9 & m
+    return (h ^ h >> 32) >> 52
+
+
+def record(lsn, kind=UPDATE, version=1, payload=None, target=oid(1), more=False, type_id=ACCOUNT, claim=None):
+    payload = (struct.pack("<qQQQ", version, version, 1, 1) + bytes(168)) if payload is None else payload
+    size = (56 + len(payload) + 7) & ~7
+    body = struct.pack("<IQHHI16sQHHI", size, lsn, kind, int(more), type_id, target, version, 1, 0,
+                       len(payload) if claim is None else claim) + payload
+    body += bytes(size - 4 - len(body))
+    return struct.pack("<I", fc.crc32c(body)) + body
+
+
+def frame(*records, first=0, last=0, kind=0):
+    data = b"".join(records)
+    return struct.pack("<IIQQ", len(data), kind, first, last) + data
+
+
+class Standby:
+    def __init__(self, work, authority, *extra, shards=1, env=None):
+        nodes.append(self)
+        self.port, self.link, self.admin = free_ports(3)
+        self.args = [f"{BUILD}/snc_server", "--shards", str(shards), "--port", str(self.port), "--admin-port",
+                     str(self.admin), "--standby", str(self.link), "--data-dir", f"{work}/d", "--space-uuid", UUID.hex(),
+                     *authority.args, *extra]
+        self.env = env
+        self.shards, self.authority = shards, int(authority.args[-1], 16)
+        self.crc = slot_crc(shards)
+        self.log = open(f"{work}/log", "a+")
+        self.start()
+
+    def start(self):
+        self.proc = subprocess.Popen(self.args, stdout=self.log, stderr=subprocess.STDOUT, env=self.env)
+        fc.wait(lambda: self.ask("HEALTH").startswith("role=s"), f"the standby serves\n{self.text()}")
+
+    def ask(self, line):
+        assert self.proc.poll() is None, self.text()
+        try:
+            return fc.ask(self.admin, line) or ""
+        except OSError:
+            return ""
+
+    def text(self):
+        self.log.seek(0)
+        return self.log.read()
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
+
+    def status(self):
+        return dict(f.split("=") for f in self.ask("STATUS").split())
+
+    def rss(self):
+        return int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{self.proc.pid}/status").read())[1]) >> 10
+
+    def dial(self, shard=0):
+        s = socket.create_connection(("127.0.0.1", self.link + shard), 5)
+        s.settimeout(10)
+        return s
+
+    def hello(self, dialed=0, **k):
+        h = dict(magic=MAGIC, uuid=UUID, shard=dialed, shards=self.shards, crc=self.crc, term=0, history=HISTORY,
+                 authority=self.authority) | k
+        return struct.pack("<8s16sHHIQ16sQ", *h.values())
+
+    def answer(self, s):
+        """(status, next LSN) of a HelloAck, or None once the connection is closed."""
+        try:
+            b = s.recv(32, socket.MSG_WAITALL)
+        except ConnectionResetError:
+            return None
+        if len(b) < 32:
+            return None
+        magic, status, self.last_crc, next_lsn, authority = struct.unpack("<8sIIQQ", b)
+        assert (magic, authority) == (MAGIC, self.authority), b
+        return status, next_lsn
+
+    def connect(self, dialed=0, **k):
+        s = self.dial(dialed)
+        s.sendall(self.hello(dialed, **k))
+        return s, self.answer(s)
+
+
+def acked(s, lsn):
+    """Reads acknowledgements up to `lsn`, never past it."""
+    while True:
+        b = s.recv(32, socket.MSG_WAITALL)
+        assert len(b) == 32, "the link was dropped"
+        durable = struct.unpack("<QQQQ", b)[0]
+        assert durable <= lsn, (durable, lsn)
+        if durable == lsn:
+            return
+
+
+def pinged(s, at):
+    s.sendall(frame(first=at, kind=PING))
+    b = s.recv(32, socket.MSG_WAITALL)
+    return len(b) == 32 and struct.unpack("<QQQQ", b)[3] == at
+
+
+def closed(s):
+    try:
+        return s.recv(1) == b""
+    except ConnectionResetError:
+        return True
+
+
+def case_hello(work, auth):
+    """Every refusal by its number, and which one wins when several apply; none of them leaves a trace."""
+    n = Standby(work, auth, shards=2)
+    space, term, history, authority = 1, 3, 4, 5
+    assert not os.path.exists(f"{work}/d/history") and not os.path.exists(f"{work}/d/lease_authority")
+    for want, k in [
+        (space, dict(uuid=bytes(16))), (space, dict(shard=1)), (space, dict(shards=1)), (space, dict(crc=n.crc ^ 1)),
+        (space, dict(term=2**64 - 1)), (authority, dict(authority=0)), (authority, dict(authority=n.authority + 1)),
+        (space, dict(uuid=bytes(16), authority=0, history=bytes(16))),
+        (space, dict(magic=b"SNCREPL5")),
+    ]:
+        s, got = n.connect(**k)
+        assert got == (want, 1), (k, got)
+        assert closed(s)
+    assert not os.path.exists(f"{work}/d/history") and not os.path.exists(f"{work}/d/lease_authority")
+    for _ in range(100):
+        s, got = n.connect()
+        assert got == (0, 1) and n.last_crc == 0, got
+    assert open(f"{work}/d/history", "rb").read()[8:24] == HISTORY
+    assert open(f"{work}/d/lease_authority", "rb").read()[8:16] == struct.pack("<Q", n.authority)
+    for want, k in [(history, dict(history=UUID)), (authority, dict(history=UUID, authority=0))]:
+        assert n.connect(**k)[1] == (want, 1), k
+    # An older version's Hello may be shorter than ours.
+    t = n.dial()
+    t.sendall(b"SNCREPL2")
+    assert n.answer(t) == (space, 1)
+    assert pinged(s, 7), "the link is untouched"
+    fc.wait(lambda: n.status()["live"] == "1", "one shard is linked")
+    other, got = n.connect(1)
+    assert got == (0, 1)
+    fc.wait(lambda: n.status()["live"] == "2", "both are")
+    other.close()
+    text = n.text()
+    for line in [f"the primary names another lease authority (0000000000000000, here {n.authority:016x})",
+                 "the primary is on another history (AFR-R-33): reseed this standby",
+                 "the primary's term is not a valid one",
+                 "refused another replication version: a mixed pair does not run", "replication link from 127.0.0.1"]:
+        assert f"snc: standby shard 0: {line}\n" in text, (line, text)
+    assert "snc: standby with no WAL adopted its primary's history\n" in text
+    assert "snc: lease authority verified with a peer\n" in text
+    return n
+
+
+def store_term(d, term):
+    for name in ("superblock.a", "superblock.b"):
+        with open(f"{d}/{name}", "r+b") as f:
+            for at in (0, fc.SB_SPACING):
+                f.seek(at)
+                b = bytearray(f.read(fc.SB_SLOT))
+                if b[:8] != b"SNCSUPR1":
+                    continue
+                b[56:64] = struct.pack("<Q", term)
+                b[12:16] = bytes(4)
+                b[12:16] = struct.pack("<I", fc.crc32c(bytes(b)))
+                f.seek(at)
+                f.write(b)
+
+
+def case_term(work, auth):
+    """Of its own term it takes the primary and the proof, of an older one neither; of a newer one there is no answer
+    while that term is not this node's (docs/AFR_STANDBY_TERM.md)."""
+    n = Standby(work, auth)
+    n.kill()
+    store_term(f"{work}/d", 5)
+    n.start()
+    assert n.status()["term"] == "5"
+    for term in (0, 4):
+        assert n.connect(term=term)[1] == (3, 1)
+    s, got = n.connect(term=5)
+    assert got == (0, 1)
+    for term, proven in ((0, "0"), (4, "0"), (6, "0"), (5, "1")):
+        s.sendall(frame(first=0, last=term, kind=PROVEN))
+        assert pinged(s, 9) and n.status()["proven"] == proven, term
+    s = n.dial()
+    s.sendall(n.hello(term=9))
+    s.settimeout(3)
+    got = n.answer(s)
+    assert got is None or (got == (0, 1) and n.status()["term"] == "9"), got
+    if got:
+        assert n.connect(term=8)[1] == (3, 1)
+    n.kill()
+    store_term(f"{work}/d", 2**64 - 1)
+    r = subprocess.run(n.args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20)
+    assert r.returncode != 0 and "the superblock's term is not a valid one" in r.stdout, r
+    store_term(f"{work}/d", 2**64 - 2)
+    n.start()
+    return n
+
+
+def case_strays(work, auth):
+    """AFR-R-42: nothing but an admitted Hello replaces the link; four may wait, a second each."""
+    n = Standby(work, auth)
+    s, got = n.connect()
+    assert got == (0, 1)
+    bare, part = n.dial(), n.dial()
+    part.sendall(n.hello()[:40])
+    n.connect(uuid=bytes(16))
+    assert pinged(s, 1)
+    time.sleep(0.1)
+    late = [n.dial() for _ in range(3)]  # the fifth to wait pushes out the oldest silent one
+    time.sleep(0.1)
+    bare.settimeout(0.3)
+    assert closed(bare), "the oldest silent one goes first"
+    part.sendall(n.hello()[40:])
+    assert n.answer(part) == (0, 1), "a whole Hello still counts"
+    assert closed(s) and pinged(part, 2)
+    t = time.time()
+    assert closed(late[-1]) and time.time() - t < 3, "a second to say Hello"
+    assert pinged(part, 3) and n.status()["live"] == "1"
+    part.close()
+    fc.wait(lambda: n.status()["live"] == "0", "the link ends")
+    return n
+
+
+def case_starts(work, auth):
+    """What a standby's start refuses, in C++'s words, and what it does not look at."""
+    n = Standby(work, auth)
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE), record(2, version=2)))
+    acked(s, 2)
+    n.kill()
+    d = f"{work}/d"
+    reseed = ("history file (written before AFR-R-33, or damaged), so it may hold another history than its primary's. "
+              "Reseed it: clear the directory and start with --seed-from\n")
+
+    def refused(why, args=n.args):
+        r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20)
+        assert r.returncode in (1, 2) and why in r.stdout, (why, r)
+
+    with socket.socket() as taken:
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        taken.bind(("127.0.0.1", n.link))
+        taken.listen()
+        os.remove(f"{d}/role")
+        refused(f"snc_server: not started: standby cannot listen on 127.0.0.1:{n.link}: Address already in use\n")
+        assert not os.path.exists(f"{d}/role"), "the role comes after the ports"
+    for name, harm, why in [
+        ("history", os.remove, f"snc_server: not started: standby data directory {d} holds data but no {reseed}"),
+        ("history", lambda f: open(f, "r+b").write(b"xx"),
+         f"snc_server: not started: standby data directory {d} holds data but a damaged {reseed}"),
+    ]:
+        kept = open(f"{d}/{name}", "rb").read()
+        harm(f"{d}/{name}")
+        refused(why)
+        open(f"{d}/{name}", "wb").write(kept)
+    # Without a role it enters as one that was a primary: what was proven to that one is forgotten.
+    n.start()
+    assert open(f"{d}/role").read() == "standby\n" and not os.path.exists(f"{d}/lease_authority")
+    s, got = n.connect()
+    assert got == (0, 3)
+    n.kill()
+    kept = open(f"{d}/lease_authority", "rb").read()
+    open(f"{d}/lease_authority", "r+b").write(b"xx")
+    refused(f"snc_server: not started: damaged lease_authority file in {d}: reseed this directory\n")
+    open(f"{d}/lease_authority", "wb").write(kept)
+    at = n.args.index("--space-uuid") + 1
+    for bad in ("zz", "00" * 16, "01"):
+        refused("--space-uuid takes 32 hex digits, not all zero\n", [*n.args[:at], bad, *n.args[at + 1:]])
+    n.args[at] = "ff" * 16  # only a new directory takes it
+    n.start()
+    assert n.status()["uuid"] == UUID.hex()
+    return n
+
+
+def case_records(work, auth):
+    """Records in order are applied, logged and acknowledged; anything else ends the link and changes nothing."""
+    n = Standby(work, auth)
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE), record(2, version=2), first=1, last=2))
+    acked(s, 2)
+    two = record(3, version=3, more=True) + record(4, CREATE, target=oid(2))
+    s.sendall(frame(two[:1])[:24])  # a header may come alone
+    s.close()
+    broken = bytearray(record(3, version=3))
+    broken[80] ^= 1
+    for what in [record(4, version=3), record(2, version=3), bytes(broken), record(3, version=3)[:-8],
+                 bytes(64), record(3, claim=2**20 + 1)]:
+        s, got = n.connect()
+        assert got == (0, 3), got
+        assert n.last_crc == struct.unpack("<I", record(2, version=2)[:4])[0]
+        s.sendall(frame(what))
+        s.settimeout(1)
+        try:
+            assert closed(s), what
+        except TimeoutError:
+            raise AssertionError(f"still linked after {what[:60]}") from None
+    assert "snc: standby shard 0: bad record from primary, dropping link\n" in n.text()
+    s, _ = n.connect()
+    gone = record(5, DELETE, version=9, payload=b"", target=oid(2))
+    s.sendall(frame(two) + frame(gone))
+    acked(s, 5)
+    assert n.ask("AUDIT") == "AUDIT 0 0 0 1 0 0", n.ask("AUDIT")
+    assert n.ask("PROMOTE 1") == "NO unknown request"
+    for name in ("passes", "triggers", "objects"):
+        assert f"s0.intake_resume_{name}=0" in n.ask("GAUGES").split(), name
+    # A proof counts only for this term and what is durable here.
+    for first, last, proven in [(6, 0, "0"), (5, 1, "0"), (5, 0, "1")]:
+        s.sendall(frame(first=first, last=last, kind=PROVEN))
+        assert pinged(s, 9) and n.status()["proven"] == proven, (first, last)
+    for _ in range(2):
+        n.kill()
+        n.start()
+        s, got = n.connect()
+        assert got == (0, 6) and struct.pack("<I", n.last_crc) == gone[:4], "all of it is on the disk"
+        assert n.status()["proven"] == "0"
+    return n
+
+
+def case_disk(work, auth):
+    """While the disk stands still, no answer names more than what is on it."""
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", f"{work}/stall.so",
+                    os.path.join(os.path.dirname(os.path.abspath(__file__)), "stall_writes.c")], check=True)
+    stall = f"{work}/STALL"
+    n = Standby(work, auth, env=dict(os.environ, LD_PRELOAD=f"{work}/stall.so", STALL=stall))
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE), record(2, version=2)))
+    acked(s, 2)
+    open(stall, "w").close()
+    s.sendall(frame(record(3, version=3)) + frame(first=7, kind=PING))
+    s.settimeout(0.5)
+    try:
+        while True:
+            assert struct.unpack("<QQQQ", s.recv(32, socket.MSG_WAITALL)) == (2, 0, 0, 7)
+    except TimeoutError:
+        pass
+    s = n.dial()
+    s.sendall(n.hello())
+    s.settimeout(1)
+    try:
+        raise AssertionError(f"a Hello answered during a write: {n.answer(s)}")
+    except TimeoutError:
+        os.remove(stall)
+    s.settimeout(10)
+    assert n.answer(s) == (0, 4)
+    s.sendall(frame(record(4, version=4)))
+    acked(s, 4)
+    return n
+
+
+def case_unknown(work, auth):
+    """A record this build does not know is never acknowledged and never stored: C++ stops, Rust ends the link."""
+    n = Standby(work, auth)
+    for what in [record(1, CREATE, type_id=777), record(1, 9), record(1, CREATE, payload=bytes(8))]:
+        s, got = n.connect()
+        assert got == (0, 1), got
+        s.sendall(frame(what))
+        assert closed(s)
+        time.sleep(0.2)
+        if n.proc.poll() is not None:
+            assert "snc recovery: invalid object image for" in n.text(), n.text()
+        n.kill()
+        n.start()
+    return n
+
+
+def case_half(work, auth):
+    """A frame that ends inside an atomic group ends the link, not the standby."""
+    n = Standby(work, auth)
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE), record(2, version=2, more=True)))
+    assert closed(s) and n.connect()[1] == (0, 2)
+    return n
+
+
+def case_cut(work, auth):
+    """The link is cut at every byte of a frame with two groups; the standby holds whole groups and goes on from there."""
+    n = Standby(work, auth)
+    lsn, version = 1, 0
+    size = len(record(1))
+    for cut in [*range(0, 25), *range(25, 24 + 3 * size + 1, 37)]:
+        pair = record(lsn, version=version + 1, more=True) + record(lsn + 1, version=version + 2)
+        s, got = n.connect()
+        assert got == (0, lsn), (cut, got, lsn)
+        s.sendall(frame(pair, record(lsn + 2, version=version + 3))[:cut])
+        s.shutdown(socket.SHUT_WR)
+        while s.recv(4096):
+            pass
+        took = 0 if cut < 24 + 2 * size else 2 if cut < 24 + 3 * size else 3
+        lsn, version = lsn + took, version + took
+    assert lsn > 1
+    return n
+
+
+def case_memory(work, auth):
+    """A frame that claims 4 GiB, and groups that never end: neither fills the memory."""
+    n = Standby(work, auth, "--wal-buffer-budget-bytes", str(8 << 20))
+    base = n.rss()
+    for start in [b"", record(1, CREATE)[:56]]:
+        s, got = n.connect()
+        s.sendall(struct.pack("<IIQQ", 0xFFFFFFF0, 0, 1, 1) + start)
+        try:
+            for _ in range(256):
+                s.sendall(bytes(1 << 20))
+        except OSError:
+            pass
+        assert n.rss() - base < 64, (base, n.rss())
+    s, got = n.connect()
+    assert got == (0, 1)
+    endless = [record(i + 1, version=i + 1, more=True) for i in range(5)]
+    s.sendall(frame(*endless))
+    assert closed(s) and n.connect()[1] == (0, 1)
+    return n
+
+
+def case_budget(work, auth):
+    """A budget smaller than one group still lets every group in."""
+    n = Standby(work, auth, "--wal-buffer-budget-bytes", "1")
+    s, _ = n.connect()
+    groups = [record(2 * i + 1, version=2 * i + 1, more=True) + record(2 * i + 2, version=2 * i + 2) for i in range(300)]
+    s.sendall(frame(*groups) + frame(first=5, kind=PING))
+    acked(s, 600)
+    return n
+
+
+def case_clients(work, auth):
+    """No client is served, and each request is told so as C++ tells it."""
+    n = Standby(work, auth, shards=2)
+    near, null = oid(1), bytes(16)
+    lookup = struct.pack("<II", 1, 0) + b"k"
+    seq = near + struct.pack("<Q", 1)
+    ok, bad, standby = 0, 4, 11
+    for kind, flags, op, target, args, want in [
+        (1, 0, 1006, near, b"", (standby, near)), (1, 0, 1003, near, bytes(16), (standby, near)),
+        (1, 1, 1006, near, b"", (standby, near)), (1, 0, 9, null, b"", (standby, null)),
+        (1, 4, 1003, near, seq + bytes(16), (standby, near)), (1, 4, 1003, near, b"", (bad, null)),
+        (2, 0, 256, null, bytes(184), (standby, null)), (2, 0, 256, near, bytes(184), (standby, null)),
+        (2, 0, 9, null, b"", (standby, null)), (3, 0, 0, near, b"", (standby, near)),
+        (4, 0, 0, null, b"", (ok, null)), (5, 0, 0, null, b"", (ok, null)),
+        (6, 0, 1, null, lookup, (standby, null)), (6, 0, 77, null, lookup, (standby, null)),
+        (6, 0, 1, null, b"", (bad, null)), (6, 0, 1, null, lookup + bytes(400), (standby, null)),
+        (7, 0, 0, null, b"", (standby, null)), (7, 0, 0, null, b"x", (bad, null)), (9, 0, 0, near, b"", (bad, near)),
+    ]:
+        for shard in (0, 1):
+            with socket.create_connection(("127.0.0.1", n.port + shard), 5) as c:
+                c.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, flags, 0, op, 0, 42, target, 0) + args)
+                h = c.recv(48, socket.MSG_WAITALL)
+            _, _, rflags, status, app, owner, _, req, rid, version = struct.unpack("<IBBHHHIQ16sQ", h)
+            assert (status, rid, app, req, version) == (*want, 0, 42, 0), (kind, op, h)
+            sent_on = kind in (1, 2, 3, 9) and (kind != 2 or target != null) and (want[0] != bad or kind == 9)
+            assert rflags == (2 if sent_on and shard != slot(target) % 2 else 0), (kind, op, shard, rflags)
+            assert owner == slot(rid) % 2
+    st = n.status()
+    want = dict(role="s", term="0", shards="2", live="0", degraded="0", blocked="0", epoch="1", unproven="0", proven="0",
+                min_copies="1", achievable="wait", writes_waiting="0", reduced="0", leases="0-0", uuid=UUID.hex())
+    assert st == want, st
+    assert n.ask("AUDIT") == "AUDIT 0 0 0 1 0 0", n.ask("AUDIT")
+    text = n.text()
+    assert f"space uuid {UUID.hex()}  standby, listening on {n.link}-{n.link + 1}\n" in text, text
+    return n
+
+
+def main():
+    names = sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]
+    for name in names:
+        case = globals()[f"case_{name}"]
+        work = tempfile.mkdtemp(prefix="snc-link-")
+        auth = witness_state.Authority(BUILD, work)
+        try:
+            n = case(work, auth)
+            assert n.proc.poll() is None, n.text()
+            n.kill()
+            print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
+        finally:
+            auth.stop()
+            while nodes:
+                nodes.pop().kill()
+            shutil.rmtree(work)
+
+
+if __name__ == "__main__":
+    main()

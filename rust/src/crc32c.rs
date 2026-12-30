@@ -16,7 +16,11 @@ const TABLE: [u32; 256] = {
 
 /// CRC-32C (Castagnoli), as the C++ `crc32c` with seed 0.
 pub fn crc32c(data: &[u8]) -> u32 {
-    !data.iter().fold(!0u32, |c, &b| TABLE[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8))
+    crc32c_from(0, data)
+}
+
+pub fn crc32c_from(seed: u32, data: &[u8]) -> u32 {
+    !data.iter().fold(!seed, |c, &b| TABLE[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8))
 }
 
 #[cfg(test)]

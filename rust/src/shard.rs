@@ -2,20 +2,24 @@ use std::collections::VecDeque;
 use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
+use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
 use crate::clock::now_ns;
+use crate::crc32c::crc32c_from;
 use crate::followup::{FollowUps, Intake, IntakeGauges, Item, Parcel};
-use crate::id::{IdMap, Minter, ObjectId};
+use crate::id::{IdMap, Minter, ObjectId, SLOTS, le64};
 use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
+use crate::replica::{About, Line, LinkStats, Receiver};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
 use crate::types::{
@@ -196,6 +200,11 @@ pub struct Shard {
     part: Option<PartWriter>,
     parts: PartGauges,
     progress: Arc<Progress>,
+    /// Of a standby: it only takes what its primary sends.
+    line: Option<Arc<Line>>,
+    /// The highest lease of any ID here.
+    max_lease: u64,
+    receiver: Option<Receiver>,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
     _lock: Option<Arc<fs::File>>,
 }
@@ -213,6 +222,10 @@ pub struct Config {
     pub intake: Intake,
     pub ckpt: CkptConfig,
     pub rebind: Option<Rebind>,
+    /// Open it as a primary's copy.
+    pub standby: bool,
+    /// The space a new directory joins; None: a new one.
+    pub uuid: Option<[u8; 16]>,
 }
 
 /// After a refound (docs/AFR_AUTHORITY_REFOUND.md 4.2): a directory that took its blocks from `old`, and used none at or
@@ -282,6 +295,8 @@ impl Default for Config {
             intake: Intake::default(),
             ckpt: CkptConfig::default(),
             rebind: None,
+            standby: false,
+            uuid: None,
         }
     }
 }
@@ -296,21 +311,26 @@ pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(
     wal::make_dirs(dir)?;
     let lock = Arc::new(lock(dir)?);
     let cfg = Config { allow_unchecked, ..Config::default() };
-    let block = create(dir, leases, 1, &cfg)?;
+    let block = create(dir, leases, 1, &cfg)?.expect("a primary's");
     let mut sb = superblock(dir)?;
     first_checkpoint(dir, &mut sb, 1, &cfg, &lock)?;
     sb.hold(block, 1);
     Ok(space::write(dir, &mut sb)?)
 }
 
-/// The rebind this directory still needs: None if it was not asked for, or done before.
-fn rebinds(cfg: &Config, sb: &Superblock) -> Result<Option<Rebind>, OpenError> {
+/// The rebind this directory still needs: None if it was not asked for, or done before. `verified`: the authority in its
+/// `lease_authority` file.
+fn rebinds(cfg: &Config, sb: &Superblock, verified: Option<u64>) -> Result<Option<Rebind>, OpenError> {
     let refuse = |m: &str| Err(OpenError::Lease(format!("--rebind-authority: this directory records {m}")));
-    match (cfg.rebind, sb.lease_authority) {
-        (Some(_), 0) => refuse("no lease authority to rebind"),
-        (Some(r), a) if a != r.old && a != r.new => refuse("another lease authority"),
-        (r, a) => Ok(r.filter(|r| r.old == a)),
+    let Some(r) = cfg.rebind else { return Ok(None) };
+    let on_record: Vec<u64> = [sb.lease_authority].into_iter().filter(|&a| a != 0).chain(verified).collect();
+    if on_record.is_empty() {
+        return refuse("no lease authority to rebind");
     }
+    if on_record.iter().any(|&a| a != r.old && a != r.new) {
+        return refuse("another lease authority");
+    }
+    Ok(Some(r).filter(|r| on_record.contains(&r.old)))
 }
 
 /// One above every lease the directory shows, also in what a checkpoint has made redundant.
@@ -327,22 +347,22 @@ fn high_water(dir: &Path, sb: &Superblock, m: &Manifest) -> Result<u64, OpenErro
 }
 
 /// Makes a space of generation 1, without a checkpoint and without a lease (rule N, docs/RUST_STAGE2_DESIGN.md), and
-/// takes the block it will hold. The caller holds the directory's lock.
-fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Block, OpenError> {
+/// takes the block it will hold, unless it is a standby's. The caller holds the directory's lock.
+fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Option<Block>, OpenError> {
     let leftover = fs::read_dir(dir)?.next().is_some();
-    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
+    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir, cfg.standby)?) {
         return Err(OpenError::AlreadyInitialized);
     }
-    let mut sb = Superblock::new(space::random_uuid()?);
-    rebinds(cfg, &sb)?;
-    let block = leases.take(shards.into(), &sb)?;
+    let mut sb = Superblock::new(cfg.uuid.map_or_else(space::random_uuid, Ok)?);
+    rebinds(cfg, &sb, None)?;
+    let block = if cfg.standby { None } else { Some(leases.take(shards.into(), &sb)?) };
     if leftover {
         space::remove_files(dir)?;
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
     }
     node::write_fence(dir, cfg.io_fence_adopt)?;
-    node::write_primary(dir)?;
+    node::write_role(dir, cfg.standby)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir, 0))?;
     wal::sync_dir(&dir.join("wal"))?;
@@ -414,7 +434,7 @@ fn lock(dir: &Path) -> Result<fs::File, OpenError> {
 
 /// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init
 /// never finished and runs again (crash design rule 3). Anything else, a WAL segment above all, is damage.
-fn unfinished_init(dir: &Path) -> io::Result<bool> {
+fn unfinished_init(dir: &Path, standby: bool) -> io::Result<bool> {
     fn only(dir: &Path, allowed: &[&str]) -> io::Result<bool> {
         match fs::read_dir(dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
@@ -442,7 +462,7 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
     let made_by_init =
         stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && node::may_become_primary(dir)
+        && node::may_become(dir, standby)
         && only(
             dir,
             &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp", "lost+found"],
@@ -517,10 +537,11 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
     Ok((objects, wal::ScanEnd { max_lease, ..end }))
 }
 
+/// The newest there is, of a directory that was served.
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
     match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => Ok(sb),
-        None if !unfinished_init(dir)? => {
+        None if !unfinished_init(dir, false)? => {
             if fs::symlink_metadata(dir.join("wal")).is_ok() {
                 wal::streams(dir)?; // says more exactly what is wrong
             }
@@ -633,6 +654,14 @@ pub fn owner(id: ObjectId, shards: u16) -> u16 {
     id.slot() % shards
 }
 
+fn check(r: &Record) -> Result<(), String> {
+    let t = type_desc(r.type_id).ok_or_else(|| format!("LSN {}: unknown type {}", r.lsn, r.type_id))?;
+    if r.schema_ver != t.schema_ver || !(t.check)(r.payload) {
+        return Err(format!("LSN {}: payload fails type {} check", r.lsn, r.type_id));
+    }
+    Ok(())
+}
+
 /// Version-gated redo (C11), idempotent in LSN order: a stream's images, then its log. A delete forgets the object, so
 /// an older record replayed after it would bring it back.
 pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
@@ -644,10 +673,7 @@ pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
             }
         }
         RecType::Create | RecType::Update | RecType::Image => {
-            let t = type_desc(r.type_id).ok_or_else(|| format!("LSN {}: unknown type {}", r.lsn, r.type_id))?;
-            if r.schema_ver != t.schema_ver || !(t.check)(r.payload) {
-                return Err(format!("LSN {}: payload fails type {} check", r.lsn, r.type_id));
-            }
+            check(r)?;
             if newer {
                 objects.insert(r.id, Object::from(r));
             }
@@ -664,7 +690,7 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, None, |_| {}, |_| None)?;
+        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, (false, None), |_| {}, |_| None)?;
         Ok(one.pop().unwrap())
     }
 
@@ -682,14 +708,14 @@ impl Shard {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
-        let block = match create(dir, leases, shards, cfg) {
-            Err(OpenError::AlreadyInitialized) => None,
-            r => Some(r?),
+        let made = match create(dir, leases, shards, cfg) {
+            Err(OpenError::AlreadyInitialized) => (false, None),
+            r => (true, r?),
         };
-        Self::recovered(lock, dir, leases, cfg, shards, block, enter, |s| Some(notify(s)))
+        Self::recovered(lock, dir, leases, cfg, shards, made, enter, |s| Some(notify(s)))
     }
 
-    /// `block`: the one taken for a space just created, else a fresh one is taken.
+    /// `created`: just now, with the block taken for it; else a primary takes a fresh one.
     #[allow(clippy::too_many_arguments)]
     fn recovered(
         lock: fs::File,
@@ -697,7 +723,7 @@ impl Shard {
         leases: &Leases,
         cfg: &Config,
         shards: u16,
-        block: Option<Block>,
+        (created, block): (bool, Option<Block>),
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Option<Notify>,
     ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
@@ -706,6 +732,9 @@ impl Shard {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
         let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
+        let standby = cfg.standby;
+        // Whoever proved an authority to the primary this was proves nothing to its next one (R-RL-2).
+        let entering = standby && !node::is_standby(dir);
         let mut sb = superblock(dir)?;
         if sb.term == u64::MAX {
             return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
@@ -718,16 +747,28 @@ impl Shard {
                     .into(),
             ));
         }
-        if !node::is_primary(dir) {
-            return Err(OpenError::Unsupported(
-                "this data directory may hold a standby's records and never verified its lease authority with a \
-                 primary: it does not start as a primary"
-                    .into(),
-            ));
+        let verified = if entering { None } else { node::read_authority(dir)? };
+        if !standby && !node::is_primary(dir) {
+            let why = match verified {
+                Some(_) => "this data directory was a standby's: a start as a primary is not built yet for one",
+                None => {
+                    "this data directory may hold a standby's records and never verified its lease authority with a \
+                     primary: it does not start as a primary"
+                }
+            };
+            return Err(OpenError::Unsupported(why.into()));
         }
-        let rebind = rebinds(cfg, &sb)?;
-        let fresh = sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1;
-        if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
+        let rebind = rebinds(cfg, &sb, verified)?;
+        let fresh =
+            sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1 && (!standby || sb.active_ckpt == 0);
+        if standby {
+            let on_record = [sb.lease_authority, verified.unwrap_or(0)];
+            let ok = |a: u64| a == 0 || a == leases.authority() || rebind.is_some_and(|r| r.old == a);
+            if !on_record.into_iter().all(ok) {
+                let why = "the lease authority is not the one this directory took blocks from";
+                return Err(OpenError::Lease(why.into()));
+            }
+        } else if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
             return Err(OpenError::Lease(
                 "this data directory has no lease authority on record but held a lease block (N2): it never adopts \
                  one; reseed it from a verified peer"
@@ -741,7 +782,8 @@ impl Shard {
                 dir.display()
             )));
         }
-        if !fresh && sb.active_ckpt == 0 {
+        let first = sb.active_ckpt == 0;
+        if first && !fresh {
             return Err(OpenError::Unsupported(format!(
                 "{} has no checkpoint on record, so nothing shows whether a part of its log is missing (rule N): start \
                  it with the C++ snc_server and --checkpoint-s until a checkpoint is taken",
@@ -749,11 +791,10 @@ impl Shard {
             )));
         }
         let history = node::read_history(dir)?;
-        if block.is_none() {
+        if !created {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
         let mut before_serving = None;
-        let first = sb.active_ckpt == 0;
         if first {
             let from = Instant::now();
             first_checkpoint(dir, &mut sb, shards, cfg, &lock)?;
@@ -779,8 +820,19 @@ impl Shard {
             }
         })?;
         let left = leftovers(dir, &sb.uuid, &recovered)?;
-        let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
-        if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
+        let holds = recovered.iter().any(|(o, end)| !o.is_empty() || end.next_lsn > 1);
+        if let (true, true, Err(what)) = (standby, holds, &history) {
+            return Err(OpenError::Unsupported(format!(
+                "standby data directory {} holds data but {what} history file (written before AFR-R-33, or damaged), so it \
+                 may hold another history than its primary's. Reseed it: clear the directory and start with --seed-from",
+                dir.display()
+            )));
+        }
+        let block = match block {
+            None if !standby => Some(leases.take(shards.into(), &sb)?),
+            b => b,
+        };
+        if block.is_some_and(|b| recovered.iter().any(|(_, end)| end.max_lease >= b.lo)) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
         }
         if !fenced {
@@ -791,12 +843,24 @@ impl Shard {
             .zip(&recovered)
             .map(|(s, (_, end))| (end.hole, if s < shards { end.next_lsn } else { 1 })) // that stream goes
             .collect();
-        node::open_history(dir, history, fresh, remapped, &ends)?;
-        sb.hold(block, shards);
-        space::restore(dir)?;
-        if rebind.is_some() {
-            eprintln!("snc: lease authority rebound to {:016x}", block.authority);
+        let history = node::open_history(dir, history, fresh, remapped, standby, &ends)?;
+        if entering {
+            node::enter_standby(dir)?;
         }
+        match block {
+            Some(b) => sb.hold(b, shards),
+            None if verified.is_some() => sb.lease_authority = leases.authority(),
+            None => {}
+        }
+        space::restore(dir)?;
+        if let Some(r) = rebind {
+            if verified == Some(r.old) {
+                node::write_authority(dir, r.new)?;
+            }
+            eprintln!("snc: lease authority rebound to {:016x}", r.new);
+        }
+        let line = standby.then(|| Arc::new(Line::new(dir, leases.authority(), history, verified.is_some())));
+        let block = block.unwrap_or(Block { lo: sb.lease_lo, hi: sb.lease_hi, authority: sb.lease_authority });
         space::write(dir, &mut sb)?;
         // Only now is the superblock that names the checkpoint surely on disk.
         left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;
@@ -823,13 +887,15 @@ impl Shard {
             let mut unfinished = Vec::new();
             for (id, o) in &objects {
                 index.insert(o.key(), *id);
-                if !o.unfinished().is_empty() {
+                if !standby && !o.unfinished().is_empty() {
                     unfinished.push(*id);
                 }
             }
-            // C++ has every account look, so it counts them all.
-            let accounts = objects.values().filter(|o| o.type_id == crate::account::TYPE_ID).count();
+            // C++ has every account look, so it counts them all; a standby's do not.
+            let accounts = objects.values().filter(|o| !standby && o.type_id == crate::account::TYPE_ID).count();
             let resumed = accounts.saturating_sub(unfinished.len()) as u64;
+            let mut wal = Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?;
+            wal.last_crc = end.last_crc;
             Ok(Shard {
                 id: s,
                 shards,
@@ -844,7 +910,7 @@ impl Shard {
                 block,
                 term: sb.term,
                 map_epoch: epoch,
-                wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
+                wal: Some(wal),
                 admission: cfg.admission,
                 intake: cfg.intake,
                 torn_tails: end.torn_tails,
@@ -852,6 +918,9 @@ impl Shard {
                 part: None,
                 parts: PartGauges::new(&cfg.ckpt, first.then_some(u64::from(s) + 1)),
                 progress: progress.clone(),
+                line: line.clone(),
+                max_lease: end.max_lease,
+                receiver: None,
                 _lock: Some(lock.clone()),
             })
         };
@@ -895,6 +964,9 @@ impl Shard {
             part: None,
             parts: PartGauges::new(&ckpt, None),
             progress: progress.clone(),
+            line: None,
+            max_lease: 0,
+            receiver: None,
             _lock: None,
         };
         Ok((0..shards).map(shard).collect())
@@ -968,6 +1040,9 @@ impl Shard {
     pub fn begin_checkpoint(&mut self, at: &Place, done: Sender<Done>) {
         let began = now_ns();
         let log = self.wal.as_ref().expect("a space on disk");
+        if self.line.is_some() {
+            self.progress.lease_seen.fetch_max(self.max_lease, Relaxed);
+        }
         let ids = self.objects.iter().filter(|(_, o)| !o.deleted).map(|(id, _)| *id).collect();
         let about = (&self.ckpt, &mut self.parts, log.stats().flush_ewma_us as u64);
         self.part = Some(PartWriter::new(at, (self.id, log.next_lsn()), ids, began, about, done));
@@ -994,8 +1069,116 @@ impl Shard {
         did
     }
 
+    pub fn is_standby(&self) -> bool {
+        self.line.is_some()
+    }
+
+    /// Has a standby's shard take its primary's records on this socket, with `poll_link`.
+    pub fn listen(&mut self, on: TcpListener) -> io::Result<()> {
+        let owners: Vec<u8> = (0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()).collect();
+        let about = About {
+            uuid: self.space_uuid(),
+            shard: self.id,
+            shards: self.shards,
+            slot_crc: crc32c_from(u32::from(self.shards).wrapping_add(self.map_epoch - 1), &owners),
+            term: self.term,
+            line: self.line.clone().expect("a standby"),
+        };
+        self.receiver = Some(Receiver::new(on, about)?);
+        Ok(())
+    }
+
+    /// Takes in what a standby's primary sent and answers it. Whether there was anything to do.
+    pub fn poll_link(&mut self) -> bool {
+        let Some(mut r) = self.receiver.take() else { return false };
+        let did = r.poll(self);
+        self.receiver = Some(r);
+        did
+    }
+
+    /// None but on a standby.
+    pub fn link(&self) -> Option<LinkStats> {
+        self.receiver.as_ref().map(Receiver::stats)
+    }
+
+    /// Readable once `poll_link` has something to do.
+    pub fn link_fd(&self) -> Option<i32> {
+        self.receiver.as_ref().map(|r| r.epoll().fd())
+    }
+
+    /// The longest `poll_link` may wait although nothing arrives.
+    pub fn link_quiet(&self) -> Option<Duration> {
+        self.receiver.as_ref().and_then(Receiver::quiet)
+    }
+
+    /// The next LSN, and the checksum of the record before it.
+    pub(crate) fn log_end(&self) -> (u64, u32) {
+        self.wal.as_ref().map_or((1, 0), |w| (w.next_lsn(), w.last_crc))
+    }
+
+    /// A standby reads no more until the disk took some of what waits here (S4-2).
+    pub(crate) fn log_full(&self) -> bool {
+        self.wal.as_ref().is_some_and(|w| w.active_bytes() as u64 >= self.admission.wal_buffer_bytes)
+    }
+
+    /// Logs one atomic group of a primary byte for byte and applies it; if there is anything wrong with it, none of it.
+    pub(crate) fn install(&mut self, group: &[u8]) -> Result<(), String> {
+        let bad = || "bad record from primary".to_string();
+        let (first, _) = self.log_end();
+        let mut records = Vec::with_capacity(4);
+        let mut rest = group;
+        while !rest.is_empty() {
+            let size = wal::whole(rest).ok_or_else(bad)?;
+            let lsn = first + records.len() as u64;
+            if le64(&rest[8..]) != lsn {
+                return Err(bad());
+            }
+            let (r, _) = wal::decode(rest).filter(|(r, _)| r.rec_type != RecType::Image).ok_or_else(|| {
+                format!("the primary's record for LSN {lsn} has a type or flags this build does not read")
+            })?;
+            known(&r).and_then(|_| ckpt::check_owner(r.id, self.id, self.shards)).map_err(|e| match e {
+                OpenError::Unsupported(m) | OpenError::Storage(m) => m,
+                e => format!("{e:?}"),
+            })?;
+            if r.rec_type != RecType::Delete {
+                check(&r)?;
+            }
+            records.push(r);
+            rest = &rest[size..];
+        }
+        let crc = u32::from_le_bytes(
+            group[group.len() - wal::record_size(records.last().unwrap().payload.len())..][..4].try_into().unwrap(),
+        );
+        self.wal.as_mut().expect("a standby has a log").append_group(group, records.len() as u64, crc);
+        for r in &records {
+            self.apply(r);
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, r: &Record) {
+        self.max_lease = self.max_lease.max(r.id.lease());
+        let old = self.objects.get(&r.id);
+        if old.is_some_and(|o| o.version >= r.version) {
+            return;
+        }
+        let new = (r.rec_type != RecType::Delete).then(|| Object::from(r));
+        let (was, is) = (old.map_or(&[][..], Object::key), new.as_ref().map_or(&[][..], Object::key));
+        if was != is {
+            self.index.remove(was, r.id, 0);
+            self.index.insert(is, r.id);
+        }
+        self.stats.payload_bytes -= old.map_or(0, |o| o.payload.len() as u64);
+        self.stats.payload_bytes += r.payload.len() as u64;
+        match new {
+            Some(o) => self.objects.insert(r.id, o),
+            None => self.objects.remove(&r.id),
+        };
+    }
+
     pub fn intake_gauges(&self) -> IntakeGauges {
         let (c, s, on) = (self.follow_ups.counts(), &self.stats, u64::from(self.intake.on));
+        let starts = u64::from(!self.is_standby());
         IntakeGauges {
             emits_now: c.now,
             emits_peak: c.peak,
@@ -1020,8 +1203,8 @@ impl Shard {
             intake_window_outstanding: c.there,
             intake_window_waits: c.window_waits,
             intake_resume_active: (!self.unfinished.is_empty()).into(),
-            intake_resume_passes: 1, // of the start
-            intake_resume_triggers: 1,
+            intake_resume_passes: starts, // of the start
+            intake_resume_triggers: starts,
             intake_resume_objects: s.resumed,
         }
     }
@@ -1297,6 +1480,9 @@ impl Shard {
 
     /// Before a checkpoint: lets go of the sessions nobody used for `ttl_s`.
     pub fn expire_sessions(&mut self, now_s: u32, ttl_s: u32) {
+        if self.is_standby() {
+            return; // its primary decides
+        }
         let old = |o: &Object| {
             let p = o.payload.last_chunk().filter(|_| !o.deleted && o.type_id == session::TYPE_ID);
             p.is_some_and(|&t| u64::from(u32::from_le_bytes(t)) + u64::from(ttl_s) < now_s.into())
@@ -1745,6 +1931,44 @@ mod tests {
         let id = s.mint(Shard::owns);
         for _ in 0..2 {
             let _ = s.create_as(id, crate::account::TYPE_ID, &args);
+        }
+    }
+    /// The index follows the primary's records as they come: no start makes it again before a promotion.
+    #[test]
+    fn a_standbys_index_changes_with_its_records() {
+        let d = TestDir::new("sb-index");
+        let cfg = Config { standby: true, ..Config::default() };
+        let (_, mut all) = Shard::start(d.path(), &leases(), &cfg, 1, |_| {}, |_| Box::new(|| {})).unwrap();
+        node::write_history(d.path(), &([7; 16], Vec::new())).unwrap();
+        let (a, b) = (ObjectId::new(9, 1), ObjectId::new(9, 2));
+        let steps = [
+            (RecType::Create, a, "x", [vec![a], vec![]]),
+            (RecType::Create, b, "x", [vec![a, b], vec![]]),
+            (RecType::Update, a, "y", [vec![b], vec![a]]),
+            (RecType::Update, a, "y", [vec![b], vec![a]]),
+            (RecType::Delete, b, "", [vec![], vec![a]]),
+            (RecType::Delete, a, "", [vec![], vec![]]),
+        ];
+        let find = |s: &Shard, k: &[u8]| s.index.find(k).0.to_vec();
+        for (lsn, (rec_type, id, email, want)) in (1..).zip(steps) {
+            let mut payload = vec![0; if rec_type == RecType::Delete { 0 } else { crate::account::PAYLOAD_LEN }];
+            if let Some(p) = payload.get_mut(32..41) {
+                (p[0], p[8]) = (1, email.as_bytes()[0]);
+            }
+            let r = Record {
+                lsn,
+                rec_type,
+                type_id: crate::account::TYPE_ID,
+                id,
+                version: lsn,
+                schema_ver: 1,
+                group_next: false,
+                payload: &payload,
+            };
+            let mut raw = vec![0; wal::record_size(payload.len())];
+            wal::encode(&r, &mut raw);
+            all[0].install(&raw).unwrap();
+            assert_eq!([find(&all[0], b"x"), find(&all[0], b"y")], want, "after LSN {lsn}");
         }
     }
 }

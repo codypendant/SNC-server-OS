@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod cxx;
+pub mod wire;
 
 use std::collections::HashMap;
 use std::fs;
