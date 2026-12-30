@@ -20,7 +20,9 @@ use rustls::crypto::{CryptoProvider, aws_lc_rs, verify_tls13_signature};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
-use rustls::server::{ClientHello, NoServerSessionStorage, ParsedCertificate, ResolvesServerCert, WebPkiClientVerifier};
+use rustls::server::{
+    ClientHello, NoServerSessionStorage, ParsedCertificate, ResolvesServerCert, WebPkiClientVerifier,
+};
 use rustls::sign::CertifiedKey;
 use rustls::version::TLS13;
 use rustls::{
@@ -29,7 +31,7 @@ use rustls::{
 };
 
 use crate::conn::Waker;
-use crate::sys::{EPOLLIN, EPOLLONESHOT, EPOLLOUT, Epoll, pin_to};
+use crate::sys::{EPOLLIN, EPOLLONESHOT, EPOLLOUT, Epoll, deaf, pin_to};
 use crate::wal::strerror;
 
 pub const LIBRARY: &str = "rustls 0.23.49, provider: aws-lc-rs";
@@ -275,7 +277,13 @@ pub fn init(dir: &Path, cluster: &str, own: u8, cpus: Vec<usize>) -> Result<(), 
 
 fn signed(t: &Tls, cert: &CertificateDer, more: &[CertificateDer], now: UnixTime) -> Result<(), Error> {
     let cert = ParsedCertificate::try_from(cert)?;
-    verify_server_cert_signed_by_trust_anchor(&cert, &t.roots, more, now, t.provider.signature_verification_algorithms.all)
+    verify_server_cert_signed_by_trust_anchor(
+        &cert,
+        &t.roots,
+        more,
+        now,
+        t.provider.signature_verification_algorithms.all,
+    )
 }
 
 /// What one handshake accepts.
@@ -562,7 +570,6 @@ impl Stream {
         eprintln!("snc: kept connection {what} closed: {why}");
         false
     }
-
 }
 
 impl Read for Stream {
@@ -715,8 +722,8 @@ impl Shaking {
     pub fn new(s: TcpStream, chan: Chan, roles: u8, bell: &Waker) -> Shaking {
         let (heard, dropped, ended) = (AtomicBool::new(false), AtomicBool::new(false), Mutex::new(None));
         let job = Arc::new(Job { heard, dropped, ended, bell: bell.clone() });
-        let what = Hands::New(s, Check::new(chan, roles, ""));
-        let _ = tls().hands.send(Hand { job: job.clone(), what, by: Instant::now() + SHAKE });
+        let new = Some((s, Check::new(chan, roles, "")));
+        let _ = tls().hands.send(Hand { job: job.clone(), new, shake: None, by: Instant::now() + SHAKE });
         tls().wake.wake();
         Shaking(job)
     }
@@ -740,42 +747,20 @@ impl Drop for Shaking {
 
 struct Hand {
     job: Arc<Job>,
-    what: Hands,
+    /// It has sent nothing yet, and costs nothing until it does.
+    new: Option<(TcpStream, Arc<Check>)>,
+    shake: Option<Shake>,
     by: Instant,
 }
 
-enum Hands {
-    /// It has sent nothing yet, and costs nothing until it does.
-    New(TcpStream, Arc<Check>),
-    Shaking(Shake),
-}
-
 impl Hand {
-    fn fd(&self) -> RawFd {
-        match &self.what {
-            Hands::New(s, _) => s.as_raw_fd(),
-            Hands::Shaking(h) => h.s.as_raw_fd(),
-        }
-    }
-
-    /// What it waits for, or how it ended.
-    fn step(mut self) -> Result<(Hand, u32), (Arc<Job>, Result<Shake, String>)> {
+    /// What it waits for, or `None` when it is done.
+    fn step(&mut self) -> Result<Option<u32>, String> {
         self.job.heard.store(true, Relaxed);
-        let mut shake = match self.what {
-            Hands::Shaking(shake) => shake,
-            Hands::New(s, check) => match Shake::new(s, check) {
-                Ok(shake) => shake,
-                Err(why) => return Err((self.job, Err(why))),
-            },
-        };
-        match shake.step() {
-            Ok(None) => Err((self.job, Ok(shake))),
-            Ok(Some(want)) => {
-                self.what = Hands::Shaking(shake);
-                Ok((self, want))
-            }
-            Err(why) => Err((self.job, Err(why))),
+        if let Some((s, check)) = self.new.take() {
+            self.shake = Some(Shake::new(s, check)?);
         }
+        self.shake.as_mut().unwrap().step()
     }
 }
 
@@ -791,24 +776,28 @@ fn shake_all(given: Receiver<Hand>, wake: Waker) {
         wake.clear();
         for h in given.try_iter() {
             // Its descriptor goes with it, and that takes it out of the poll.
-            if !h.job.dropped.load(Relaxed) && epoll.add(h.fd(), EPOLLIN | EPOLLONESHOT, next).is_ok() {
+            if !h.job.dropped.load(Relaxed)
+                && epoll.add(h.new.as_ref().unwrap().0.as_raw_fd(), EPOLLIN | EPOLLONESHOT, next).is_ok()
+            {
                 all.insert(next, h);
                 next += 1;
             }
         }
         for (key, _) in events {
-            let Some(h) = all.remove(&key) else { continue };
-            let (job, ended) = match h.step() {
-                Ok((h, want)) => {
-                    epoll.modify(h.fd(), want | EPOLLONESHOT, key).expect("epoll_ctl");
+            let Some(mut h) = all.remove(&key) else { continue };
+            let ended = match h.step() {
+                Ok(Some(want)) => {
+                    let fd = h.shake.as_ref().unwrap().s.as_raw_fd();
+                    epoll.modify(fd, want | EPOLLONESHOT, key).expect("epoll_ctl");
                     all.insert(key, h);
                     continue;
                 }
-                Err(ended) => ended,
+                Ok(None) => Ok(h.shake.take().unwrap()),
+                Err(why) => Err(why),
             };
             let gone = |h: Shake| epoll.delete(h.s.as_raw_fd()).map(|()| h.done()).map_err(|e| strerror(&e));
-            *job.ended.lock().unwrap() = Some(ended.and_then(gone));
-            job.bell.wake();
+            *h.job.ended.lock().unwrap() = Some(ended.and_then(gone));
+            h.job.bell.wake();
         }
         let now = Instant::now();
         all.retain(|_, h| {
@@ -930,7 +919,7 @@ impl Port {
     }
 
     /// Waits for the next connection whose handshake ended well. An error is one of `accept`.
-    pub fn next(&mut self) -> io::Result<Accepted> {
+    pub fn accept(&mut self) -> io::Result<Accepted> {
         loop {
             if let Some(one) = self.acceptor.take() {
                 one.s.socket().set_nonblocking(false)?;

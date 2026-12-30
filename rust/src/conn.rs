@@ -9,8 +9,8 @@ use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::tls::{self, Acceptor, Chan, Stream};
 use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, event, set_backlog};
+use crate::tls::{self, Acceptor, Chan, Stream};
 
 pub const OUT_SOFT: usize = 1 << 20;
 pub const OUT_HARD: usize = 8 << 20;

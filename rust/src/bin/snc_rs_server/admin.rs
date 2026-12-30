@@ -262,8 +262,10 @@ pub fn start(listener: TcpListener, node: Node) -> io::Result<Arc<Node>> {
 }
 
 fn serve(mut port: Port, node: &Arc<Node>) {
-    for id in 0u64.. {
-        let Ok(mut c) = port.next() else {
+    let mut id = 0u64;
+    loop {
+        id += 1;
+        let Ok(mut c) = port.accept() else {
             node.accept_fail.fetch_add(1, Relaxed);
             node.half.evict(&mut node.half.all.lock().unwrap());
             thread::sleep(Duration::from_millis(10));

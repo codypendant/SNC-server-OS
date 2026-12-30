@@ -131,7 +131,7 @@ pub(crate) fn serve(at: SocketAddrV4, dir: &Path, line: Arc<Line>, progress: Arc
     let mut port = Port::new(listener, "seed", Chan::Seed, tls::MEMBER)?;
     let run = move || {
         loop {
-            match port.next() {
+            match port.accept() {
                 Ok(one) => drop(answer(one.s, &dir, &line, &progress)),
                 Err(_) => thread::sleep(Duration::from_millis(10)),
             }
@@ -310,7 +310,10 @@ fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(Stream, Offer), Op
         let mut s = tls::connect(s, Chan::Seed, name, Instant::now() + tls::SHAKE)
             .map_err(|why| no(format!("TLS to {from}: {why}")))?;
         let mut h = [0; HEADER];
-        let answered = timeouts(&s, PATIENCE).and_then(|_| s.write_all(&request)).and_then(|_| s.flush()).and_then(|_| s.read_exact(&mut h));
+        let answered = timeouts(&s, PATIENCE)
+            .and_then(|_| s.write_all(&request))
+            .and_then(|_| s.flush())
+            .and_then(|_| s.read_exact(&mut h));
         if answered.is_err() || h[..8] != *MAGIC {
             return Err(no(format!("no answer from {from}")));
         }

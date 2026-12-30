@@ -417,7 +417,10 @@ fn dialer(
     let greet = || {
         let mut s = dial(&to, port, to.timeout, tls::SHAKE)?;
         // A new connection has room for it.
-        s.write_all(&hello).and_then(|_| s.flush()).and_then(|_| s.socket().set_nonblocking(true)).map_err(|_| NoLink::Gone)?;
+        s.write_all(&hello)
+            .and_then(|_| s.flush())
+            .and_then(|_| s.socket().set_nonblocking(true))
+            .map_err(|_| NoLink::Gone)?;
         Ok(s)
     };
     while asked.recv().is_ok() && done.send(greet()).is_ok() {

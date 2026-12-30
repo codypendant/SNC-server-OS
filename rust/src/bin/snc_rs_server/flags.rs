@@ -356,9 +356,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             || seeded.is_some_and(|from| named(from).0.is_empty())
             || peers.as_ref().is_some_and(|(_, admin, seed)| admin.name.is_empty() || seed.name.is_empty())
         {
-            refuse(
-                "snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT",
-            );
+            refuse("snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT");
         }
         crate::say(format_args!(
             "tls: {cluster_name} as {}, certificate valid {} more days, {}",
@@ -384,9 +382,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         }
     }
     let watching = witnesses.iter().map(|m| m.host.clone()).collect::<Vec<_>>();
-    let dialed = |all: Vec<Member>| {
-        all.iter().map(|m| said(tls::member(&m.host, m.port, Chan::Witness, &m.name), "")).collect()
-    };
+    let dialed =
+        |all: Vec<Member>| all.iter().map(|m| said(tls::member(&m.host, m.port, Chan::Witness, &m.name), "")).collect();
     (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");

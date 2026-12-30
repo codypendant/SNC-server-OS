@@ -53,7 +53,11 @@ impl Drop for Kept {
     fn drop(&mut self) {
         let mut all = KEPT.lock().unwrap();
         let left = all[&self.0] - 1;
-        if left == 0 { all.remove(&self.0) } else { all.insert(self.0, left) };
+        if left == 0 {
+            all.remove(&self.0)
+        } else {
+            all.insert(self.0, left)
+        };
     }
 }
 
@@ -69,7 +73,7 @@ impl Witness {
         let port = Port::new(listener, "witness", Chan::Witness, tls::MEMBER | tls::OPERATOR);
         let mut port = port.expect("a poll for the port");
         loop {
-            match port.next() {
+            match port.accept() {
                 Ok(one) => {
                     let w = Arc::clone(&self);
                     // A thread that cannot start drops the connection: the caller asks again.

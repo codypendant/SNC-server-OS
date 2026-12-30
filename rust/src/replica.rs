@@ -494,7 +494,13 @@ impl Receiver {
         let Some(l) = &mut self.link else { return did };
         // Not watched, it may have been held back.
         let rests = l.greeted && (l.reads == 0 || boot_ns() < l.owed.asks(l.reads));
-        if !ready && rests && l.watched == EPOLLIN && l.start == l.end && !l.s.holds() && shard.durable_lsn() == l.owed.acked {
+        if !ready
+            && rests
+            && l.watched == EPOLLIN
+            && l.start == l.end
+            && !l.s.holds()
+            && shard.durable_lsn() == l.owed.acked
+        {
             return did;
         }
         match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &mut self.granted, &self.epoll) {
