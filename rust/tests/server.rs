@@ -76,6 +76,20 @@ impl Server {
         (ticks() - was) / 100.0 / t.elapsed().as_secs_f64()
     }
 
+    /// The share of half a second in which one of its threads runs, or waits for a CPU that others use.
+    fn wants_a_cpu(&self) -> f64 {
+        let runs = |t: std::io::Result<std::fs::DirEntry>| {
+            let stat = std::fs::read_to_string(t.unwrap().path().join("stat")).unwrap_or_default();
+            stat.rsplit(')').next().unwrap().trim_start().starts_with('R')
+        };
+        let samples = 100;
+        let wants = (0..samples).filter(|_| {
+            sleep(Duration::from_millis(5));
+            std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap().any(runs)
+        });
+        wants.count() as f64 / f64::from(samples)
+    }
+
     /// The CPUs a shard thread may run on.
     fn cpus(&self, shard: u16) -> String {
         balance(&mut self.connect_to(shard), ObjectId::NULL); // it answers once it is named and pinned
@@ -218,8 +232,8 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
         let mut s = srv.connect();
         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
         assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
-        let busy = srv.busy();
-        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
+        let busy = if spins { srv.wants_a_cpu() } else { srv.busy() };
+        assert_eq!(busy > if spins { 0.9 } else { 0.1 }, spins, "{flags:?}: {busy}");
         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
     }
     let dir = TestDir::new("pinned");
