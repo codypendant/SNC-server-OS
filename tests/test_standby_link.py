@@ -610,6 +610,29 @@ def case_asks(work, auth):
     return n
 
 
+def case_span(work, auth):
+    """A leave to serve reads ends before the time it asked for has passed, counted from when it asked."""
+    n = Standby(work, auth, "--standby-reads", "1000")
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE)))
+    read = lambda: fc.request_once(n.port, 1, fc.OP_GET_BALANCE, oid(1), b"", 5)[0]
+    durable = 0
+    while durable != 1 or not asked:
+        durable, asked, reads, _ = struct.unpack("<QQQQ", s.recv(32, socket.MSG_WAITALL))
+    assert (reads, read()) == (10**9, fc.E_STALE)
+    s.sendall(frame(first=asked, kind=LEASE))
+    fc.wait(lambda: read() == fc.OK, "a read")
+    served = 0
+    while True:
+        at = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if read() != fc.OK:
+            break
+        served = at - asked
+        time.sleep(0.005)
+    assert 6 * 10**8 < served <= 9 * 10**8, served
+    return n
+
+
 def promoted(n, how="PROMOTE"):
     """How long that took."""
     since = time.monotonic()
