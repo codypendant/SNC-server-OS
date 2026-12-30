@@ -149,7 +149,8 @@ def case_kept(work, auth):
     p.says(f"seed of checkpoint {h.seq} sent")
     fc.wait(lambda: h.seq not in checkpoints(p.dir), "it goes")
 
-    # A standby made of it asks for the log from there.
+    # A standby made of it asks for the log from there, although a later seed was cut short.
+    request(p.seeds, p.uuid, p.authority)[0].close()
     n = p.fresh(next_lsn=end + 1)
     if not pl.rust():  # what the one before had counts for this one too
         p.says("standby shard 0 needs WAL records no longer on disk: reseed it")

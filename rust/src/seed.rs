@@ -1,7 +1,6 @@
 //! Seeding a standby (docs/REPLICATION.md; src/core/seed.cpp): a node sends the files of its last checkpoint; the
 //! standby makes a directory of them and gets the rest over its replication link.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
@@ -44,8 +43,8 @@ pub(crate) struct Seeds(Mutex<Inner>);
 struct Inner {
     /// As last written.
     sb: Option<Superblock>,
-    /// Checkpoints on their way, and how often.
-    sent: BTreeMap<u64, usize>,
+    /// The checkpoint on its way.
+    sending: Option<u64>,
     /// Of each stream, from where the log stays until the standby is past it. 0: nowhere.
     log: Vec<u64>,
     until: Option<Instant>,
@@ -54,7 +53,7 @@ struct Inner {
 /// What a checkpoint may not let go of.
 #[derive(Default)]
 pub(crate) struct Kept {
-    pub checkpoints: Vec<u64>,
+    pub checkpoint: Option<u64>,
     /// Of each stream, the first LSN that a standby may still want; `u64::MAX` for none.
     pub log: Vec<u64>,
 }
@@ -82,7 +81,7 @@ impl Seeds {
             if *log == 0 { wants } else { wants.min(*log) }
         };
         let log = wants.iter().zip(holds).zip(&mut all.log).map(one).collect();
-        Kept { checkpoints: all.sent.keys().copied().collect(), log }
+        Kept { checkpoint: all.sending, log }
     }
 
     /// Picks the last checkpoint, which stays until `sent`, or says why not.
@@ -99,7 +98,7 @@ impl Seeds {
             _ => 0,
         };
         if why == 0 {
-            *all.sent.entry(sb.active_ckpt).or_default() += 1;
+            all.sending = Some(sb.active_ckpt);
             let m = Manifest::read(dir, sb.active_ckpt, &sb.uuid);
             for (log, start) in all.log.iter_mut().zip(m.iter().flat_map(|m| &m.start_lsn)) {
                 *log = if *log == 0 { *start } else { *start.min(log) };
@@ -111,13 +110,9 @@ impl Seeds {
 
     fn sent(&self, dir: &Path, seq: u64) {
         let mut all = self.lock();
-        let left = all.sent.get_mut(&seq).expect("it was begun");
-        *left -= 1;
-        if *left == 0 {
-            all.sent.remove(&seq);
-            if all.sb.is_some_and(|sb| sb.active_ckpt != seq) {
-                let _ = fs::remove_dir_all(ckpt::dir_of(dir, seq)); // else the next checkpoint tries
-            }
+        all.sending = None;
+        if all.sb.is_some_and(|sb| sb.active_ckpt != seq) {
+            let _ = fs::remove_dir_all(ckpt::dir_of(dir, seq)); // else the next checkpoint tries
         }
     }
 }
