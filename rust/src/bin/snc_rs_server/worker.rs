@@ -23,6 +23,8 @@ use crate::gauges::{self, Board, Live};
 /// `snc_server`'s: slots of a ring, and as many messages behind it. A turn takes `TURN` of each ring.
 const RING: usize = 1024;
 const TURN: usize = 32;
+/// A request with longer arguments, or an expected version, takes a place in the ring of its own.
+const BATCH_ARGS: usize = 16;
 const IDLE_SPIN: Duration = Duration::from_micros(50);
 const SPARE: usize = 16;
 /// Turns after a stop in which requests that already arrived are still read.
@@ -564,7 +566,12 @@ impl State {
         self.pending += 1;
         self.pending_peak = self.pending_peak.max(self.pending);
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
-        self.requests.batch(self.shard.owner(id).into(), (to, call));
+        let owner = self.shard.owner(id).into();
+        if kind == EXEC && args.len() <= BATCH_ARGS && opts.expected_version == 0 {
+            self.requests.batch(owner, (to, call));
+        } else {
+            self.requests.direct(owner, (to, call));
+        }
         Some(false)
     }
 
@@ -604,7 +611,7 @@ impl State {
         let to = Asker { shard: self.id, to: To::Lookup(i), req_id: 0, forwarded: false };
         let call = |args| Call { kind: INDEX, id: ObjectId::NULL, op: index, opts: ExecOptions::default(), args };
         for s in (0..self.shards).filter(|&s| s != self.id) {
-            self.requests.batch(s.into(), (to, call(args.to_vec())));
+            self.requests.direct(s.into(), (to, call(args.to_vec())));
         }
         let mut mine = Vec::new();
         if self.call(to, &call(args.to_vec()), &mut mine)
