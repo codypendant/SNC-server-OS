@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -173,8 +174,14 @@ def case_rejoin(work, auth):
         n.leaves(2, r"^--resume-single-copy: the other node is primary at term [07], so this one would rejoin as its "
                  r"standby; refused before anything moves$", *NEVER_ALONE, *rejoins(peer(said)), "--resume-single-copy", "0")
         assert state(n.dir) == was
-        n.run(*NEVER_ALONE, *rejoins(peer(said), 9))
-        fc.wait(lambda: "rejoin: starting as its standby, seeded from 127.0.0.1:9\n" in n.text(), n.text())
+        with socket.create_server(("127.0.0.1", 0)) as seed:
+            seed.settimeout(10)
+            at = seed.getsockname()[1]
+            n.run(*NEVER_ALONE, *rejoins(peer(said), at))
+            s, _ = seed.accept()
+            with s:
+                assert bytes.fromhex(n.uuid) in s.recv(4096), "it asks for this space"
+        fc.wait(lambda: f"rejoin: starting as its standby, seeded from 127.0.0.1:{at}\n" in n.text(), n.text())
         aside, = glob.glob(f"{n.dir}.stale-*")
         assert f"rejoin: the other node is primary; old data moved to {aside}\n" in n.text()
         assert state(aside) == was
@@ -213,6 +220,9 @@ def case_named(work, auth):
                  "starting$", *flags, *rejoins(peer(said)))
     n.leaves(6, r"^restart: the witnesses name the other node primary at term 4, this directory is at term 0; not starting "
              r"\(start it with --rejoin\)$", *flags)
+    r.term = 0
+    n.leaves(6, r"^restart: the witnesses name the other node primary at term 0, this directory is at term 0; not starting "
+             r"\(start it with --rejoin\)$", *flags)
     r.primary, r.term = 0, 4
     n.leaves(6, r"^restart: the witnesses name this node primary at term 4, this directory is at term 0; not starting \(start "
              r"it with --rejoin\)$", *flags)
@@ -238,16 +248,25 @@ def case_restart(work, auth):
     end, crc = n.leaves_last()
     r = wt.Record()
     r.space, r.primary, r.term = n.uuid, 0, 0
-    w = wt.Witness(r)
+    def says(line):
+        said = r(line)
+        if line.startswith("NOTREADY"):
+            r.instead = {**r.instead, "SLOT": None}  # what it has on record is enough to serve
+        return said
+
+    w = wt.Witness(says)
     flags = ["--witness", f"127.0.0.1:{w.at}"]
     asked = lambda: [l for l in w.lines() if l.startswith("NOTREADY")]
+    for how, why in (("fail", r"^restart: cannot read the superblock \(debug: first read fails\); not starting$"),
+                     ("none", "a superblock appeared after the restart checks")):
+        n.leaves(1, why, *flags, "--debug-admin", env={"SNC_DEBUG_SB_FIRST_READ": how})
     n.stands_by(None)
     n.leaves(11, r"^restart: the standby did not answer on 1 of 1 shards: not serving \(never on a timeout\); the supervisor "
              "retries$", *flags)
-    n.stands_by((0, end + 3, 1))
-    ahead = rf"^restart: standby ahead on shard 0 at LSN {end + 1} \(standby {end + 2}\): yielding to it"
+    n.stands_by((0, end + 2, 1))
+    ahead = rf"^restart: standby ahead on shard 0 at LSN {end + 1} \(standby {end + 1}\): yielding to it"
     n.leaves(9, ahead + "$", *flags)
-    n.stands_by((0, end + 3, 1))
+    n.stands_by((0, end + 2, 1))
     n.leaves(9, ahead + r" \(--resume-single-copy refused\)$", *flags, "--resume-single-copy", "0")
     assert not asked() and not os.path.exists(f"{n.dir}/ha-hold")
     for answer, why in [
@@ -256,6 +275,7 @@ def case_restart(work, auth):
         ((0, end + 1, crc ^ 1), f"shard 0 record {end} differs from the standby's"),
     ]:
         w.asked.clear()
+        r.instead = {}
         n.stands_by(answer)
         n.leaves(10, rf"^restart: conflict with the standby \({why}\): held \({re.escape(n.dir)}/ha-hold\); recording NOT READY$",
                  *flags, *(["--resume-single-copy", "0"] if answer[0] else []))
@@ -279,20 +299,22 @@ def case_restart(work, auth):
     # A standby with less, or without anything, is brought up once it serves; what it asks for is on record before.
     for answer in [(0, end + 1, crc), (0, 1, 0), (0, end, pl.crc_of(n.p, end - 1))]:
         w.asked.clear()
-        r.not_ready = False
+        r.not_ready, r.instead = False, {}
         n.stands_by(answer)
         n.serves(*flags)
+        assert fc.request_once(n.port, 1, fc.OP_GET_BALANCE, fc.oid_bytes(n.account), b"", 5)[0] == fc.OK, "it answers under NOT READY"
         assert f"witness: recorded NOT READY (this primary started) at v={r.version}\n" in n.text(), n.text()
         assert asked()[0].endswith(f" after={r.version - 1}") and r.not_ready
         hello = struct.unpack("<8s16sHHIQ16sQ", n.hellos[0])
         assert (hello[1].hex(), hello[2], hello[3], hello[5]) == (n.uuid, 0, 1, 0), hello
-        assert fc.balance(n.port, n.account)[0] == fc.OK, "it answers under NOT READY"
         end, crc = n.leaves_last()
     # No record of the group yet: it asks its standby, and tells the witnesses nothing first.
-    r.space = None
-    n.stands_by(None)
-    n.leaves(11, "^restart: the standby did not answer", *flags)
-    r.space = n.uuid
+    r.space, r.instead = None, {}
+    sl.store_term(n.dir, 5)
+    for other in ([], rejoins(peer(None))):
+        n.stands_by(None)
+        n.leaves(11, "^restart: the standby did not answer", *flags, *other)
+        assert not other or "rejoin: the other node is unreachable; starting as primary\n" in n.text(), n.text()
 
 
 def case_resume(work, auth):
@@ -313,7 +335,7 @@ def case_resume(work, auth):
     n.leaves(2, r"^--resume-single-copy 1: the witnesses name this node primary at term 0, this directory's term; refused$",
              *flags, "--resume-single-copy", "1")
     n.leaves(2, needs, *flags, "--resume-single-copy", "0", args=[*n.args, "--data-dir", f"{work}/new"])
-    n.stands_by((0, 1, 0), None)
+    n.stands_by(None, (0, 1, 0))
     n.serves(*flags, "--resume-single-copy", "0")
     assert ("restart: --resume-single-copy with the standby unanswered on 1 of 2 shards and behind or equal on the rest: "
             "serving as a single copy; acknowledged writes may be lost (G-35)\n") in n.text(), n.text()
