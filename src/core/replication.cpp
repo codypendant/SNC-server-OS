@@ -1093,25 +1093,25 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     greeted_ = true;
     acked_ = next_lsn - 1;
   }
-  for (std::size_t turn = 0;;) {
-    if (!take(durable_lsn)) {
-      std::fprintf(stderr, "snc: standby shard %u: bad record from primary, dropping link\n", cfg_.shard);
-      drop();
-      return true;
-    }
-    if (full() || turn >= kReceiveTurn) break;
+  // What the full log left here first, then what has come.
+  bool good = take(durable_lsn), ended = false;
+  if (good && !full()) {
     std::memmove(in_.data(), in_.data() + in_off_, in_len_ - in_off_);
     in_len_ -= in_off_;
     in_off_ = 0;
-    ssize_t r = tls::recv(conn_, in_.data() + in_len_, in_.size() - in_len_);
-    if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-      drop();
-      return true;
+    for (const std::size_t end = std::min(in_len_ + kReceiveTurn, in_.size()); in_len_ < end;) {
+      const ssize_t r = tls::recv(conn_, in_.data() + in_len_, end - in_len_);
+      if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) ended = true;
+      if (r <= 0) break;
+      in_len_ += static_cast<std::size_t>(r);
+      did = true;
     }
-    if (r < 0) break;
-    in_len_ += static_cast<std::size_t>(r);
-    turn += static_cast<std::size_t>(r);
-    did = true;
+    good = take(durable_lsn);
+  }
+  if (!good) std::fprintf(stderr, "snc: standby shard %u: bad record from primary, dropping link\n", cfg_.shard);
+  if (!good || ended) {
+    drop();
+    return true;
   }
   // Ack what is durable here; ask for a lease at least 4 times per lease.
   const bool ask = cfg_.lease_ns != 0 && greeted_ && now_ns - lease_sent_ >= cfg_.lease_ns / 4;
