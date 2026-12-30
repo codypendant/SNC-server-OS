@@ -18,6 +18,7 @@ import time
 
 CASES = sys.argv[2:] or ["room", "full", "source"]
 sys.argv = sys.argv[:2]
+import test_missing_log as m  # noqa: E402
 import test_retry_refund as rr  # noqa: E402
 from test_retry_refund import DELETE, DEPOSIT, EXEC, TRANSFER, WITHDRAW, Client, amount, kill  # noqa: E402
 
@@ -113,6 +114,8 @@ def full(auth, work):
         if refused:  # the recipient still knows that it refused
             settled(Client(n.base + 1), to, (MAX, 0, 1))
         if held:
+            said = "snc: a refund of 100 waits: the balance is too full; tried again at the next start\n"
+            m.fc.wait(lambda: said in n.out + "".join(n.later), "the line in the log")
             assert c.ask(EXEC, DEPOSIT, a, amount(1))[:2] == (APP, OVERFLOW)
             assert Client(n.base + 1).ask(EXEC, TRANSFER, far, a + amount(1))[0] == 0
             settled(c, far, (5, 0, 0))

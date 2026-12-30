@@ -255,7 +255,7 @@ impl Worker<'_> {
     /// for `IDLE_SPIN` before it sleeps. After a stop the thread stays, so that the admin port finds its desk.
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
-        let mut published = Instant::now();
+        let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
         board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
         let mut idle: Option<Instant> = None;
         let mut queued = false;
@@ -269,9 +269,10 @@ impl Worker<'_> {
                 && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
                 && inbox.going_to_sleep();
             let now = Instant::now();
-            if sleep || now - published >= gauges::PUBLISH {
-                published = now;
+            if sleep || now - published >= gauges::PUBLISH.max(4 * cost) {
                 board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
+                published = Instant::now();
+                cost = published - now;
             }
             let wait = if sleep {
                 board.asleep();

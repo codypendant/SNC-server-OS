@@ -1967,6 +1967,16 @@ fn follow_ups_are_bounded_as_in_the_cxx_engine() {
     let w = TestDir::new("intake");
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
+    let gauge = |e: &Client, name: &str| e.fact("GAUGES", &format!("s0.{name}"));
+    // The last message of an exchange waits for the log, and so does its answer.
+    let quiet = |e: &Client| {
+        let begun = Instant::now();
+        while gauge(e, "intake_exchanges_started") == 0
+            || ["intake_exchanges_live", "emits_now", "intake_window_outstanding"].iter().any(|n| gauge(e, n) > 0)
+        {
+            assert!(begun.elapsed() < Duration::from_secs(20), "an exchange did not end");
+        }
+    };
     let one = |bin: &Path, name: &str, env: &str| {
         let mut e = Client::start_with(bin, &w.path().join(name), &auth, 3, &["--debug-admin", env]);
         let mut make = |shard, n: usize| -> Vec<ObjectId> {
@@ -1982,8 +1992,7 @@ fn follow_ups_are_bounded_as_in_the_cxx_engine() {
         let session = e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id;
         let mut first = in_session(session, 1, OP_TRANSFER, from[0], &transfer_args(to, 5, 1));
         assert_eq!(ask(&mut e.conns[0], &first).unwrap()[6], 0);
-        e.settle(&[from[0]]);
-        std::thread::sleep(Duration::from_millis(20)); // its last message arrives
+        quiet(&e);
         assert_eq!(e.admin("DEBUG STALL 2 3000"), "OK");
         let begun = Instant::now();
         std::thread::sleep(Duration::from_millis(50));
@@ -1998,7 +2007,6 @@ fn follow_ups_are_bounded_as_in_the_cxx_engine() {
             ok += n;
             std::thread::sleep(Duration::from_millis(20)); // the first of them leave
         }
-        let gauge = |e: &Client, name: &str| e.fact("GAUGES", &format!("s0.{name}"));
         say.extend(["intake_exchanges_live", "emits_now", "intake_window_outstanding", "intake_staged_now"].map(|n| {
             // What the shard took in before it was crowded depends on its turns.
             let v = gauge(&e, n) as usize;
@@ -2039,8 +2047,7 @@ fn follow_ups_are_bounded_as_in_the_cxx_engine() {
         }));
 
         e.settle(&from);
-        std::thread::sleep(Duration::from_millis(20));
-        say.extend(["intake_exchanges_live", "emits_now", "intake_window_outstanding"].map(|n| gauge(&e, n) as usize));
+        quiet(&e);
         let last = gauge(&e, "intake_exchanges_started") as usize;
         say.push(last - ok);
         (at_first, ok, say)
@@ -2162,6 +2169,81 @@ fn transfers_are_paid_once_across_kills_and_engines() {
         }
         eprintln!("{shards} shards: {done} transfers, {open} accounts with some open at a start");
         assert!(done > 50 * rounds && open > rounds, "{done} {open}");
+    }
+}
+
+/// An account may have 64 transfers open. What comes first when it has: no funds, then busy; to its own shard it still
+/// pays.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_account_has_as_many_open_transfers_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("busy-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let name = bin.display();
+        let mut e = Client::start_with(bin, Path::new(""), &auth, 2, &["--debug-admin"]);
+        let mut create = |shard, balance| {
+            e.entry = shard;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(balance, 1, b"", b"")).id
+        };
+        let [from, near, far] = [(0, 100), (0, 0), (1, 0)].map(|(shard, balance)| create(shard, balance));
+        e.entry = 0;
+        assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+        let mut pay = |to, amount| {
+            let r = e.call(EXEC, 0, OP_TRANSFER, from, 0, &transfer_args(to, amount, 1));
+            (r.status, r.app_code)
+        };
+        for n in 0..64 {
+            assert_eq!(pay(far, 1), (Status::Ok, 0), "{name}: {n}");
+        }
+        assert_eq!(pay(far, 1), (Status::App, 4), "{name}");
+        assert_eq!(pay(far, 37), (Status::App, 1), "{name}");
+        assert_eq!(pay(near, 36), (Status::Ok, 0), "{name}");
+        e.settle(&[from, far]);
+        for (id, cents) in [(from, 0), (near, 36), (far, 64)] {
+            assert_eq!(balance(&e.call(EXEC, 0, OP_GET, id, 0, &[]).result).0, cents, "{name}");
+        }
+    }
+}
+
+/// An account that has received 1,024 transfers whose sources did not answer yet is as large as its type may be.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_account_grows_as_large_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("large-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let name = bin.display();
+        let mut e = Client::start_with(bin, Path::new(""), &auth, 2, &["--debug-admin", "SNC_FOLLOWUP_INTAKE=off"]);
+        let mut create = |shard, balance| {
+            e.entry = shard;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(balance, 1, b"", b"")).id
+        };
+        let to = create(1, 0);
+        let from: Vec<_> = (0..17).map(|_| create(0, 64)).collect();
+        e.entry = 0;
+        assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+        let all: Vec<_> = from[..16].iter().flat_map(|&id| [id; 64]).collect();
+        let sent = e.pipeline(EXEC, OP_TRANSFER, &all, &transfer_args(to, 1, 1));
+        assert!(sent.iter().all(|a| a.1 == 0), "{name}");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(e.admin("DEBUG STALL 0 3000"), "OK");
+        e.entry = 1;
+        let begun = Instant::now();
+        while balance(&e.call(EXEC, 0, OP_GET, to, 0, &[]).result).0 < 1024 {
+            assert!(begun.elapsed() < Duration::from_secs(2), "{name}: the transfers did not arrive");
+        }
+        let r = e.call(EXEC, 0, OP_TRANSFER, to, 0, &transfer_args(from[16], 1, 1));
+        assert_eq!((r.status, r.app_code), (Status::TooLarge, 0), "{name}");
+        e.settle(&[to]);
+        let r = e.call(EXEC, 0, OP_TRANSFER, to, 0, &transfer_args(from[16], 1, 1));
+        assert_eq!((r.status, r.app_code), (Status::Ok, 0), "{name}");
     }
 }
 

@@ -287,6 +287,10 @@ fn out_of_descriptors_it_neither_spins_nor_stops_serving() {
     let srv = Server::start_with(&dir, "24", &["--shards", "1"]);
     let mut first = srv.connect();
     call(&mut first, frame(4, 0, 0, 1, ObjectId::NULL, 0, &[]));
+    // The next segment is made after the start, and needs a descriptor too.
+    while !dir.path().join("data/wal/s000/spare.tmp").exists() {
+        sleep(Duration::from_millis(1));
+    }
     let more: Vec<TcpStream> = (0..40).map(|_| srv.connect()).collect();
     sleep(Duration::from_millis(200));
     let busy = srv.busy();
