@@ -251,6 +251,18 @@ def case_answers(work, auth):
     return p
 
 
+def case_away(work, auth):
+    """While its standby is away it acknowledges nothing for as long as that takes, and rests."""
+    p = primary(work, auth, Record(), shards=2)
+    fc.wait(lambda: "blocked=2" in fc.ask(p.admin, "STATUS"), "both shards wait")
+    used = lambda: sum(int(t) for t in open(f"/proc/{p.proc.pid}/stat").read().split()[13:15]) / os.sysconf("SC_CLK_TCK")
+    was = used()
+    time.sleep(2)
+    assert used() - was < 0.5, used() - was
+    assert "blocked=2" in fc.ask(p.admin, "STATUS")
+    return p
+
+
 def case_late(work, auth):
     """A NOT READY that nobody waits for any more is chosen last: the group is READY all the same."""
     r = Record()

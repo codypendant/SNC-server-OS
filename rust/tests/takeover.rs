@@ -394,6 +394,29 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
     }
 }
 
+/// An asynchronous primary has writes acknowledged that its standby lacks, so that one answers no read.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_primary_that_does_not_wait_lets_its_standby_serve_no_reads() {
+    for bins in [[rust_bin(), cxx_bin()], [cxx_bin(), rust_bin()], [rust_bin(), rust_bin()]] {
+        let all = Two::new("take-async", bins);
+        let p = all.start_with(0, &["--async-replica", "--accept-acked-write-loss"], &[]);
+        let id = uuid(&p);
+        let (links, from) = (all.ports[1][1].to_string(), format!("127.0.0.1:{}", all.ports[0][2]));
+        let flags = ["--standby", &links, "--space-uuid", &id, "--seed-from", &from, "--standby-reads", "2000"];
+        let s = all.start(1, &flags);
+        until(&p, "live=2");
+        let mut c = Lanes::new(&p, 1);
+        let start = Instant::now();
+        let mut there = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        while start.elapsed() < Duration::from_secs(1) {
+            call(&mut c.conns[0], frame(1, 0, OP_DEPOSIT, 0, c.accounts[0].0, 0, &amount_args(1, 1)));
+            let r = call(&mut there, frame(1, 0, OP_GET_BALANCE, 0, c.accounts[0].0, 0, &[]));
+            assert_eq!(r.status, Status::Stale as u16);
+        }
+    }
+}
+
 /// Killed before any write of its promotion, a standby starts as one again, and the next promotion keeps everything.
 #[cfg(feature = "faults")]
 #[test]
