@@ -1171,7 +1171,6 @@ impl Shard {
         if let Some(w) = &mut self.wal {
             w.flush();
         }
-        self.ship();
         self.drop_tombstones();
         self.durable_lsn()
     }
