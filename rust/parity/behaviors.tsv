@@ -213,25 +213,27 @@ const.wal_format.kRecGroupNext	kRecGroupNext = 1	include/snc/wal_format.h:67	WAL
 const.wal_format.kSbRoleTracked	kSbRoleTracked = 1	include/snc/wal_format.h:48	WAL_FORMAT_V1	test_fail_closed.py test_lease_authority.cpp	no	4		
 const.wire.kMaxFrame	kMaxFrame = sizeof(ReqHeader) + kMaxArgs	include/snc/wire.h:118	ROUTING	none	yes	1		
 const.wire.kMaxIndexResults	kMaxIndexResults = 4096	include/snc/wire.h:87	AFR_R36_INDEX_DESIGN	test_net.cpp	no	3		
-contract.account.args.exact-size	Arguments must have exactly the operation's size, else E_BAD_ARGS	src/types/account.cpp:19	ROUTING	test_execute.cpp	yes	1		return a.len == sizeof(T);
-contract.account.create.lengths	Create refuses an email or name that is too long with E_BAD_ARGS	src/types/account.cpp:42	ROUTING	test_execute.cpp	yes	1		if (a.email_len > sizeof(a.email) || a.name_len > sizeof(a.name)) return Status::E_BAD_ARGS;
-contract.account.create.negative-balance	Create with a negative balance answers E_APP with the overflow code	src/types/account.cpp:43	ROUTING	test_execute.cpp	yes	1		if (a.balance_cents < 0) return c.reject(kAppOverflow);
-contract.account.delete.not-empty	An account is deleted only with balance zero and no transfer open, else E_APP not empty	src/types/account.cpp:132	TRANSFERS	test_transfer.cpp	partial	3		return a->balance_cents == 0 && a->n_out == 0 && a->n_in == 0 ? Status::OK
-contract.account.deposit.overflow	A deposit past the largest balance answers E_APP with the overflow code; zero or less is E_BAD_ARGS	src/types/account.cpp:73	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents > std::numeric_limits<i64>::max() - a.amount_cents) {
-contract.account.email-index-key	The index key is the email's exact bytes; an account without an email is not indexed; two accounts may share one	src/types/account.cpp:124	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		u32 n = std::min<u32>(a->email_len, sizeof(a->email));
-contract.account.image-check	A stored account whose lengths do not add up is refused at recovery and when a slot arrives	src/types/account.cpp:34	TRANSFERS	test_transfer.cpp	partial	3		return a->email_len <= sizeof(a->email) && a->name_len <= sizeof(a->name) &&
-contract.account.op-count	Set email, deposit, withdraw and both sides of a transfer add one to op_count; create leaves it at 0. The caller's time goes to updated_ns on create, set email, deposit, withdraw and a transfer's source, not where a credit arrives. A refund changes neither	src/types/account.cpp:81	ROUTING	test_execute.cpp	partial	1		p->balance_cents += a.amount_cents; p->op_count += 1;
-contract.account.transfer.arguments	A transfer to itself or to nobody, or of zero or less, answers E_BAD_ARGS	src/types/account.cpp:223	TRANSFERS	test_transfer.cpp	no	3		if (t.amount <= 0 || t.to == h.id || t.to.is_null()) return Status::E_BAD_ARGS;
-contract.account.transfer.credit-no-room	A destination without room for the record asks for the credit again; nothing is lost	src/types/account.cpp:276	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, kSettleRetry);
-contract.account.transfer.credit-once	A credit delivered twice is applied once and gets the same answer	src/types/account.cpp:272	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, inbox(a)[i].ok ? kSettleOk : kSettleRefused); return;
-contract.account.transfer.missing-refund	A transfer to an account that does not exist is refunded to the source exactly once	src/types/account.cpp:312	TRANSFERS	test_transfer.cpp	no	3		if (i < 0 || !(outbox(a)[i].to == c.source())) return; a->balance_cents += outbox(a)[i].amount;
-contract.account.transfer.ok-means-taken	OK for a transfer to another shard means the money left the source and the credit is owed durably; the credit may come later	src/types/account.cpp:246	TRANSFERS	test_transfer.cpp	no	3		OutEntry e{c.obj()->version + 1, t.amount, t.to};
-contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:232	TRANSFERS	test_transfer.cpp	no	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
-contract.account.transfer.query-after-restart	After a restart open transfers are credited again and finished ones are asked about, so records are cleaned up on both sides	src/types/account.cpp:341	TRANSFERS	test_transfer.cpp	no	3		for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq);
-contract.account.transfer.refused-refund	A credit the destination refuses is refunded to the source exactly once	src/types/account.cpp:300	TRANSFERS	test_transfer.cpp	no	3		if (s.code == kSettleRefused) a->balance_cents += outbox(a)[i].amount;
-contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:227	TRANSFERS	test_transfer.cpp	no	3		if (acct(*to)->balance_cents > std::numeric_limits<i64>::max() - t.amount) {
-contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:294	TRANSFERS	test_transfer.cpp	no	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
-contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:92	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
+contract.account.args.exact-size	Arguments must have exactly the operation's size, else E_BAD_ARGS	src/types/account.cpp:20	ROUTING	test_execute.cpp	yes	1		return a.len == sizeof(T);
+contract.account.create.lengths	Create refuses an email or name that is too long with E_BAD_ARGS	src/types/account.cpp:43	ROUTING	test_execute.cpp	yes	1		if (a.email_len > sizeof(a.email) || a.name_len > sizeof(a.name)) return Status::E_BAD_ARGS;
+contract.account.create.negative-balance	Create with a negative balance answers E_APP with the overflow code	src/types/account.cpp:44	ROUTING	test_execute.cpp	yes	1		if (a.balance_cents < 0) return c.reject(kAppOverflow);
+contract.account.delete.not-empty	An account is deleted only with balance zero and no transfer open, else E_APP not empty	src/types/account.cpp:141	TRANSFERS	test_transfer.cpp	partial	3		return a->balance_cents == 0 && a->n_out == 0 && a->n_in == 0 ? Status::OK
+contract.account.deposit.overflow	A deposit past the largest balance answers E_APP with the overflow code; zero or less is E_BAD_ARGS	src/types/account.cpp:84	ROUTING	test_execute.cpp	yes	1		if (!has_room(acct(h), a.amount_cents)) return c.reject(kAppOverflow);
+contract.account.email-index-key	The index key is the email's exact bytes; an account without an email is not indexed; two accounts may share one	src/types/account.cpp:133	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		u32 n = std::min<u32>(a->email_len, sizeof(a->email));
+contract.account.image-check	A stored account whose lengths do not add up is refused at recovery and when a slot arrives	src/types/account.cpp:35	TRANSFERS	test_transfer.cpp	partial	3		return a->email_len <= sizeof(a->email) && a->name_len <= sizeof(a->name) &&
+contract.account.op-count	Set email, deposit, withdraw and both sides of a transfer add one to op_count; create leaves it at 0. The caller's time goes to updated_ns on create, set email, deposit, withdraw and a transfer's source, not where a credit arrives. A refund changes neither	src/types/account.cpp:90	ROUTING	test_execute.cpp	partial	1		p->balance_cents += a.amount_cents; p->op_count += 1;
+contract.account.transfer.arguments	A transfer to itself or to nobody, or of zero or less, answers E_BAD_ARGS	src/types/account.cpp:231	TRANSFERS	test_transfer.cpp	no	3		if (t.amount <= 0 || t.to == h.id || t.to.is_null()) return Status::E_BAD_ARGS;
+contract.account.transfer.credit-no-room	A destination without room for the record asks for the credit again; nothing is lost	src/types/account.cpp:282	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, kSettleRetry);
+contract.account.transfer.credit-once	A credit delivered twice is applied once and gets the same answer	src/types/account.cpp:278	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, inbox(a)[i].ok ? kSettleOk : kSettleRefused); return;
+contract.account.transfer.missing-refund	A transfer to an account that does not exist is refunded to the source exactly once	src/types/account.cpp:334	TRANSFERS	test_transfer.cpp	no	3		if (i < 0 || !(outbox(a)[i].to == c.source())) return; refund(c, i);
+contract.account.transfer.ok-means-taken	OK for a transfer to another shard means the money left the source and the credit is owed durably; the credit may come later	src/types/account.cpp:252	TRANSFERS	test_transfer.cpp	no	3		OutEntry e{c.obj()->version + 1, t.amount, t.to};
+contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:238	TRANSFERS	test_transfer.cpp	no	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
+contract.account.transfer.query-after-restart	After a restart open transfers are credited again and finished ones are asked about, so records are cleaned up on both sides; an answer that the source is gone ends the record too	src/types/account.cpp:363	TRANSFERS	test_transfer_room.py test_transfer.cpp	no	3		for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq, kOpXferForget);
+contract.account.transfer.refund-room	A deposit, a credit and a transfer within a shard must leave room for every refund that may still come to the receiving account, else overflow	src/types/account.cpp:75	TRANSFERS	test_transfer_room.py	no	3		for (u16 i = 0; i < a->n_out; ++i) sum += outbox(a)[i].amount;
+contract.account.transfer.refund-waits	A refund that does not fit, in a directory of an older server, changes nothing: the debit stays open, a line in the log says so, and each start tries again	src/types/account.cpp:299	TRANSFERS	test_transfer_room.py	no	3		if (a->balance_cents > std::numeric_limits<i64>::max() - amount) {
+contract.account.transfer.refused-refund	A credit the destination refuses is refunded to the source exactly once	src/types/account.cpp:321	TRANSFERS	test_transfer.cpp	no	3		if (!refund(c, i)) return;
+contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:235	TRANSFERS	test_transfer.cpp	no	3		if (!has_room(acct(*to), t.amount)) return c.reject(kAppOverflow);
+contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:315	TRANSFERS	test_transfer.cpp	no	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
+contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:101	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
 contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
 contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
@@ -1624,6 +1626,7 @@ print.snc_witness.t-group-primary-term-degrade-continues-7371	t=%.2f group %u %s
 print.snc_witness.t-group-primary-up-term-3b5b	t=%.2f group %u primary up: term %llu	tools/snc_witness.cpp:1107	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-primary-up-term-learned-7be4	t=%.2f group %u primary up: term %llu (learned from a peer)	tools/snc_witness.cpp:1139	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-promotion-gated-after-the-7895	t=%.2f group %u promotion gated after the standby's STATUS	tools/snc_witness.cpp:1180	CONTROL_PLANE	test_promote_guard.py	yes	4		
+refuse.account.snc-a-refund-of-waits-the-6617	snc: a refund of %lld waits: the balance is too full; tried again at the next start	src/types/account.cpp:300	TRANSFERS	test_transfer_room.py	no	3		
 refuse.cluster.cluster-1-to-255-groups-3b73	cluster: 1 to 255 groups	src/core/cluster.cpp:10	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-members-9068	cluster: a group with no members	src/core/cluster.cpp:16	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-shards-a9d9	cluster: a group with no shards	src/core/cluster.cpp:15	CLUSTER	none	no	5		
@@ -2091,15 +2094,15 @@ signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:160
 signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1601	ENGINE_LIFECYCLE	none	yes	1		
 signal.server.SIGUSR1	snc_server handles or sends SIGUSR1 (5 places)	tools/snc_server.cpp:1602	none	none	no	4		
 signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	partial	4		
-status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:39	ROUTING	none	yes	1		
-status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:258	TRANSFERS	none	no	3		
-status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:130	ROUTING	none	partial	1		
-status.account.deposit_validate	deposit_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:69	ROUTING	none	yes	1		
-status.account.followup_validate	followup_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:212	TRANSFERS	none	no	3		
-status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/types/account.cpp:59	ROUTING	none	yes	1		
-status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:106	ROUTING	none	yes	1		
-status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:220	TRANSFERS	none	no	3		
-status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:88	ROUTING	none	yes	1		
+status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:40	ROUTING	none	yes	1		
+status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:264	TRANSFERS	none	no	3		
+status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:139	ROUTING	none	partial	1		
+status.account.deposit_validate	deposit_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:80	ROUTING	none	yes	1		
+status.account.followup_validate	followup_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:220	TRANSFERS	none	no	3		
+status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/types/account.cpp:60	ROUTING	none	yes	1		
+status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:115	ROUTING	none	yes	1		
+status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:228	TRANSFERS	none	no	3		
+status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:97	ROUTING	none	yes	1		
 status.client.is_primary	is_primary uses, in order: E_NOT_FOUND E_MOVED E_MIGRATING E_OVERLOADED	src/net/client.cpp:100	RETRIES	test_late_copy.cpp	no	none		
 status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:336	RETRIES	none	no	none		
 status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2257	MIGRATION_FAIL_CLOSED	none	no	5		
@@ -2161,21 +2164,21 @@ status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/co
 status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
 status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
 status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	yes	1		
-text.account.account-85df	Account	src/types/account.cpp:352	none	none	yes	2		
-text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	3		
-text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	3		
-text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:385	none	none	no	3		
-text.account.account-email-7c99	Account.email	src/types/account.cpp:416	AFR_R36_INDEX_DESIGN	none	no	3		
-text.account.account-get-960d	Account.get	src/types/account.cpp:384	none	none	no	3		
-text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:391	none	none	no	3		
-text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:389	none	none	no	3		
-text.account.account-transfer-bca1	Account.transfer	src/types/account.cpp:394	TRANSFERS	none	no	3		
-text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:387	none	none	no	3		
-text.account.account-xfer-bounced-3ae9	Account.xfer_bounced	src/types/account.cpp:409	TRANSFERS	none	no	3		
-text.account.account-xfer-credit-6e6a	Account.xfer_credit	src/types/account.cpp:398	TRANSFERS	none	no	3		
-text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:403	TRANSFERS	none	no	3		
-text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:406	TRANSFERS	none	no	3		
-text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:400	TRANSFERS	none	no	3		
+text.account.account-85df	Account	src/types/account.cpp:374	none	none	yes	2		
+text.account.account-create-5f7a	Account.create	src/types/account.cpp:404	none	none	no	3		
+text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:415	none	none	no	3		
+text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:407	none	none	no	3		
+text.account.account-email-7c99	Account.email	src/types/account.cpp:438	AFR_R36_INDEX_DESIGN	none	no	3		
+text.account.account-get-960d	Account.get	src/types/account.cpp:406	none	none	no	3		
+text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:413	none	none	no	3		
+text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:411	none	none	no	3		
+text.account.account-transfer-bca1	Account.transfer	src/types/account.cpp:416	TRANSFERS	none	no	3		
+text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:409	none	none	no	3		
+text.account.account-xfer-bounced-3ae9	Account.xfer_bounced	src/types/account.cpp:431	TRANSFERS	none	no	3		
+text.account.account-xfer-credit-6e6a	Account.xfer_credit	src/types/account.cpp:420	TRANSFERS	none	no	3		
+text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:425	TRANSFERS	none	no	3		
+text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:428	TRANSFERS	none	no	3		
+text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:422	TRANSFERS	none	no	3		
 text.admin_loop.admin-d033	admin	tools/admin_loop.h:496	HEALTH_DECOUPLING	none	no	3		
 text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	no	3		
 text.admin_loop.move-3bf0	MOVE	tools/admin_loop.h:765	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +5	no	3		

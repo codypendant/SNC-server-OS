@@ -20,6 +20,22 @@ def only_grants(said):
     return _ONLY_GRANTS.fullmatch("".join(l + "\n" for l in said)) is not None
 
 
+def since_ready(node, v, timeout=30):
+    """The node's witness lines between its READY before NOT READY v and its
+    first READY after it; None if no such READY in time."""
+    import time
+    t_end = time.time() + timeout
+    while time.time() < t_end:
+        said = [l for l in list(node.lines) if l.startswith("witness: ")]
+        syncs = [(i, int(m[1])) for i, l in enumerate(said) if (m := re.search(r"back in sync \(READY after v=(\d+)", l))]
+        later = [i for i, after in syncs if after >= v]
+        if later:
+            prev = max((i for i, _ in syncs if i < later[0]), default=-1)
+            return said[prev + 1:later[0]]
+        time.sleep(0.05)
+    return None
+
+
 def first_start(args, binary_knows_it=True):
     """args with --new-state 1 added when its --state file does not exist
     (and the binary has the flag: older builds in mixed-version tests do

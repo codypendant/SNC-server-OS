@@ -31,6 +31,8 @@
       two spaces have two UUIDs; an authority that does not answer is asked for 5 s
   c15 limits as they act: a log segment of 64 MiB, no more requests from a client that leaves 1 MiB of answers unread,
       131,072 requests of a shard that wait for others
+  c16 admin limits as they act: 64 answers on their way, each for 5 s, 64 idle kept connections; the trace lines of what
+      timed out; RESOURCES while requests wait
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -112,10 +114,11 @@ def c1(work, lease):
     os.makedirs(f"{work}/node/sub")
     os.symlink(f"{work}/node/sub", f"{work}/link")
     open(f"{work}/file", "w").close()
-    for audit, why in [("node", "is the data directory"), ("node/sub", "is the data directory"),
-                       ("link", "or inside it: AUDIT NAME could replace the node's own files"),
-                       ("none", "No such file or directory"), ("file", "Not a directory")]:
-        se.refused(["--shards", "1", "--data-dir", f"{work}/node", "--audit-dir", f"{work}/{audit}", *lease], why)
+    inside = f" is the data directory {work}/node or inside it: AUDIT NAME could replace the node's own files\n"
+    for audit, why in [("node", inside), ("node/sub", inside), ("link", inside),
+                       ("none", ": No such file or directory\n"), ("file", ": Not a directory\n")]:
+        se.refused(["--shards", "1", "--data-dir", f"{work}/node", "--audit-dir", f"{work}/{audit}", *lease],
+                   f"snc_server: --audit-dir {work}/{audit}{why}")
     assert os.listdir(f"{work}/node") == ["sub"]
 
 
@@ -634,6 +637,7 @@ def c13(work, lease):
             time.sleep(0.1 if i == 0 else 0.005)
         health = fc.ask(admin, "HEALTH")
         assert " adm_q=16 adm_q_hw=16 adm_busy=3 " in health, health
+        assert " s1.refused_followup=" in fc.ask(admin, "GAUGES")
         got = sorted(s.makefile().read().split("=")[0] for s in asked)
         assert got == ["NO busy\n"] * 3 + ["rss_kb"] * 17, got
 
@@ -803,6 +807,88 @@ def c15(work, lease):
         node.kill()
 
 
+def c16(work, lease):
+    base, (admin,) = free_ports(9)[0], free_ports(1)
+    args = ["--shards", "8", "--port", str(base), "--data-dir", f"{work}/busy", "--admin-port", str(admin),
+            "--debug-admin", *lease]
+    log = f"{work}/trace.log"
+    limits = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (4096, 4096))  # noqa: E731
+    fact = lambda line, name: int(re.search(rf"\b{name}=(\d+)", fc.ask(admin, line))[1])  # noqa: E731
+    with open(log, "w") as f:
+        node = Node(args, stderr=f, preexec_fn=limits, env=os.environ | {
+            "LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "smallsend", "SNC_TRACE": "1"})
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert fc.ask(admin, "AUDIT x") == "NO AUDIT NAME needs --audit-dir on this node"
+
+        whole = len(ask_raw(admin, b"GAUGES\n")[0])
+        slow, t = [], time.time()
+        for _ in range(65):
+            s = socket.socket()
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1)
+            s.connect(("127.0.0.1", admin))
+            s.sendall(b"GAUGES\n")
+            slow.append(s)
+            fc.wait(lambda: s.recv(1, socket.MSG_PEEK), "an answer begun")
+        fc.wait(lambda: fact("HEALTH", "adm_write_evicted") >= 1, "the oldest closed")
+        # HEALTH's own answer needs a place too, so it closes another.
+        assert fact("HEALTH", "adm_out") <= 64 and fact("HEALTH", "adm_out_hw") == 64
+        gone = fact("HEALTH", "adm_write_evicted")
+        took = lambda s: len(s.makefile("rb").read())  # noqa: E731
+        assert all(took(s) < whole // 2 for s in slow[:gone]) and took(slow[32]) > whole // 2  # the oldest, no other
+        slow[-1].settimeout(1)
+        while time.time() - t < 3:  # one that takes a little at a time gets no longer
+            slow[-1].recv(64)
+            time.sleep(0.1)
+        fc.wait(lambda: fact("HEALTH", "adm_out") <= 1, "the others closed")
+        assert 4.8 < time.time() - t < 7.5, time.time() - t
+        late, gone = fact("HEALTH", "adm_write_timeouts"), fact("HEALTH", "adm_write_evicted")
+        assert late + gone == 64 and late > 50, (late, gone)  # one took its answer
+        for s in slow:
+            s.close()
+        said = re.findall(r"^T \d+ \d+ admin_write_timeout sent=(\d+) of=(\d+)$", open(log).read(), re.M)
+        assert len(said) == late and all(0 < int(sent) < int(of) for sent, of in said), said
+        assert abs(int(said[0][1]) - whole) < whole // 4, (said[0], whole)
+
+        assert ask_raw(admin, b"HEALT")[0] == b""
+        for n in range(2, 7):
+            k = Kept(admin)
+            k.s.sendall(b"K 1 HEAL")
+            assert k.line() == b""
+            fc.wait(lambda: fact("HEALTH", "adm_timeouts") == n, "all counted")
+        got = re.findall(r"^T \d+ \d+ (admin_read_fail.*) read_ms=(\d+\.\d) bytes=(\d+)$", open(log).read(), re.M)
+        assert [(a, c) for a, _, c in got] == [("admin_read_fail", "5")] + [("admin_read_fail kept", "8")] * 5, got
+        took = [float(ms) for _, ms, _ in got]
+        assert 499 <= min(took) < 550, took
+
+        kept = []
+        for i in range(65):
+            assert not i or fact("HEALTH", "adm_kept") == i
+            kept.append(Kept(admin))
+        assert kept[0].line() == b"" and fact("HEALTH", "adm_kept") == 64
+        for k in kept:
+            k.s.close()
+        node.stop(signal.SIGTERM)
+
+        os.makedirs(f"{work}/audits/sub")
+        node = Node([*args, "--shards", "9", "--data-dir", f"{work}/nine", "--group-commit-us", "300000",
+                     "--audit-dir", f"{work}/audits"])
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert fc.ask(admin, "GAUGES") == "NO GAUGES <shard> needed above 8 shards, shard < 9"
+        assert fc.ask(admin, "AUDIT sub") == "NO cannot write sub: not a regular file"
+        ids = [fc.oid_bytes(fc.create_here(base + s)) for s in range(2)]
+        assert all(fact("RESOURCES", n) == 0 for n in ("waiters", "emits_in_flight", "wal_undurable"))
+        with socket.create_connection(("127.0.0.1", base), 10) as c:
+            c.sendall(struct.pack("<IBBHIIQ16sQqQ", 64, 1, 0, 0, fc.OP_DEPOSIT, 0, 1, ids[0], 0, 5, 1) * 3)
+            time.sleep(0.05)
+            assert [fact("RESOURCES", n) for n in ("waiters", "wal_undurable")] == [3, 3]
+            for _ in range(3):
+                assert len(c.recv(56, socket.MSG_WAITALL)) == 56
+            assert fact("RESOURCES", "heap_live") > 0
+    finally:
+        node.kill()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -849,6 +935,7 @@ def main():
 
         got, took = ask_raw(admin, b"HEALT")
         assert got == b"" and 0.4 < took < 3, (got, took)
+        assert ask_raw(admin, b"x" * (64 << 10) + b"\n")[0] == b"NO unknown request\n"
         assert ask_raw(admin, b"x" * ((64 << 10) + 1))[0] == b"NO line too long\n"
         assert ask_raw(admin, b"STATUS\nHEALTH\n")[0].count(b"\n") == 1
         for _ in range(20):  # again where 300 connections take the 0.5 s that each may wait
@@ -868,6 +955,12 @@ def main():
                 break
         else:
             raise AssertionError(health)
+        # snc_server counts after a round, when HEALTH's own may have left.
+        fc.wait(lambda: re.search(" adm_half=0 adm_half_hw=25[56] ", fc.ask(admin, "HEALTH")), "none left")
+        silent = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(3)]
+        fc.wait(lambda: " adm_half=3 " in fc.ask(admin, "HEALTH"), "three counted")
+        for s in silent:
+            s.close()
         print("c5 admin port: half a line, a long line, bytes after the line, 300 silent connections")
 
         good = struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1, 0, 1, bytes(16), 0)  # no such object: answered at once
@@ -940,6 +1033,8 @@ def main():
         print("c14 a refused create, a client gone, CPUs, waiting for a block")
         c15(work, auth.args)
         print("c15 limits by default")
+        c16(work, auth.args)
+        print("c16 slow and silent admin clients, RESOURCES")
         print("test_server_cli: ok")
     finally:
         if node:
