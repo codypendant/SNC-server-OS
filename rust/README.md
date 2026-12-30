@@ -69,16 +69,48 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
   spare that holds data without a header, or a whole record of a type or with flags this build does not read
   refuses recovery.
-  An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
-  standby role, an operator hold, slot records, later superblock fields) is not served and not written to.
+  An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (an
+  operator hold, slot records, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
   minted from one is refused, as in C++ (AD-1). C++ opens a Rust directory and goes on from the same authority.
-- `io_fence`, `role` and `history` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
+- `io_fence`, `role` and `history` are written and checked as in C++ (`src/node.rs`). A directory that was a standby's
+  does not start as a primary yet.
   `init` refuses a non-empty directory (C13).
 - **A refused start changes nothing.** The lease block is taken before the first write, a leftover of an interrupted
   init included. Only a spare that C++ had taken may have got its name by then. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)
+
+- **A standby** (`src/replica.rs`, `--standby PORT`, `docs/REPLICATION.md`) of a primary of either engine: each shard takes one link,
+  checks the Hello as C++ does, writes the primary's records to its log byte for byte and applies them. It acknowledges
+  only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
+  `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
+  `E_STANDBY`. A newer term it takes on: the superblock names it, and every shard has left the older primary, before
+  any answers the new one (AFR-R-60). Not built yet: witnesses.
+- **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
+  as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
+  `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
+  reads, refusals, lookups, resends, and what one shard tells another (`tests/primary.rs`,
+  `tests/test_primary_link.py`). Without witnesses it needs `--replica-timeout-ms 0`, or `--accept-acked-write-loss` to
+  go on alone. A checkpoint keeps up to 16 GiB of log for each shard that the standby lacks. A read after a restart
+  shows what this node recovered, which the standby may not have yet, as in C++.
+- **Seeding** (`src/seed.rs`): `--seed-port P` sends the last checkpoint to a standby that starts without data
+  (`--seed-from HOST:PORT`), one at a time. The checkpoint stays until it is sent, and the log from it on until a standby
+  is past it, for at most an hour. The superblock is written last, so a directory whose seeding was cut short does not
+  start and is not seeded over (`tests/seed.rs`, `tests/test_seed_link.py`).
+- **Promotion** (`src/promote.rs`): `PROMOTE` or SIGUSR1. Every shard leaves the old primary, waits until its disk holds
+  all it has and every leave that it gave is over, and only then does the superblock name the next term and a fresh lease
+  block. Refused, it stays a standby; cut short, it is promoted again after a start (`tests/takeover.rs`,
+  `tests/test_standby_link.py`). One thread writes the superblock, so no checkpoint runs beside it. With `--replica-of`
+  it then has a standby of its own. Without witnesses nothing tells an old primary that was away, until it asks its
+  standby: until then it may serve a stale read, as in C++, and acknowledges nothing that needs both copies.
+- **Witnesses** (`--witness`, `src/readiness.rs`, `docs/SYNC_READINESS.md`): a primary gives no client an answer until most
+  of them name it. It serves while its standby lets it, or while they hold NOT READY, which keeps them from promoting
+  anybody; a write needs both copies in either case. It says READY once every shard's standby holds all, naming the
+  NOT READY that this follows. What it asks next is a function without a clock or a socket, tried in every order against
+  a model of the rest (`src/readiness/model.rs`, 11 million states; `tests/test_witness_talk.py` for the process).
+- **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
+  goes on alone only once that leave is over.
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -91,7 +123,7 @@ Prior art consulted (FACT = primary source read; INF = our inference):
 
 ## Assumptions where the contract is open
 
-- A-1. Single node, single stream: no replication, terms or fencing. R2′, R9, D-06 untouched.
+- A-1. No terms or fencing yet. R2′, R9, D-06 untouched.
 - A-2. The WAL v1 format and the spec's version rule are used as built; of the D-06 storage direction only the
   flush frames and the four-slot superblock are adopted, in both engines (AFR-D-02). Changing the format touches `src/wal.rs` and `src/space.rs` only.
 - A-3. `fdatasync` on an `O_DIRECT` file is the persistence boundary; FLUSH/FUA are honoured (FM-9 out of scope).
@@ -121,6 +153,9 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-14 | A received transfer whose source was deleted before a restart stayed on record for good in C++, so that account could never be deleted | C++ defect, corrected | S3-5: in both, the question after a start ends the record if the source is gone (`tests/test_transfer_room.py source`) |
 | D-15 | A deposit could fill a balance while a refund to it was under way; in C++ the refund then made it negative | C++ defect, corrected | S3-6: in both, a deposit or credit leaves room for every open refund, else the answer is overflow. In a directory where an older C++ let the balance fill, the refund stays open, a line in the log says so, and a start after a withdrawal pays it (`tests/test_transfer_room.py room, full`) |
 | D-16 | Rust sent lookups, deletes, creates, transfers and requests with an expected version 32 to a ring slot, as C++ does only with small `EXEC`, so a stalled shard's asker refused later | closed | each takes a slot of its own, and both refuse the same number (`refused_repeats_and_lookups_are_counted_as_in_the_cxx_engine`) |
+| D-18 | `--standby` without `--data-dir`: C++ says `role=s`, listens for no primary and serves its clients in memory; Rust does not start (exit 2) | C++ defect, open | found by Codex in PR 897; a C++ correction is cody's decision |
+| D-19 | A node lets go of the log for a new standby as soon as any standby before had acknowledged that far. In C++ a checkpoint taken while that one is seeded can so remove what it needs next: it is told to reseed again. Rust counts only what the standby that is linked has shown | C++ defect, open | nothing is lost, the standby needs another seed (`tests/test_seed_link.py kept`) |
+| D-20 | A NOT READY that the primary gave up on can be chosen after its next READY was answered: that READY names an older NOT READY, and the group was still READY. C++ then believes in READY while NOT READY is on record, so nobody is promoted until the standby has been away once more. Rust asks for a new NOT READY first, which makes the late one void | C++ defect, open | nothing is lost, only failover is off (`tests/test_witness_talk.py late`; found by `rust/src/readiness/model.rs`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -154,11 +189,11 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
   in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
-  `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
+  `--debug-admin` adds `DEBUG STALL`, `REPL-PAUSE` and `CATCHUP-STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 - `--rebind-authority OLD:NEW@F` as in C++ (`docs/AFR_AUTHORITY_REFOUND.md` 4.2): only a directory of OLD, only when F is above every
-  ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A directory with C++'s
-  `lease_authority` file is refused until the authority itself is built.
+  ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A standby's
+  `lease_authority` file is bound again too.
 - `SNC_TRACE=1` writes C++'s lines for long turns and slow admin answers (`docs/TRACING.md`).
 - Backup and restore: a copy of a stopped directory starts on either engine, and `docs/BACKUP_RESTORE.md` applies as it stands.
 
@@ -168,6 +203,12 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 
 Where it still differs from `snc_server` started the same way:
 
+- A standby that holds other records, its last one shown by the checksum: C++ ends the first half of its line with a stray
+  0 (`does not0 (a primary`), Rust does not.
+- A transfer to an account that a start did not find is refunded once the standby has what this start recovered, the
+  delete included; C++ does not wait for that.
+- A connection to the seed port that says nothing is dropped after 1 s; in C++ it holds up every other seed for 60 s.
+- A standby whose replication port is taken leaves no new directory behind; C++ leaves an empty one.
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a new
   directory that holds anything but `lost+found`, `ha-hold`, and a `spare.tmp` that holds

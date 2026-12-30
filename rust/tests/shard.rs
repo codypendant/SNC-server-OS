@@ -294,14 +294,14 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
 fn state_this_engine_would_ignore_is_refused_and_left_alone() {
     let (d, s) = fresh("foreign");
     drop(s);
-    for n in ["ha-hold", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["lease_authority", "links_generation", "node", "placement"] {
         let p = d.path().join(n);
         std::fs::write(&p, b"standby").unwrap();
         let before = snapshot(d.path());
         let opened = Shard::open_with(d.path(), &leases(), &seg(SEG));
         assert!(before == snapshot(d.path()), "{n}: the refusal changed the directory");
         match opened {
-            Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
+            Err(OpenError::Unsupported(m)) => assert!(m.contains(n), "{m}"),
             r => panic!("{n}: {:?}", r.map(|_| ())),
         }
         std::fs::remove_file(&p).unwrap();

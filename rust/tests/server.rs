@@ -6,6 +6,7 @@ use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use common::wire::{Resp, ask, call, frame, read_resp};
 use common::{account_records, log};
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
 use snc_core::testdir::{TestDir, free_ports, lease_flags};
@@ -65,14 +66,21 @@ impl Server {
 
     /// The share of one CPU it uses over half a second.
     fn busy(&self) -> f64 {
-        let ticks = || {
-            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.0.id())).unwrap();
-            let f: Vec<&str> = stat.rsplit(')').next().unwrap().split_whitespace().collect();
-            f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()
+        self.share(&[0])
+    }
+
+    /// Of its threads, the time that they run (0) and that they wait for a CPU that others use (1).
+    fn share(&self, of: &[usize]) -> f64 {
+        let ns = || -> u64 {
+            let tasks = std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap();
+            let stats = tasks.filter_map(|t| std::fs::read_to_string(t.unwrap().path().join("schedstat")).ok());
+            let one =
+                |s: String| -> u64 { of.iter().map(|&i| s.split(' ').nth(i).unwrap().parse::<u64>().unwrap()).sum() };
+            stats.map(one).sum()
         };
-        let (t, was) = (Instant::now(), ticks());
+        let (t, was) = (Instant::now(), ns());
         sleep(Duration::from_millis(500));
-        (ticks() - was) / 100.0 / t.elapsed().as_secs_f64()
+        ns().saturating_sub(was) as f64 / 1e9 / t.elapsed().as_secs_f64()
     }
 
     /// The CPUs a shard thread may run on.
@@ -96,67 +104,9 @@ impl Drop for Server {
     }
 }
 
-fn frame(kind: u8, flags: u8, op: u32, req_id: u64, target: ObjectId, expected: u64, args: &[u8]) -> Vec<u8> {
-    let mut f = Vec::new();
-    f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
-    f.extend_from_slice(&[kind, flags, 0, 0]);
-    f.extend_from_slice(&op.to_le_bytes());
-    f.extend_from_slice(&0u32.to_le_bytes());
-    f.extend_from_slice(&req_id.to_le_bytes());
-    f.extend_from_slice(&target.to_bytes());
-    f.extend_from_slice(&expected.to_le_bytes());
-    f.extend_from_slice(args);
-    f
-}
-
-#[derive(Debug)]
-struct Resp {
-    flags: u8,
-    status: u16,
-    app_code: u16,
-    req_id: u64,
-    id: ObjectId,
-    version: u64,
-    body: Vec<u8>,
-}
-
-fn read_resp(s: &mut TcpStream) -> Resp {
-    let mut h = [0u8; 48];
-    s.read_exact(&mut h).unwrap();
-    let len = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
-    assert_eq!(h[4], 16);
-    let mut body = vec![0u8; len - 48];
-    s.read_exact(&mut body).unwrap();
-    let u16_at = |i: usize| u16::from_le_bytes(h[i..i + 2].try_into().unwrap());
-    let u64_at = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
-    assert_eq!(u32::from_le_bytes(h[12..16].try_into().unwrap()), 1);
-    Resp {
-        flags: h[5],
-        status: u16_at(6),
-        app_code: u16_at(8),
-        req_id: u64_at(16),
-        id: ObjectId::from_bytes(&h[24..40]),
-        version: u64_at(40),
-        body,
-    }
-}
-
-fn call(s: &mut TcpStream, f: Vec<u8>) -> Resp {
-    s.write_all(&f).unwrap();
-    read_resp(s)
-}
-
 fn balance(s: &mut TcpStream, id: ObjectId) -> Option<i64> {
     let r = call(s, frame(1, 0, OP_GET_BALANCE, 0, id, 0, &[]));
     (r.status == Status::Ok as u16).then(|| i64::from_le_bytes(r.body[..8].try_into().unwrap()))
-}
-
-fn ask(admin: u16, line: &str) -> String {
-    let mut c = TcpStream::connect(("127.0.0.1", admin)).unwrap();
-    c.write_all(format!("{line}\n").as_bytes()).unwrap();
-    let mut said = String::new();
-    c.read_to_string(&mut said).unwrap();
-    said
 }
 
 #[test]
@@ -275,8 +225,8 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
         let mut s = srv.connect();
         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
         assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
-        let busy = srv.busy();
-        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
+        let (busy, least) = if spins { (srv.share(&[0, 1]), 0.8) } else { (1.0 - srv.busy(), 0.9) };
+        assert!(busy > least, "{flags:?}: {busy}");
         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
     }
     let dir = TestDir::new("pinned");

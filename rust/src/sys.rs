@@ -1,6 +1,6 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
 //! superblock placement check, getifaddrs, clock_gettime, getrandom, close and _exit for the witness, the signal mask and
-//! sigwait for the server's clean stop, epoll, the listen backlog and CPU affinity for the shard loop. The
+//! sigwait for the server's clean stop, epoll, the listen backlog, CPU affinity and priority for the shard loop and its helpers. The
 //! crate's only direct system calls.
 #![allow(unsafe_code)]
 
@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn eventfd(init: u32, flags: i32) -> i32;
     fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+    fn setpriority(which: u32, who: u32, nice: i32) -> i32;
 }
 
 /// glibc's sigset_t: 1,024 bits.
@@ -46,17 +47,18 @@ fn signals(sigs: &[i32]) -> SigSet {
     set
 }
 
-/// Blocks SIGINT, SIGTERM and SIGUSR1 (snc_server's promotion request, nothing to a primary) in this
+/// Blocks SIGINT, SIGTERM and SIGUSR1 (a promotion) in this
 /// thread and the threads it starts from now on.
 pub fn block_stop_signals() {
     let set = signals(&[SIGINT, SIGTERM, SIGUSR1]);
     assert_eq!(unsafe { pthread_sigmask(SIG_BLOCK, &set, std::ptr::null_mut()) }, 0);
 }
 
-/// Returns once the process is sent SIGINT or SIGTERM, blocked by `block_stop_signals`.
-pub fn wait_stop_signal() {
+/// Waits for one of the signals that `block_stop_signals` blocks. Whether it asks for a promotion, else for a stop.
+pub fn wait_signal() -> bool {
     let mut sig = 0;
-    assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM]), &mut sig) }, 0);
+    assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM, SIGUSR1]), &mut sig) }, 0);
+    sig == SIGUSR1
 }
 
 pub const EPOLLIN: u32 = 0x1;
@@ -107,6 +109,10 @@ impl Epoll {
         self.ctl(EPOLL_CTL_DEL, fd, 0, 0)
     }
 
+    pub fn fd(&self) -> i32 {
+        self.0.as_raw_fd()
+    }
+
     /// Up to 64 ready (token, events), after at most `wait` (rounded up to a millisecond; None: no limit).
     pub fn wait(&self, wait: Option<Duration>) -> io::Result<Vec<(u64, u32)>> {
         let ms = wait.map_or(-1, |w| i32::try_from(w.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));
@@ -136,9 +142,21 @@ pub fn allowed_cpus() -> io::Result<Vec<usize>> {
 
 /// Keeps this thread, and those it starts from now on, on one CPU.
 pub fn pin_to_cpu(cpu: usize) -> io::Result<()> {
+    pin_to(&[cpu])
+}
+
+pub fn pin_to(cpus: &[usize]) -> io::Result<()> {
     let mut set: CpuSet = [0; 16];
-    *set.get_mut(cpu / 64).ok_or(io::ErrorKind::InvalidInput)? |= 1 << (cpu % 64);
+    for cpu in cpus {
+        *set.get_mut(cpu / 64).ok_or(io::ErrorKind::InvalidInput)? |= 1 << (cpu % 64);
+    }
     check(unsafe { sched_setaffinity(0, size_of::<CpuSet>(), set.as_ptr()) }).map(drop)
+}
+
+/// Of this thread alone. Not being able to is no error.
+pub fn set_nice(nice: i32) {
+    const PRIO_PROCESS: u32 = 0;
+    unsafe { setpriority(PRIO_PROCESS, 0, nice) };
 }
 
 const FS_IOC_FIEMAP: u64 = 0xC020_660B;

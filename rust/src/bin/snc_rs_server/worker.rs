@@ -205,6 +205,8 @@ pub struct State {
     free: Vec<usize>,
     lookup_overloaded: u64,
     requests: Requests<Request, Msg>,
+    /// This primary was replaced, and what waited is answered.
+    withdrawn: bool,
     /// Answers waiting for the WAL, in log order; admission bounds them.
     waiting: VecDeque<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
@@ -237,6 +239,7 @@ pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Co
                 free: Vec::new(),
                 lookup_overloaded: 0,
                 requests: Requests::new(port.outbox),
+                withdrawn: false,
                 waiting: VecDeque::new(),
                 answers: (0..n).map(|_| Answers::default()).collect(),
                 spare: Vec::new(),
@@ -257,6 +260,7 @@ impl Worker<'_> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
         board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
+        let mut watched = [None; 2];
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -274,9 +278,15 @@ impl Worker<'_> {
                 published = Instant::now();
                 cost = published - now;
             }
+            if sleep && s.shard.link_fds() != watched {
+                for (fd, was) in s.shard.link_fds().into_iter().zip(&mut watched).filter(|(fd, was)| fd != *was) {
+                    fd.map_or(Ok(()), |fd| conns.watch(fd))?;
+                    *was = fd;
+                }
+            }
             let wait = if sleep {
                 board.asleep();
-                None
+                s.shard.link_quiet()
             } else {
                 Some(Duration::ZERO)
             };
@@ -307,13 +317,16 @@ impl Worker<'_> {
             did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(mut all) => {
                     let from = usize::from(all[0].0.shard);
+                    let gone = s.shard.fenced();
                     s.shard.prefetch(all.iter().map(|(_, c)| c.id));
                     for (to, call) in all.drain(..) {
                         let op = (call.kind == EXEC).then_some(call.op);
                         let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
-                        s.collect(to, |s, out| match refused {
-                            true => s.overloaded(to, call.kind, call.id, out),
-                            false => s.call(to, &call, out),
+                        s.collect(to, |s, out| match (gone, refused) {
+                            (true, _) if call.kind == INDEX => s.refusal(to, Status::Fenced, call.id, out),
+                            (true, _) => s.refusal(to, Status::Standby, call.id, out),
+                            (_, true) => s.overloaded(to, call.kind, call.id, out),
+                            _ => s.call(to, &call, out),
                         });
                     }
                     s.requests.reuse(all);
@@ -333,7 +346,8 @@ impl Worker<'_> {
             });
             turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
-            s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
+            did |= s.shard.poll_link();
+            did |= s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
             turn.lap(IO);
             for dst in (0..s.shards).filter(|&d| d != s.id) {
@@ -343,9 +357,13 @@ impl Worker<'_> {
                     did = true;
                 }
             }
-            if s.shard.durable_lsn() != answered {
+            let withdraws = s.shard.fenced() && !s.withdrawn;
+            if withdraws || s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
+                if withdraws {
+                    s.withdraw();
+                }
                 while s.waiting.front().is_some_and(|(_, p)| p.wait_lsn() <= answered) {
                     let (to, p) = s.waiting.pop_front().unwrap();
                     s.collect(to, |s, out| s.settle(to, p, out));
@@ -375,7 +393,7 @@ impl Worker<'_> {
                     stop.settled.fetch_add(1, AcqRel);
                     wakers.iter().for_each(Waker::wake);
                 }
-                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() {
+                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() && s.shard.standby_has_all() {
                     s.shard.commit();
                     stop.over.wait();
                     loop {
@@ -387,7 +405,7 @@ impl Worker<'_> {
                 idle = None;
             } else {
                 idle.get_or_insert_with(Instant::now);
-                std::hint::spin_loop();
+                thread::yield_now();
             }
         }
     }
@@ -467,6 +485,16 @@ impl State {
         }
     }
 
+    /// This primary was replaced: only the new one knows whether what waits here has happened.
+    fn withdraw(&mut self) {
+        self.withdrawn = true;
+        eprintln!("snc: shard {}: fenced (a newer primary exists), leaving the data plane", self.id);
+        while let Some((to, p)) = self.waiting.pop_front() {
+            let r = self.shard.fence_off(p);
+            self.collect(to, |s, out| s.refusal(to, r.status, r.id, out));
+        }
+    }
+
     /// Keeps buffers another shard allocated. Freed here instead, they make both threads wait for one malloc arena.
     fn reuse(&mut self, mut a: Answers) {
         if self.spare.len() < SPARE {
@@ -514,8 +542,18 @@ impl State {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
+        let mine = here || kind == OPEN || (kind == CREATE && session.is_some());
+        let refused = self.shard.refuses(kind == EXEC && is_read(what));
+        // Another shard has its own link, and its own leave to read.
+        if let Some(why) =
+            refused.filter(|&why| matches!(kind, EXEC | CREATE | DELETE | OPEN) && (mine || why == Status::Standby))
+        {
+            to.forwarded = !here && kind != OPEN && (kind != CREATE || !target.is_null());
+            let id = if matches!(kind, EXEC | DELETE) { target } else { ObjectId::NULL };
+            return Some(self.refusal(to, why, id, out));
+        }
         let read = kind == EXEC && here && is_read(what);
-        if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() {
+        if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() && self.shard.authorized() {
             let numbered = session.filter(|_| kind == CREATE || (kind == EXEC && here && is_mutation(what)));
             let ran = numbered.and_then(|s| self.shard.repeat(s, kind == CREATE, what, target, u64_at(f, 40), args));
             if let Some(p) = ran {
@@ -591,12 +629,11 @@ impl State {
 
     /// A client's lookup: asks every shard. True once it is answered into `out`.
     fn look_up(&mut self, client: Asker, index: u32, args: &[u8], out: &mut Vec<u8>) -> bool {
-        let sound = args.len() >= LOOKUP_PREFIX
-            && (1..=MAX_FOUND).contains(&u32_at(args, 0))
-            && u32_at(args, 4) == 0
-            && args.len() - LOOKUP_PREFIX <= MAX_KEY
-            && is_index(index);
-        if !sound {
+        let formed = args.len() >= LOOKUP_PREFIX && (1..=MAX_FOUND).contains(&u32_at(args, 0)) && u32_at(args, 4) == 0;
+        if let Some(why) = self.shard.refuses(false).filter(|_| formed) {
+            return self.refusal(client, why, ObjectId::NULL, out);
+        }
+        if !formed || args.len() - LOOKUP_PREFIX > MAX_KEY || !is_index(index) {
             return self.refusal(client, Status::BadArgs, ObjectId::NULL, out);
         }
         let kept = if self.shards > 1 { LOOKUP } else { 0 };
@@ -630,8 +667,12 @@ impl State {
         let l = self.lookups[i].as_mut().expect("a lookup under way");
         let (status, ids) = (u16::from_le_bytes([frame[6], frame[7]]), &frame[HEADER..]);
         l.left -= 1;
-        if status != Status::Ok as u16 {
-            l.status = Status::Overloaded; // the only refusal of a part
+        if status == Status::Fenced as u16 {
+            l.status = Status::Fenced;
+        } else if status == Status::Stale as u16 {
+            l.status = Status::Stale;
+        } else if status != Status::Ok as u16 {
+            l.status = Status::Overloaded; // the only other refusal of a part
         } else if l.status == Status::Ok && !ids.is_empty() {
             if l.left == 0 || self.shard.keep(ids.len() as u64) {
                 l.kept += if l.left == 0 { 0 } else { ids.len() as u64 };
@@ -654,6 +695,11 @@ impl State {
 
     /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
+        // One that another shard sent: a promotion does not reach all at once.
+        if let Some(why) = self.shard.refuses(c.kind == EXEC && is_read(c.op)) {
+            let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
+            return self.refusal(to, why, if c.kind == CREATE { ObjectId::NULL } else { c.id }, out);
+        }
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),

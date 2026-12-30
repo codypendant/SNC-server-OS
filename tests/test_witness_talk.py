@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""A primary between witnesses and a standby that are made of bytes: what it tells the witnesses, in which order, and what
+its clients get meanwhile (docs/SYNC_READINESS.md, docs/AFR_PRIMARY_LEASE_DESIGN.md 5, docs/AFR_EMPTY_PRIMARY.md 6.1).
+
+Usage: test_witness_talk.py BUILD [CASE...]
+"""
+import os
+import re
+import shutil
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import time
+
+import test_fail_closed as fc
+import test_primary_link as pl
+import witness_state
+from ports import free_ports
+
+BUILD = sys.argv[1]
+RUST = os.path.basename(os.path.realpath(f"{BUILD}/snc_server")) == "snc_rs_server"
+OK, BAD_ARGS, STANDBY, STALE, NOT_OWNER, FENCED = 0, 4, 11, 12, 14, 17
+EXEC, CREATE, DELETE, OPEN, INDEX = pl.EXEC, pl.CREATE, pl.DELETE, pl.OPEN, 6
+LOOKUP = struct.pack("<Q", 8) + b"e"
+
+
+class Witness:
+    """Answers each line as `says` tells it; None: not at all."""
+
+    def __init__(self, says):
+        self.says, self.asked = says, []
+        self.l = socket.socket()
+        self.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.at = free_ports(1)[0]
+        self.l.bind(("127.0.0.1", self.at))
+        self.l.listen(16)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                s, _ = self.l.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.one, args=(s,), daemon=True).start()
+
+    def one(self, s):
+        with s:
+            line = b""
+            while not line.endswith(b"\n"):
+                more = s.recv(200)
+                if not more:
+                    return
+                line += more
+            line = line.decode().strip()
+            answer = self.says(line)
+            self.asked.append((time.monotonic(), line))
+            if answer is not None:
+                s.sendall(f"{answer}\n".encode())
+
+    def lines(self):
+        return [l for _, l in self.asked]
+
+
+class Record:
+    """What a witness group holds of one pair, and the answers it gives."""
+
+    def __init__(self):
+        self.version, self.space, self.term, self.primary, self.not_ready = 5, None, 0, 0, True
+        self.lose, self.instead = set(), {}
+        self.lock = threading.Lock()
+
+    def __call__(self, line):
+        verb, space, *rest = line.split()
+        with self.lock:
+            if verb in self.instead:
+                return self.instead[verb]
+            if verb == "SLOT":
+                return self.slot()
+            if self.space is None:
+                return "NO not learned yet"
+            if int(rest[0]) != self.term:
+                return f"NO term {rest[0]} was replaced by {self.term}"
+            after = int(rest[1].removeprefix("after="))
+            if verb == "NOTREADY" and not self.not_ready and after < self.version:
+                return f"NO ready since v={self.version}"
+            if verb == "NOTREADY":
+                self.version, self.not_ready = self.version + 1, True
+            elif self.not_ready and after == self.version:
+                self.version, self.not_ready = self.version + 1, False
+            elif self.not_ready:
+                return f"NO not ready since v={self.version}"
+            return None if verb in self.lose else f"OK v={self.version}"
+
+    def slot(self, slot=0, ends="127.0.0.1:1 127.0.0.1:2"):
+        return f"SLOT {self.version} {self.space or '-'} {self.term} {self.primary} {int(self.not_ready)} {slot} {ends}"
+
+
+def primary(work, auth, record, *flags, witnesses=1, shards=1, learned=True):
+    all = [Witness(record) for _ in range(witnesses)] if callable(record) else [Witness(r) for r in record]
+    p = pl.Primary(work, auth, "--witness", ",".join(f"127.0.0.1:{w.at}" for w in all), "--replica-timeout-ms", "700",
+                   *flags, shards=shards)
+    p.witnesses, p.w = all, all[0]
+    p.uuid = p.status()["uuid"]
+    if learned:
+        record.space = p.uuid
+        prints(p, r"recorded NOT READY \(this primary started\) at v=\d+")
+    return p
+
+
+def prints(p, line, times=1):
+    fc.wait(lambda: len(re.findall(f"^witness: {line}$", p.text(), re.M)) >= times, f"{times} times {line}: {p.text()}")
+
+
+def once(p, *a, **k):
+    return pl.answered(p.ask(*a, **k))
+
+
+def keeps(p, *links):
+    """Has these standbys follow the stream by themselves until the returned function is called."""
+    end = threading.Event()
+
+    def run(n):
+        while not end.is_set():
+            n.follow(0.05)
+
+    all = [threading.Thread(target=run, args=(n,)) for n in links]
+    [t.start() for t in all]
+
+    def stop():
+        end.set()
+        [t.join() for t in all]
+    return stop
+
+
+def case_unnamed(work, auth):
+    """Until the witnesses name it, no client gets anything from it, whatever it asks for (ED-7)."""
+    r = Record()
+    p = primary(work, auth, r, shards=2, learned=False)
+    st = p.status()
+    assert (st["role"], st["min_copies"], st["achievable"], st["reduced"]) == ("p", "2", "wait", "1"), st
+    stop = keeps(p, p.linked(0), p.linked(1))
+    p.shows(live="2")
+    prints(p, re.escape("this primary is not on record yet (NO not learned yet); no client is answered until it is"))
+    some, session = os.urandom(16), struct.pack("<16sQ", os.urandom(16), 1)
+    asks = {
+        "read": (EXEC, fc.OP_GET_BALANCE, some), "write": (EXEC, fc.OP_DEPOSIT, some, pl.DEPOSIT),
+        "unknown op": (EXEC, 999, some), "delete": (DELETE, 0, some), "create": (CREATE, fc.ACCOUNT, bytes(16), pl.NEW),
+        "near": (CREATE, fc.ACCOUNT, some, pl.NEW), "no type": (CREATE, 999, bytes(16), pl.NEW), "open": (OPEN,),
+        "look up": (INDEX, 1, bytes(16), LOOKUP), "no index": (INDEX, 9, bytes(16), LOOKUP),
+        "bad look up": (INDEX, 1, bytes(16), b"x"), "topology": (4,),
+        "numbered write": (EXEC, fc.OP_DEPOSIT, some, session + pl.DEPOSIT, 0, 4),
+        "numbered create": (CREATE, fc.ACCOUNT, bytes(16), session + pl.NEW, 0, 4),
+        "numbered near": (CREATE, fc.ACCOUNT, some, session + pl.NEW, 0, 4),
+    }
+    for name, (kind, *rest) in asks.items():
+        op, target, args, _, flags = (*rest, *(0, bytes(16), b"", 0, 0)[len(rest):])
+        got = [once(p, kind, op, target, args, shard=s, flags=flags)[:2] for s in (0, 1)]
+        here = target if kind in (EXEC, DELETE) else bytes(16)
+        want = {"topology": [{(OK, bytes(16))}], "bad look up": [{(BAD_ARGS, bytes(16))}]}.get(name, [{(STALE, here)}])
+        if name == "numbered write":  # on the other shard it never gets as far
+            want = [{(STALE, here), (NOT_OWNER, here)}]
+        assert set(got) in want, (name, got)
+    assert not any(l.startswith("READY") for l in p.w.lines())
+    # Another node is the primary there: still nobody.
+    r.space, r.primary = p.uuid, 1
+    time.sleep(0.4)
+    assert once(p, OPEN)[0] == STALE and p.status()["achievable"] == "wait"
+    r.primary = 0
+    prints(p, r"recorded NOT READY \(this primary started\) at v=\d+")
+    assert once(p, OPEN)[0] == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    p.shows(achievable="ha", reduced="0")
+    lines = p.w.lines()
+    assert lines[0] == f"NOTREADY {p.uuid} 0 after=0" and f"SLOT {p.uuid} 127.0.0.1:{p.admin}" in lines, lines
+    base = [l for l in lines if l.startswith("NOTREADY")][-1]
+    assert lines[-1] == f"READY {p.uuid} 0 after={r.version - 1}", (base, lines)
+    stop()
+    return p
+
+
+def case_lease(work, auth):
+    """Ready, it serves while its standby lets it. Then nobody, until NOT READY is on record: reads again, no write."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    stop = keeps(p, n)
+    status, id, _ = once(p, CREATE, fc.ACCOUNT, args=pl.NEW)
+    assert status == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    asked = len(p.w.asked)
+    time.sleep(0.5)
+    assert len(p.w.asked) == asked, "it goes on asking"
+    r.instead = {"NOTREADY": None}
+    stop()
+    since = time.monotonic()
+    while (got := once(p, EXEC, fc.OP_GET_BALANCE, id)[0]) == OK:
+        assert time.monotonic() - since < 1.2
+    assert got == STALE and time.monotonic() - since > 0.6, (got, time.monotonic() - since)
+    fc.wait(lambda: any(l.startswith("NOTREADY") for l in p.w.lines()[asked:]), "it asks")
+    p.shows(live="0", blocked="1", degraded="0", achievable="wait", reduced="1")
+    assert once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == STALE
+    waiting = p.ask(EXEC, fc.OP_DEPOSIT, id, pl.DEPOSIT)
+    assert pl.answered(waiting)[0] == STALE
+    r.instead = {}
+    prints(p, "NOT READY recorded; writes wait for the standby")
+    fc.wait(lambda: p.w.lines()[-1].startswith("NOTREADY"), "asked")
+    waiting = p.ask(EXEC, fc.OP_DEPOSIT, id, pl.DEPOSIT)
+    assert pl.waits(waiting, 1.5), "an OK without the standby"
+    st = p.status()
+    assert (st["achievable"], st["blocked"], st["degraded"]) == ("wait", "1", "0"), st
+    n = p.fresh(next_lsn=n.log[-1][0] + 1, crc=n.log[-1][1])
+    stop = keeps(p, n)
+    assert pl.answered(waiting)[0] == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    assert once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK
+    stop()
+    return p
+
+
+def case_answers(work, auth):
+    """Each answer that the witnesses can give, the lost ones too, and what it asks next."""
+    r = Record()
+    p = primary(work, auth, r)
+    r.lose = {"READY"}
+    stop = keeps(p, p.linked())
+    fc.wait(lambda: sum(l.startswith("READY") for l in p.w.lines()) >= 2, "it asks again")
+    ready = [l for l in p.w.lines() if l.startswith("READY")]
+    assert len(set(ready)) == 1, ready  # the same: it may have been chosen
+    base = int(ready[0].split("=")[1])
+    # A NOT READY that somebody else had chosen: it needs one of its own.
+    with r.lock:
+        r.lose, r.version, r.not_ready = set(), r.version + 3, True
+    prints(p, rf"READY after v={base} refused \(NO not ready since v=\d+\); NOT READY again first")
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    lines = p.w.lines()
+    assert lines[-2].startswith("NOTREADY") and lines[-1].startswith("READY"), lines[-4:]
+    assert int(lines[-1].split("=")[1]) == r.version - 1
+    # A version that it had: no base, no leave.
+    r.instead = {"NOTREADY": f"OK v={r.version - 1}", "READY": "OK v=1"}
+    stop()
+    prints(p, rf"NOTREADY answered with v={r.version - 1}, not above v={r.version - 1}; asking again", 2)
+    time.sleep(1)  # and no standby lets it any more
+    assert once(p, OPEN)[0] == STALE
+    # They were READY since a version that it does not know.
+    r.instead = {"NOTREADY": "NO ready since v=77"}
+    fc.wait(lambda: p.w.lines()[-1].endswith("after=77"), "it names that one")
+    prints(p, re.escape("refused (NO ready since v=77); durable writes wait"))
+    return p
+
+
+def case_away(work, auth):
+    """While its standby is away it acknowledges nothing for as long as that takes, and rests."""
+    p = primary(work, auth, Record(), shards=2)
+    fc.wait(lambda: "blocked=2" in fc.ask(p.admin, "STATUS"), "both shards wait")
+    used = lambda: sum(int(t) for t in open(f"/proc/{p.proc.pid}/stat").read().split()[13:15]) / os.sysconf("SC_CLK_TCK")
+    was = used()
+    time.sleep(2)
+    assert used() - was < 0.5, used() - was
+    assert all("blocked=2" in fc.ask(p.admin, verb) for verb in ("STATUS", "RESOURCES"))
+    return p
+
+
+def case_late(work, auth):
+    """A NOT READY that nobody waits for any more is chosen last: the group is READY all the same."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    r.instead, asked = {"NOTREADY": None}, len(p.w.asked)
+    stop()
+    n.s.close()
+    fc.wait(lambda: any(l.startswith("NOTREADY") for l in p.w.lines()[asked:]), "it asks")
+    late = next(l for l in p.w.lines()[asked:] if l.startswith("NOTREADY"))
+    stop = keeps(p, p.fresh(next_lsn=n.log[-1][0] + 1 if n.log else 1, crc=n.log[-1][1] if n.log else 0))
+    p.shows(live="1")
+    r.instead = {}
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    r(late)
+    time.sleep(1)
+    assert r.not_ready != RUST  # C++ believes in READY until the standby is away again (D-20)
+    stop()
+    return p
+
+
+def case_regressed(work, auth):
+    """A standby that comes back with less: NOT READY before anything else, and READY once it has all."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    stop = keeps(p, n)
+    assert once(p, OPEN)[0] == OK and once(p, OPEN)[0] == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    stop()
+    n.s.close()
+    n = p.fresh()
+    prints(p, r"recorded NOT READY \(the standby lost acknowledged records\) at v=\d+")
+    assert r.not_ready
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    assert not r.not_ready
+    stop()
+    return p
+
+
+def case_seed(work, auth):
+    """A seed waits for NOT READY; a standby that has only a part of it is never promoted."""
+    r, port = Record(), free_ports(1)[0]
+    p = primary(work, auth, r, "--seed-port", str(port), "--checkpoint-s", "0.2")
+    stop = keeps(p, p.linked())
+    assert once(p, OPEN)[0] == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    fc.wait(lambda: "checkpoint:" in p.text(), "a checkpoint")
+
+    def seed():
+        s = socket.create_connection(("127.0.0.1", port), 5)
+        s.settimeout(10)
+        s.sendall(struct.pack("<8s16sQ", b"SNCSEED4", bytes(16), p.authority))
+        why, = struct.unpack_from("<I", pl.exactly(s, 80), 8)
+        return s, why
+
+    r.instead = {"NOTREADY": None}
+    assert [seed()[1] for _ in range(3)] == [3] * 3 and not r.not_ready
+    r.instead = {}
+    prints(p, r"recorded NOT READY \(a seed is asked for\) at v=\d+")
+    while (got := seed())[1] == 3:  # READY again meanwhile, as this standby is still there
+        time.sleep(0.02)
+    assert got[1] == 0
+    stop()
+    return p
+
+
+def case_replaced(work, auth):
+    """They have another term: it leaves, and asks nothing more of anybody."""
+    r = Record()
+    p = primary(work, auth, r, shards=2)
+    stop = keeps(p, p.linked(0), p.linked(1))
+    assert once(p, OPEN)[0] == OK
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    stop()
+    waiting = [p.ask(OPEN, shard=s) for s in (0, 1)]
+    r.term = 1
+    assert [pl.answered(s)[0] for s in waiting] == [FENCED] * 2
+    prints(p, "this primary's term was replaced; withdrawn")
+    assert once(p, OPEN)[0] == STANDBY and once(p, INDEX, 1, args=LOOKUP)[0] == STANDBY
+    assert p.status()["role"] == "f"
+    return p
+
+
+def case_most(work, auth):
+    """Who the primary is, most of the witnesses must say, and agree on the nodes."""
+    r = Record()
+    p = primary(work, auth, r, witnesses=3, learned=False)
+    for w in p.witnesses:
+        w.says = lambda line: None if line.startswith("SLOT") else r(line)
+    r.space = p.uuid
+    stop = keeps(p, p.linked())
+    p.shows(live="1")
+
+    def only(*slots):
+        for w, s in zip(p.witnesses, slots):
+            w.says = lambda line, s=s: s if line.startswith("SLOT") else r(line)
+        before = len(p.w.asked)
+        fc.wait(lambda: len(p.w.asked) > before + 2, "it asks")
+        return once(p, OPEN)[0]
+
+    good, other = r.slot(), r.slot(ends="127.0.0.1:1 127.0.0.1:3")
+    old = good.replace(f"SLOT {r.version}", "SLOT 1").replace(p.uuid, "-")
+    for slots in [(good, None, None), (good, "NO no quorum", "SLOT 1 2"), (good, other, good),
+                  (good, "NO ambiguous identity", good), (r.slot(slot=1),) * 3, (old, old, old),
+                  (good.replace(f"{p.uuid} 0", f"{p.uuid} 1"),) * 3, (good.replace(p.uuid, "0" * 32),) * 3]:
+        assert only(*slots) == STALE, slots
+    assert only(old, None, good) == OK
+    stop()
+    return p
+
+
+def case_older(work, auth):
+    """A witness of an older build is passed over, and it says so once."""
+    r = Record()
+    p = primary(work, auth, [lambda line: "NO unknown request" if not line.startswith("SLOT") else r.slot(), r], learned=False)
+    r.space = p.uuid
+    stop = keeps(p, p.linked())
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    said = f"witness 127.0.0.1:{p.w.at} does not know NOTREADY (an older binary): asking the next one; this group's " \
+           "readiness is not protected until every witness is upgraded\n"
+    assert p.text().count(said) == 1 and p.text().count("older binary") == 1, p.text()
+    stop()
+    return p
+
+
+def main():
+    for name in sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]:
+        case = globals()[f"case_{name}"]
+        work = tempfile.mkdtemp(prefix="snc-talk-")
+        auth = witness_state.Authority(BUILD, work)
+        try:
+            p = case(work, auth)
+            assert p.proc.poll() is None, p.text()
+            print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
+        finally:
+            while pl.nodes:
+                pl.nodes.pop().kill()
+            auth.stop()
+            shutil.rmtree(work)
+
+
+if __name__ == "__main__":
+    main()

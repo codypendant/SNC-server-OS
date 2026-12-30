@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, CkptConfig, Intake, Rebind, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -20,16 +20,8 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
-    ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
-    ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
-    ("--replica-retain-mib", true, "replication"), ("--catchup-mib-s", true, "replication"),
-    ("--report-ms", true, "replication"), ("--standby", true, "replication"),
-    ("--standby-host", true, "replication"), ("--standby-reads", true, "replication"),
-    ("--seed-port", true, "replication"), ("--seed-from", true, "replication"), ("--rejoin", true, "replication"),
-    ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
-    ("--resume-single-copy", true, "witnesses"),
+    ("--report-ms", true, "reports"),
     ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
     ("--control", true, "clusters"), ("--node-id", true, "clusters"),
     ("--links-generation-file", true, "clusters"), ("--links-generation-min", true, "clusters"),
@@ -63,7 +55,19 @@ pub struct Flags {
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub io_fence_adopt: bool,
-    pub space_uuid: bool,
+    pub space_uuid: Option<[u8; 16]>,
+    /// Where a standby listens for its primary: shard s on the port plus s.
+    pub standby: Option<u16>,
+    pub standby_host: Ipv4Addr,
+    pub standby_host_given: bool,
+    /// Its standby, with --replica-of. The CPUs are to be filled in.
+    pub replica: Option<Replica>,
+    /// Where it sends its checkpoint from; 0: nowhere.
+    pub seed_port: u16,
+    /// HOST:PORT that an empty directory is seeded from.
+    pub seed_from: Option<String>,
+    /// How long each leave to serve reads is that a standby asks for; 0: it serves none.
+    pub standby_reads: Duration,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
     /// How long a record waits for others before its flush.
@@ -79,9 +83,32 @@ pub struct Flags {
     pub intake: Intake,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
+    pub witnesses: Vec<SocketAddr>,
+    /// Where the witnesses dial this node's admin port. Empty: where it listens.
+    pub admin_endpoint: String,
+    /// Else the witnesses.
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
     pub rebind: Option<Rebind>,
+    pub rejoin: Option<Rejoin>,
+    /// The term that an operator lets this node serve alone.
+    pub resume: Option<u64>,
+    pub adopt: Option<Role>,
+}
+
+/// The other node of the pair, which may have become the primary.
+pub struct Rejoin {
+    /// Where this one then listens for it.
+    pub port: u16,
+    pub admin: SocketAddr,
+    /// HOST:PORT that it sends its checkpoint from.
+    pub seed: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Primary,
+    Standby,
 }
 
 fn refuse(why: &str) -> ! {
@@ -108,7 +135,14 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         mint_local: true,
         placement_unchecked: false,
         io_fence_adopt: false,
-        space_uuid: false,
+        space_uuid: None,
+        standby: None,
+        standby_host: Ipv4Addr::LOCALHOST,
+        standby_host_given: false,
+        replica: None,
+        seed_port: 0,
+        seed_from: None,
+        standby_reads: Duration::ZERO,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
@@ -118,12 +152,29 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         admission: Admission::default(),
         intake: Intake::default(),
         pending_budget: 131_072,
+        witnesses: Vec::new(),
+        admin_endpoint: String::new(),
         leases: Vec::new(),
         lease_authority: 0,
         rebind: None,
+        rejoin: None,
+        resume: None,
+        adopt: None,
     };
     let mut shards = 0;
-    let mut leases = Vec::new();
+    let mut standby_host = None;
+    let mut replica = Replica {
+        host: String::new(),
+        port: 0,
+        sync: true,
+        timeout: Duration::from_millis(2000),
+        witnessed: false,
+        retain: 1 << 30,
+        catchup: 0,
+        cpus: Vec::new(),
+    };
+    let mut accept_loss = false;
+    let (mut witnesses, mut leases) = (Vec::new(), Vec::new());
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
     let mut args = args;
@@ -209,14 +260,54 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 f.placement_unchecked = true;
             }
             "--space-uuid" => {
-                if !valid_uuid(&val()) {
-                    refuse("--space-uuid takes 32 hex digits, not all zero");
+                let given = uuid(&val());
+                f.space_uuid = Some(given.unwrap_or_else(|| refuse("--space-uuid takes 32 hex digits, not all zero")));
+            }
+            "--standby" => f.standby = Some(leading_number(&val()) as u16),
+            "--standby-host" => standby_host = Some(val()),
+            "--seed-port" => f.seed_port = leading_number(&val()) as u16,
+            "--seed-from" => {
+                let at = val();
+                f.seed_from = Some(at.split_once('@').map_or(at.as_str(), |(_, at)| at).into())
+                    .filter(|a: &String| !a.is_empty());
+            }
+            "--replica-of" => {
+                let at = val();
+                let at = at.split_once('@').map_or(at.as_str(), |(_, at)| at);
+                let (host, port) = at.rsplit_once(':').unwrap_or_else(|| refuse("--replica-of takes [NAME@]HOST:PORT"));
+                (replica.host, replica.port) = (host.into(), leading_number(port) as u16);
+            }
+            "--async-replica" => replica.sync = false,
+            "--accept-acked-write-loss" => accept_loss = true,
+            "--replica-timeout-ms" => {
+                replica.timeout = Duration::from_millis((leading_number(&val()) as u32).into());
+            }
+            "--standby-reads" => f.standby_reads = Duration::from_millis((leading_number(&val()) as u32).into()),
+            "--replica-retain-mib" => replica.retain = (leading_number(&val()) as u64) << 20,
+            "--catchup-mib-s" => replica.catchup = (leading_float(&val()) * f64::from(1 << 20)) as u64,
+            "--witness" | "--leases" => {
+                let to = if k == "--witness" { &mut witnesses } else { &mut leases };
+                *to = members(&val()).unwrap_or_else(|| refuse(&format!("{k} takes [NAME@]HOST:PORT[,...]")));
+            }
+            "--rejoin" => {
+                let usage = "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED";
+                f.rejoin = Some(rejoin(&val()).unwrap_or_else(|| refuse(usage)));
+            }
+            "--resume-single-copy" => {
+                let v = val();
+                f.resume = number(&v).filter(|&t| t != u64::MAX);
+                if f.resume.is_none() {
+                    refuse(&format!("--resume-single-copy takes a term (a whole unsigned number), not '{v}'"));
                 }
-                f.space_uuid = true;
             }
-            "--leases" => {
-                leases = members(&val()).unwrap_or_else(|| refuse("--leases takes [NAME@]HOST:PORT[,...]"));
+            "--adopt-role" => {
+                f.adopt = Some(match val().as_str() {
+                    "primary" => Role::Primary,
+                    "standby" => Role::Standby,
+                    _ => refuse("--adopt-role takes primary or standby"),
+                });
             }
+            "--admin-endpoint" => f.admin_endpoint = val(),
             "--lease-authority" => {
                 let v = val();
                 f.lease_authority = authority(&v).unwrap_or(0);
@@ -244,17 +335,47 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     if let Some((flag, needs)) = waiting {
         not_built(flag, needs);
     }
-    for (host, port) in &leases {
-        f.leases.push(dialed(host, *port));
-    }
+    let dialed = |m: Vec<(String, u16)>| m.iter().map(|(host, port)| dialed(host, *port)).collect();
+    (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
-    if f.leases.is_empty() || f.lease_authority == 0 {
+    if (f.leases.is_empty() && f.witnesses.is_empty()) || f.lease_authority == 0 {
         refuse(
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
+    }
+    if f.standby.is_some() && f.data_dir.is_none() {
+        refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
+    }
+    replica.witnessed = !f.witnesses.is_empty();
+    if replica.witnessed && replica.host.is_empty() {
+        refuse(
+            "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without \
+             it the node would acknowledge writes that no other node holds (TC-4)",
+        );
+    }
+    if replica.witnessed && !replica.sync {
+        refuse(
+            "snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged \
+             writes (AFR-R-10)",
+        );
+    }
+    if !replica.host.is_empty() {
+        if !replica.witnessed && (!replica.sync || !replica.timeout.is_zero()) {
+            if !accept_loss {
+                refuse(
+                    "snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, \
+                     R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or \
+                     --accept-acked-write-loss",
+                );
+            }
+            crate::say(format_args!(
+                "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)"
+            ));
+        }
+        f.replica = f.data_dir.is_some().then_some(replica);
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
@@ -268,11 +389,23 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
-    if !f.host.is_loopback() {
-        refuse(&format!(
-            "snc_server: binding {host} needs --tls-dir: without it every listener is loopback only \
-             (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
-        ));
+    if !f.witnesses.is_empty() && f.admin_endpoint.is_empty() && f.host.is_unspecified() {
+        refuse(
+            "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses \
+             dial this node's admin port at",
+        );
+    }
+    f.standby_host_given = standby_host.is_some();
+    f.standby_host = standby_host.map_or(f.host, |h| {
+        h.parse().unwrap_or_else(|_| refuse(&format!("snc_server: --standby-host {h} is not an IPv4 address")))
+    });
+    for h in [f.host, f.standby_host] {
+        if !h.is_loopback() {
+            refuse(&format!(
+                "snc_server: binding {h} needs --tls-dir: without it every listener is loopback only \
+                 (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
+            ));
+        }
     }
     if !audit_dir.as_os_str().is_empty() {
         let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
@@ -395,9 +528,10 @@ fn positive(flag: &str, v: &str) -> u64 {
     n.unwrap_or_else(|| refuse(&format!("{flag} takes a positive number")))
 }
 
-fn valid_uuid(v: &str) -> bool {
-    let h: Vec<u8> = v.bytes().filter(|&c| c != b'-').collect();
-    h.len() == 32 && h.iter().all(u8::is_ascii_hexdigit) && h.iter().any(|&c| c != b'0')
+fn uuid(v: &str) -> Option<[u8; 16]> {
+    let h: String = v.chars().filter(|&c| c != '-').collect();
+    let digits = h.len() == 32 && h.bytes().all(|c| c.is_ascii_hexdigit());
+    u128::from_str_radix(&h, 16).ok().filter(|&n| digits && n != 0).map(u128::to_be_bytes)
 }
 
 fn members(list: &str) -> Option<Vec<(String, u16)>> {
@@ -412,14 +546,24 @@ fn members(list: &str) -> Option<Vec<(String, u16)>> {
         .collect()
 }
 
+fn rejoin(v: &str) -> Option<Rejoin> {
+    let one = |v: &str| members(v)?.into_iter().next();
+    let (port, rest) = v.split_once(',')?;
+    let (admin, seed) = rest.split_once(',')?;
+    let (port, admin, (host, seeds)) = (one(&format!("here:{port}"))?.1, one(admin)?, one(seed)?);
+    resolved(&host)?;
+    Some(Rejoin { port, admin: dialed(&admin.0, admin.1), seed: format!("{host}:{seeds}") })
+}
+
+fn resolved(host: &str) -> Option<Ipv4Addr> {
+    (host, 0).to_socket_addrs().ok()?.find_map(|a| match a {
+        SocketAddr::V4(a) => Some(*a.ip()),
+        SocketAddr::V6(_) => None,
+    })
+}
+
 fn dialed(host: &str, port: u16) -> SocketAddr {
-    let ip = (host, port).to_socket_addrs().ok().and_then(|mut a| {
-        a.find_map(|a| match a {
-            SocketAddr::V4(a) => Some(*a.ip()),
-            SocketAddr::V6(_) => None,
-        })
-    });
-    let why = match ip {
+    let why = match resolved(host) {
         None => "does not resolve to an IPv4 address",
         Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
         Some(ip) => return (ip, port).into(),

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use crate::ckpt::{self, Done, PART_MAGIC, Place};
+use crate::ckpt::{self, Done, HELD, PART_MAGIC, Place, wait_while};
 use crate::clock::now_ns;
 use crate::id::{IdMap, ObjectId};
 use crate::pacer::{self, Pacer, Signals};
@@ -241,6 +241,7 @@ impl PartFile {
                 fault("part-sync")
                     .and_then(|_| f.sync_all())
                     .unwrap_or_else(|e| fatal(&format!("syncing checkpoint part {shown}"), e));
+                wait_while(&HELD.sync);
                 tokens.inflight.fetch_sub(1, Ordering::AcqRel);
                 drop((f, at)); // whoever hears of the end may open the directory again
                 let _ = to.send(Did::Sync(digest.finish()));

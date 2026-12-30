@@ -1,4 +1,4 @@
-//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection, or, after
+//! The admin port of one node (tools/admin_loop.h): one request line per connection, or, after
 //! "KEEP 1", one "K <seq> <line>" after another. HEALTH and GAUGES read what the shards publish, so they answer while a
 //! shard is stuck; the others ask the shards, one request at a time.
 
@@ -6,18 +6,22 @@ use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Acquire, Relaxed},
+};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, balance};
-use snc_core::{Progress, trace};
+use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
-use crate::checkpoints::Timed;
+use crate::control::{Desks, Timed};
 use crate::gauges::{self, Snapshot};
-use crate::worker::Desk;
+use crate::worker::{Desk, State};
 
 const READ: Duration = Duration::from_millis(500);
 const WRITE: Duration = Duration::from_secs(5);
@@ -36,11 +40,13 @@ const QUEUE_MAX: u64 = 16;
 /// An answer that took this long is traced (`SNC_TRACE`).
 const SLOW: Duration = Duration::from_millis(20);
 
+/// A witness's PROMOTE is refused (tests).
+static HOLD: AtomicBool = AtomicBool::new(false);
+
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] =
-    &["ACCEPT-HOLD", "REPL-PAUSE", "PROMOTE-HOLD", "CATCHUP-STALL", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -159,14 +165,22 @@ impl Kept {
     }
 }
 
+/// What a node was started as.
+pub struct Role {
+    /// Durable copies wanted under an OK. 0: in memory.
+    pub copies: u8,
+    /// It has a standby, or will once it is promoted.
+    pub primary: bool,
+}
+
 pub struct Node {
     uuid: String,
-    term: u64,
-    leases: String,
     desks: Arc<[Desk]>,
     timed: Arc<Timed>,
     progress: Arc<Progress>,
-    durable: bool,
+    /// None in memory.
+    orders: Option<Sender<Order>>,
+    is: Role,
     audit_dir: Option<AuditDir>,
     debug: bool,
     half: Crowd,
@@ -188,10 +202,10 @@ pub struct Node {
 
 impl Node {
     pub fn new(
-        (uuid, term): (String, u64),
-        (lo, hi): (u64, u64),
+        uuid: String,
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
-        durable: bool,
+        orders: Option<Sender<Order>>,
+        is: Role,
         audit_dir: Option<AuditDir>,
         debug: bool,
         keep: bool,
@@ -199,12 +213,11 @@ impl Node {
         let zero = AtomicU64::default;
         Node {
             uuid,
-            term,
-            leases: format!("{lo}-{hi}"),
             desks,
             timed,
             progress,
-            durable,
+            orders,
+            is,
             audit_dir,
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
@@ -490,7 +503,15 @@ impl Node {
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
-                ("PROMOTE", _) => "NO not a standby".into(),
+                ("PROMOTE", _) if !self.progress.standby.load(Relaxed) => "NO not a standby".into(),
+                ("PROMOTE", _) => match self.may_promote(arg) {
+                    Err(no) => format!("NO {no}"),
+                    Ok((term, force)) => {
+                        let order = Order::Promote { term, force };
+                        let _ = self.orders.as_ref().map(|to| to.send(order)); // nobody is there once it stops
+                        "OK".into()
+                    }
+                },
                 _ => "NO unknown request".into(),
             };
             if since.elapsed() >= SLOW {
@@ -503,6 +524,36 @@ impl Node {
         };
         self.queue.fetch_sub(1, Relaxed);
         (reply, Some(serving))
+    }
+
+    /// With witnesses, a request is of one of them, `<term> <uuid>`, or of an operator, `FORCE <term>`.
+    fn may_promote(&self, arg: Option<&str>) -> Result<(u64, bool), String> {
+        let next = self.progress.term.load(Relaxed) + 1;
+        if !self.progress.record.asked.load(Relaxed) {
+            return if arg.is_none() { Ok((next, false)) } else { Err("unknown request".into()) };
+        }
+        let words: Vec<&str> = arg.unwrap_or_default().split_ascii_whitespace().collect();
+        let (force, named, space) = match words[..] {
+            ["FORCE", term] => (true, term, None),
+            [term, space] => (false, term, Some(space)),
+            _ => (false, "", None),
+        };
+        if !(1..=20).contains(&named.len()) || !named.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("PROMOTE <term> <uuid>, or PROMOTE FORCE <term>".into());
+        }
+        if named.parse() != Ok(next) || next == u64::MAX {
+            return Err(format!("term {named} is not this node's term + 1"));
+        }
+        if space.is_some_and(|s| s != self.uuid) {
+            return Err("another space".into());
+        }
+        if !force && HOLD.load(Relaxed) {
+            return Err("held (DEBUG PROMOTE-HOLD)".into());
+        }
+        if !force && !crate::control::is_proven(&Desks(self.desks.clone())) {
+            return Err(crate::control::UNPROVEN.into());
+        }
+        Ok((next, force))
     }
 
     fn health(&self) -> String {
@@ -525,15 +576,16 @@ impl Node {
         });
         let (sync_active, sync_waiting) = p.tokens.now();
         format!(
-            "role=n term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+            "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
              ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
              adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
-            self.term,
+            self.role(),
+            at(&p.term),
             self.uuid,
-            self.leases,
+            self.leases(),
             self.desks.len(),
             stall.0 / 1_000_000,
             stall.1,
@@ -617,26 +669,73 @@ impl Node {
         out
     }
 
+    fn leases(&self) -> String {
+        let (lo, hi) = *self.progress.block.lock().unwrap();
+        format!("{lo}-{hi}")
+    }
+
+    fn role(&self) -> char {
+        match self.is {
+            _ if self.progress.standby.load(Relaxed) => 's',
+            _ if self.progress.fenced.load(Relaxed) => 'f',
+            Role { primary: true, .. } => 'p',
+            _ => 'n',
+        }
+    }
+
     fn status(&self) -> String {
-        let waiting: u64 = self.desks.iter().map(|d| d.ask(|s| s.shard.stats().waiters)).sum();
-        let (copies, achievable) = if self.durable { (1, "local") } else { (0, "none") };
+        let term = self.progress.term.load(Acquire);
+        let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits, mut blocked) = (0, 0, 0, 0, 0, 0, 0);
+        for d in self.desks.iter() {
+            let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
+            let (waiters, link, pair) = d.ask(ask);
+            let pair = pair.unwrap_or_default();
+            waiting += waiters;
+            live += usize::from(link.live || pair.live);
+            proven += usize::from(link.proven);
+            alone += usize::from(pair.alone);
+            both += usize::from(pair.both);
+            waits += usize::from(pair.waits);
+            blocked += usize::from(pair.blocked);
+        }
+        let (n, role) = (self.desks.len(), self.role());
+        if self.progress.term.load(Acquire) != term {
+            proven = 0; // of which term is not known
+        }
+        let both = if role == 's' { proven == n && live == n } else { role != 'f' && both == n };
+        let achievable = match role {
+            _ if self.is.copies == 0 => "none",
+            's' | 'f' => "wait",
+            _ if waits != 0 => "wait",
+            _ if both => "ha",
+            _ => "local",
+        };
         format!(
-            "role=n term={} uuid={} shards={} live=0 degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven=0 \
-             min_copies={copies} achievable={achievable} writes_waiting={waiting} reduced=0",
-            self.term,
+            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch=1 leases={} unproven=0 \
+             proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
+            term,
             self.uuid,
-            self.desks.len(),
-            self.leases,
+            self.leases(),
+            u8::from(proven == n),
+            self.is.copies,
+            u8::from(self.is.copies == 2 && !both),
         )
     }
 
     fn resources(&self) -> String {
         let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
+        let (mut kept, mut unacked, mut alone, mut blocked) = (0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, s.shard.intake_gauges().emits_now)
+                let emits = s.shard.intake_gauges().emits_now;
+                let pair = s.shard.pair().unwrap_or_default();
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, emits, pair)
             });
+            kept += one.5.kept_bytes;
+            unacked += one.5.unacked;
+            alone += u32::from(one.5.alone);
+            blocked += u32::from(one.5.blocked);
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
@@ -650,10 +749,16 @@ impl Node {
         };
         format!(
             "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
-             repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
-             disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
+             repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked={blocked} degraded={alone} \
+             disk_readers={} disk_queued={} disk_queued_hwm={} disk_started={} disk_stopped_on_cancel={} \
+             ckpt_running={} ckpts={}",
             kb("VmRSS:"),
             kb("VmHWM:"),
+            READS.now.load(Relaxed),
+            READS.queued.load(Relaxed),
+            READS.queued_peak.load(Relaxed),
+            READS.started.load(Relaxed),
+            READS.cancelled.load(Relaxed),
             u8::from(self.timed.running.load(Relaxed)),
             self.timed.done.load(Relaxed),
         )
@@ -675,7 +780,9 @@ impl Node {
         for d in self.desks.iter() {
             let (n, sum, pending, some) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
-                for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
+                // A standby serves none of its accounts.
+                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby());
+                for (id, o) in served {
                     let cents = balance(&o.payload).0;
                     n += 1;
                     sum = sum.wrapping_add(cents);
@@ -698,6 +805,29 @@ impl Node {
     }
 
     fn debug(&self, what: &str) -> String {
+        for (verb, to, said) in [
+            ("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])),
+            ("CATCHUP-STALL", &STALLED, None),
+            ("PROMOTE-HOLD", &HOLD, None),
+        ] {
+            let on = what.strip_prefix(verb).and_then(|on| [" 0", " 1"].iter().position(|o| *o == on));
+            if let Some(on) = on {
+                to.store(on == 1, Relaxed);
+                if let Some(said) = said {
+                    crate::say(format_args!("debug: replication {}", said[on]));
+                }
+                return "OK".into();
+            }
+        }
+        if let Some(what) = what.strip_prefix("CKPT-HOLD ") {
+            match what {
+                "commit 1" | "commit 0" => HELD.commit.store(what.ends_with('1'), Relaxed),
+                "sync 1" | "sync 0" => HELD.sync.store(what.ends_with('1'), Relaxed),
+                "?" => {}
+                _ => return "NO DEBUG CKPT-HOLD commit|sync 1|0, or ?".into(),
+            }
+            return format!("OK at_commit={}", u8::from(HELD.reached.load(Relaxed)));
+        }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
             return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };

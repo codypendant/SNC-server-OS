@@ -4,9 +4,9 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -15,7 +15,11 @@ use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
 use crate::part::{PartFile, SyncTokens};
-use crate::shard::{OpenError, Shard, owner};
+use crate::promote::Order;
+use crate::readiness::Held;
+use crate::replica::Line;
+use crate::seed::{Kept, Seeds};
+use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
 use crate::wal::{self, BLOCK, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
@@ -43,7 +47,7 @@ pub struct Manifest {
     pub parts: Vec<Part>,
 }
 
-fn dir_of(dir: &Path, seq: u64) -> PathBuf {
+pub(crate) fn dir_of(dir: &Path, seq: u64) -> PathBuf {
     dir.join("ckpt").join(format!("{seq:016x}"))
 }
 
@@ -226,13 +230,39 @@ pub struct Progress {
     pub completed: AtomicU64,
     /// Where a start now would begin to read each stream; 0 without a space on disk.
     pub start_lsn: Vec<AtomicU64>,
+    /// Of each stream, the first LSN that a standby may still want; `u64::MAX` for none.
+    pub(crate) keep: Vec<AtomicU64>,
+    /// What the standby that is linked has shown to hold; 0 without one.
+    pub(crate) held: Vec<AtomicU64>,
+    pub(crate) seeds: Seeds,
+    /// The space's, for the other node and the admin port. Each shard has its own copy, which changes first.
+    pub term: AtomicU64,
+    pub standby: AtomicBool,
+    /// The lease block it holds.
+    pub block: Mutex<(u64, u64)>,
+    /// Of a primary with witnesses.
+    pub record: Held,
+    /// This primary was replaced.
+    pub fenced: AtomicBool,
+    /// Shards whose standby has not yet shown to hold what this start recovered.
+    pub(crate) unproven: AtomicU16,
     pub tokens: Arc<SyncTokens>,
+    /// Of a standby, the highest lease of an ID that it was sent.
+    pub(crate) lease_seen: AtomicU64,
 }
 
 impl Progress {
     pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32) -> Progress {
+        let of_each = |n: u64| start_lsn.iter().map(|_| n.into()).collect();
+        let (keep, held) = (of_each(u64::MAX), of_each(0));
         let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
-        Progress { start_lsn, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+        Progress { start_lsn, keep, held, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+    }
+
+    pub(crate) fn is(&self, term: u64, standby: bool, block: (u64, u64)) {
+        self.term.store(term, Relaxed);
+        self.standby.store(standby, Relaxed);
+        *self.block.lock().unwrap() = block;
     }
 
     fn began(&self, seq: u64, at: u64) {
@@ -287,19 +317,23 @@ fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, parts: &mut [
     space::write(dir, sb)
 }
 
+/// Segments of a stream that stay for a standby: 16 GiB, as in C++.
+const KEPT: usize = ((16 << 30) / DEFAULT_SEGMENT_BYTES) as usize;
+
 /// Only then go the older one and the log segments below this one's start (C10), which are counted.
-fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
+fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done], kept: &Kept) -> io::Result<u64> {
     let all = dir.join("ckpt");
     for e in fs::read_dir(&all)? {
         let name = e?.file_name();
         let seq = name.to_str().and_then(|n| u64::from_str_radix(n, 16).ok());
-        if seq.is_some_and(|q| q < sb.active_ckpt && dir_of(dir, q) == all.join(&name)) {
+        if seq != kept.checkpoint && seq.is_some_and(|q| q < sb.active_ckpt && dir_of(dir, q) == all.join(&name)) {
             // One that stays is tried again next time.
             let _ = fault("ckpt-remove").and_then(|_| fs::remove_dir_all(all.join(name)));
         }
     }
     sync_dir(&all)?;
-    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, false)).sum()
+    let keep = |s: u16| (kept.log.get(usize::from(s)).copied().unwrap_or(u64::MAX), KEPT);
+    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, keep(d.stream), false)).sum()
 }
 
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.
@@ -308,17 +342,37 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
     let files: Vec<PartFile> = (0..shards).map(|s| PartFile::new(&at, s)).collect();
     let mut parts: Vec<Done> = (0..).zip(files).map(|(s, f)| f.empty(&at, s)).collect();
     commit(dir, sb, 1, &at, &mut parts)?;
-    reclaim(dir, sb, &parts).map(drop)
+    reclaim(dir, sb, &parts, &Kept::default()).map(drop)
 }
 
-/// Takes the checkpoints of a space that is open: the one writer of its superblock.
+/// Checkpoints that a test has wait: with every part on disk before the commit, or before a part's sync is known.
+pub struct Holds {
+    pub commit: AtomicBool,
+    pub sync: AtomicBool,
+    /// One waits before its commit.
+    pub reached: AtomicBool,
+}
+
+pub static HELD: Holds =
+    Holds { commit: AtomicBool::new(false), sync: AtomicBool::new(false), reached: AtomicBool::new(false) };
+
+pub(crate) fn wait_while(held: &AtomicBool) {
+    while held.load(Relaxed) {
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Takes the checkpoints of a space that is open, and changes its role: the one writer of its superblock.
 pub struct Checkpointer {
-    dir: PathBuf,
-    sb: Superblock,
-    shards: u16,
+    pub(crate) dir: PathBuf,
+    pub(crate) sb: Superblock,
+    pub(crate) shards: u16,
     epoch: u32,
     lock: Arc<File>,
-    progress: Arc<Progress>,
+    pub(crate) progress: Arc<Progress>,
+    pub(crate) line: Arc<Line>,
+    /// What `orders` were given; for the thread that takes the checkpoints.
+    pub asked: Option<Receiver<Order>>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
     /// Whether the start changed the number of shards.
@@ -331,9 +385,20 @@ impl Checkpointer {
         sb: Superblock,
         (shards, epoch): (u16, u32),
         lock: Arc<File>,
-        progress: Arc<Progress>,
+        (progress, line): (Arc<Progress>, Arc<Line>),
     ) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None, remapped: false }
+        Checkpointer {
+            dir: dir.to_owned(),
+            sb,
+            shards,
+            epoch,
+            lock,
+            progress,
+            line,
+            asked: None,
+            first: None,
+            remapped: false,
+        }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with
@@ -349,14 +414,22 @@ impl Checkpointer {
         if parts.len() < self.shards.into() {
             return (0, 0); // a shard is gone
         }
+        if HELD.commit.load(Relaxed) {
+            HELD.reached.store(true, Relaxed);
+            wait_while(&HELD.commit);
+            HELD.reached.store(false, Relaxed);
+        }
         t[1] = now_ns();
         p.phase.store(2, Relaxed);
+        // A checkpoint lets go of the records of deleted objects, and their IDs are never given out again.
+        self.sb.next_lease = self.sb.next_lease.max(p.lease_seen.load(Relaxed) + 1);
         let r = commit(&self.dir, &mut self.sb, self.epoch, &at, &mut parts);
         r.unwrap_or_else(|e| fatal("checkpoint", e));
         t[2] = now_ns();
         parts.iter().zip(&p.start_lsn).for_each(|(d, l)| l.store(d.start_lsn, Relaxed));
         p.phase.store(3, Relaxed);
-        let deleted = reclaim(&self.dir, &self.sb, &parts).unwrap_or_else(|e| fatal("checkpoint", e));
+        let kept = p.seeds.committed(self.sb, &p.keep, &p.held);
+        let deleted = reclaim(&self.dir, &self.sb, &parts, &kept).unwrap_or_else(|e| fatal("checkpoint", e));
         t[3] = now_ns();
         p.ended(t);
         (parts.iter().map(|d| d.part.objects).sum(), deleted)

@@ -2,22 +2,29 @@ use std::collections::VecDeque;
 use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
+use std::net::{SocketAddrV4, TcpListener};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
 use crate::clock::now_ns;
+use crate::crc32c::crc32c_from;
 use crate::followup::{FollowUps, Intake, IntakeGauges, Item, Parcel};
-use crate::id::{IdMap, Minter, ObjectId};
+use crate::id::{IdMap, Minter, ObjectId, SLOTS, le64};
 use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
+use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
+use crate::seed;
+use crate::sender::{Greeting, LEASE, Replica, Sender as Link, greet};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
+use crate::sys::boot_ns;
 use crate::types::{
     Apply, CATALOG, FIRST_USER_TYPE, FollowUp, OpDesc, Pair, Reject, Status, TypeDesc, is_index, largest_record,
     op_desc, type_desc,
@@ -64,6 +71,7 @@ pub struct Pending {
     /// Counted among the shard's waiters.
     held: bool,
     away: bool,
+    create: bool,
 }
 
 impl Pending {
@@ -196,8 +204,118 @@ pub struct Shard {
     part: Option<PartWriter>,
     parts: PartGauges,
     progress: Arc<Progress>,
+    /// None in memory.
+    line: Option<Arc<Line>>,
+    /// It only takes what its primary sends.
+    standby: bool,
+    /// The end of the log this start found.
+    recovered: u64,
+    pair: Option<Standby>,
+    /// The highest lease of any ID here.
+    max_lease: u64,
+    receiver: Option<Receiver>,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
     _lock: Option<Arc<fs::File>>,
+}
+
+/// A primary's standby, and whether an OK stands for both copies.
+struct Standby {
+    link: Link,
+    /// An OK waits for the standby when `alone` is false.
+    sync: bool,
+    /// The standby was away for too long: this node's copy is enough until it is back.
+    alone: bool,
+    /// How long that is. 0: for ever.
+    patience: u64,
+    /// That is over, but it may not go on alone: the standby may still serve reads, or there are witnesses.
+    blocked: bool,
+    witnessed: bool,
+    /// The standby has held everything on this link, or did when it last was asked.
+    paired: bool,
+    /// It has held everything since this start, so all that was recovered.
+    proven: bool,
+}
+
+/// What the admin port says of a primary's shard.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct PairStats {
+    pub live: bool,
+    /// It goes on without its standby.
+    pub alone: bool,
+    /// An OK now stands for both copies; or it waits.
+    pub both: bool,
+    pub waits: bool,
+    /// It would go on alone, but may not.
+    pub blocked: bool,
+    /// The standby holds all that is durable here, shown on the link there is.
+    pub ready: bool,
+    /// It came back without what it had acknowledged.
+    pub regressed: bool,
+    pub kept_bytes: u64,
+    /// Records on this disk that the standby has not acknowledged.
+    pub unacked: u64,
+}
+
+impl Standby {
+    fn holds(&self) -> bool {
+        self.sync && !self.alone
+    }
+
+    /// Goes on with the link, and with whether OKs wait for it. `here`: how far this node's disk is.
+    fn poll(&mut self, here: u64, node: &Progress, shard: u16) -> bool {
+        self.link.lend(self.holds());
+        let did = self.link.poll();
+        if self.link.fenced() {
+            node.fenced.store(true, Release);
+            return true;
+        }
+        let holds_all = self.link.holds(here);
+        if self.link.regressed() && holds_all {
+            self.link.recovered();
+        }
+        if !self.sync {
+            return did;
+        }
+        let now = boot_ns();
+        let ready = self.holds() && holds_all && now < self.link.lease_until();
+        self.paired = ready || (self.paired && self.link.keeps_up());
+        if ready && !self.proven {
+            self.proven = true;
+            node.unproven.fetch_sub(1, Release);
+        }
+        let did = self.link.prove(ready.then_some(here)) || did;
+        let away = self.link.down_since().filter(|_| !self.link.live());
+        let overdue = !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience);
+        self.blocked = overdue && (self.witnessed || now < self.link.lent_until());
+        if overdue && !self.blocked {
+            eprintln!("snc: shard {shard}: standby unreachable, continuing without it");
+            self.alone = true;
+        } else if self.alone && holds_all {
+            eprintln!("snc: shard {shard}: standby caught up, replication is synchronous again");
+            self.alone = false;
+        }
+        did
+    }
+}
+
+/// A directory that ever minted from its own counter never takes a lease block (AD-1).
+pub(crate) fn refuse_counter(sb: &Superblock) -> Result<(), OpenError> {
+    if sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease) {
+        return Err(OpenError::Lease(
+            "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease \
+             authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Where a space comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Found,
+    Made,
+    Seeded,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -213,6 +331,46 @@ pub struct Config {
     pub intake: Intake,
     pub ckpt: CkptConfig,
     pub rebind: Option<Rebind>,
+    /// Open it as a primary's copy.
+    pub standby: bool,
+    /// Of a primary.
+    pub replica: Option<Replica>,
+    /// Where this node sends its last checkpoint to a new standby.
+    pub seeds: Option<SocketAddrV4>,
+    /// HOST:PORT that a standby without a space gets one from.
+    pub seed_from: Option<String>,
+    /// The space a new directory joins; None: a new one.
+    pub uuid: Option<[u8; 16]>,
+    /// Refuse a space that is there after all: nobody compared it with its standby's.
+    pub expect_new: bool,
+    /// Whether a primary may start, by what its standby answered for each shard. It ends the process if not.
+    pub compared: Option<Compared>,
+    /// What the operator says that a directory without a role is.
+    pub adopt: Option<Adopt>,
+}
+
+pub type Compared = Arc<dyn Fn(&[Probe]) + Send + Sync>;
+
+/// How long each shard of a standby has to answer that.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// A shard here and its standby's (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Probe {
+    pub next_lsn: u64,
+    /// None: it did not answer.
+    pub standby: Option<Greeting>,
+    /// The checksum here of the last record there; None: that record is not here.
+    pub here: Option<u32>,
+}
+
+/// Whether a space of that ID and term may be adopted as a primary's.
+pub type Judge = Arc<dyn Fn(&[u8; 16], u64) -> Result<(), String> + Send + Sync>;
+
+#[derive(Clone)]
+pub enum Adopt {
+    Primary(Judge),
+    Standby,
 }
 
 /// After a refound (docs/AFR_AUTHORITY_REFOUND.md 4.2): a directory that took its blocks from `old`, and used none at or
@@ -282,6 +440,14 @@ impl Default for Config {
             intake: Intake::default(),
             ckpt: CkptConfig::default(),
             rebind: None,
+            standby: false,
+            replica: None,
+            seeds: None,
+            seed_from: None,
+            uuid: None,
+            expect_new: false,
+            compared: None,
+            adopt: None,
         }
     }
 }
@@ -296,21 +462,26 @@ pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(
     wal::make_dirs(dir)?;
     let lock = Arc::new(lock(dir)?);
     let cfg = Config { allow_unchecked, ..Config::default() };
-    let block = create(dir, leases, 1, &cfg)?;
+    let block = create(dir, leases, 1, &cfg)?.expect("a primary's");
     let mut sb = superblock(dir)?;
     first_checkpoint(dir, &mut sb, 1, &cfg, &lock)?;
     sb.hold(block, 1);
     Ok(space::write(dir, &mut sb)?)
 }
 
-/// The rebind this directory still needs: None if it was not asked for, or done before.
-fn rebinds(cfg: &Config, sb: &Superblock) -> Result<Option<Rebind>, OpenError> {
+/// The rebind this directory still needs: None if it was not asked for, or done before. `verified`: the authority in its
+/// `lease_authority` file.
+fn rebinds(cfg: &Config, sb: &Superblock, verified: Option<u64>) -> Result<Option<Rebind>, OpenError> {
     let refuse = |m: &str| Err(OpenError::Lease(format!("--rebind-authority: this directory records {m}")));
-    match (cfg.rebind, sb.lease_authority) {
-        (Some(_), 0) => refuse("no lease authority to rebind"),
-        (Some(r), a) if a != r.old && a != r.new => refuse("another lease authority"),
-        (r, a) => Ok(r.filter(|r| r.old == a)),
+    let Some(r) = cfg.rebind else { return Ok(None) };
+    let on_record: Vec<u64> = [sb.lease_authority].into_iter().filter(|&a| a != 0).chain(verified).collect();
+    if on_record.is_empty() {
+        return refuse("no lease authority to rebind");
     }
+    if on_record.iter().any(|&a| a != r.old && a != r.new) {
+        return refuse("another lease authority");
+    }
+    Ok(Some(r).filter(|r| on_record.contains(&r.old)))
 }
 
 /// One above every lease the directory shows, also in what a checkpoint has made redundant.
@@ -327,22 +498,22 @@ fn high_water(dir: &Path, sb: &Superblock, m: &Manifest) -> Result<u64, OpenErro
 }
 
 /// Makes a space of generation 1, without a checkpoint and without a lease (rule N, docs/RUST_STAGE2_DESIGN.md), and
-/// takes the block it will hold. The caller holds the directory's lock.
-fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Block, OpenError> {
+/// takes the block it will hold, unless it is a standby's. The caller holds the directory's lock.
+fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Option<Block>, OpenError> {
     let leftover = fs::read_dir(dir)?.next().is_some();
-    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
+    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir, cfg.standby)?) {
         return Err(OpenError::AlreadyInitialized);
     }
-    let mut sb = Superblock::new(space::random_uuid()?);
-    rebinds(cfg, &sb)?;
-    let block = leases.take(shards.into(), &sb)?;
+    let mut sb = Superblock::new(cfg.uuid.map_or_else(space::random_uuid, Ok)?);
+    rebinds(cfg, &sb, None)?;
+    let block = if cfg.standby { None } else { Some(leases.take(shards.into(), &sb)?) };
     if leftover {
         space::remove_files(dir)?;
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
     }
     node::write_fence(dir, cfg.io_fence_adopt)?;
-    node::write_primary(dir)?;
+    node::write_role(dir, cfg.standby)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir, 0))?;
     wal::sync_dir(&dir.join("wal"))?;
@@ -399,6 +570,82 @@ fn never_served(dir: &Path, sb: &Superblock) -> Result<bool, OpenError> {
     Ok(true)
 }
 
+fn slot_crc(shards: u16, epoch: u32) -> u32 {
+    let owners: Vec<u8> = (0..SLOTS as u16).flat_map(|slot| (slot % shards).to_le_bytes()).collect();
+    crc32c_from(u32::from(shards).wrapping_add(epoch - 1), &owners)
+}
+
+fn crc_of(about: &About, lsn: u64) -> Option<u32> {
+    let mut crc = None;
+    wal::read_range(&about.line.dir, about.shard, &about.uuid, lsn, lsn + 1, |r, at, _| {
+        crc = (at == lsn).then(|| u32_at(r, 0));
+        true
+    });
+    crc
+}
+
+pub(crate) fn one_copy(dir: &Path) -> OpenError {
+    OpenError::Unsupported(format!(
+        "a superblock copy in {} is missing or damaged, and a first lease block needs both (AD-2): if it is a standby \
+         whose role file reads \"standby\", restart it once as one to rewrite it; otherwise reseed it",
+        dir.display()
+    ))
+}
+
+/// The operator names the role of a directory from before roles, never another than the one on record
+/// (docs/LEGACY_ROLE.md).
+fn may_adopt(dir: &Path, adopt: &Adopt, standby: bool) -> Result<(), OpenError> {
+    let want = match adopt {
+        Adopt::Primary(_) if standby => {
+            return Err(OpenError::Unsupported("--adopt-role primary contradicts --standby".into()));
+        }
+        Adopt::Standby if !standby => {
+            return Err(OpenError::Unsupported(
+                "--adopt-role standby needs --standby (it adopts the directory to run as a standby)".into(),
+            ));
+        }
+        Adopt::Primary(_) => "primary",
+        Adopt::Standby => "standby",
+    };
+    let Some(sb) = read_superblock(dir)? else {
+        let why = format!("--adopt-role: {} has no superblock (nothing to adopt)", dir.display());
+        return Err(OpenError::Unsupported(why));
+    };
+    let role = node::role_name(dir);
+    if (role != "missing" || sb.tracks_role()) && role != want {
+        return Err(OpenError::Unsupported(format!(
+            "--adopt-role {want}: data directory {} already has role {role} (a recorded role is never overridden)",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Whether a primary may start on what was a standby's, or may have been.
+fn take_over(dir: &Path, cfg: &Config, sb: &Superblock, legacy: bool, verified: Option<u64>) -> Result<(), OpenError> {
+    if !legacy {
+        return verified.map(drop).ok_or_else(|| {
+            OpenError::Unsupported(
+                "this data directory may hold a standby's records and never verified its lease authority with a \
+                 primary: it does not start as a primary"
+                    .into(),
+            )
+        });
+    }
+    let Some(Adopt::Primary(judge)) = &cfg.adopt else {
+        return Err(OpenError::Unsupported(format!(
+            "legacy data directory {}: no role file and no role tracking (written by a binary from before role files), \
+             so it may hold a standby's prefix and does not start as a primary. Start it once with --standby \
+             [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's \
+             own disk (checked against the group's other members, then started through the start barrier)",
+            dir.display()
+        )));
+    };
+    judge(&sb.uuid, sb.term).map_err(OpenError::Unsupported)?;
+    eprintln!("snc: legacy data directory adopted as a primary's; start barrier before serving");
+    Ok(())
+}
+
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
 fn lock(dir: &Path) -> Result<fs::File, OpenError> {
     let d = fs::File::open(dir)?;
@@ -414,7 +661,7 @@ fn lock(dir: &Path) -> Result<fs::File, OpenError> {
 
 /// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init
 /// never finished and runs again (crash design rule 3). Anything else, a WAL segment above all, is damage.
-fn unfinished_init(dir: &Path) -> io::Result<bool> {
+fn unfinished_init(dir: &Path, standby: bool) -> io::Result<bool> {
     fn only(dir: &Path, allowed: &[&str]) -> io::Result<bool> {
         match fs::read_dir(dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
@@ -442,7 +689,7 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
     let made_by_init =
         stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && node::may_become_primary(dir)
+        && node::may_become(dir, standby)
         && only(
             dir,
             &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp", "lost+found"],
@@ -464,8 +711,15 @@ fn known(r: &Record) -> Result<(), OpenError> {
     }
 }
 
-/// `m`: the space's checkpoint, whose images come first. Without one the whole log is read.
-fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> Result<Recovered, OpenError> {
+/// `m`: the space's checkpoint, whose images come first. Without one the whole log is read. `seeded`: just now, so the
+/// images may be newer than the log, which the primary still has.
+fn recover_stream(
+    dir: &Path,
+    uuid: &[u8; 16],
+    s: u16,
+    m: Option<&Manifest>,
+    seeded: bool,
+) -> Result<Recovered, OpenError> {
     let mut objects = IdMap::default();
     let mut bad = None;
     let mut max_lease = 0;
@@ -493,7 +747,8 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
                 Some(f) => format!("WAL missing records before {}", wal::segment_path(dir, s, f).display()),
                 None => format!(
                     "WAL stream s{s:03} has no segment, but checkpoint {} needs it from LSN {from} on: acknowledged \
-                     records may be lost",
+                     records may be lost. A standby whose seeding was cut short is seeded again, from its group's \
+                     authority",
                     m.seq
                 ),
             }));
@@ -507,9 +762,10 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
     // A checkpoint counts only once the log is durable up to all it holds (CC-3), which is what was before its start
     // and every image.
     let reaches = reaches.max(from - 1);
-    if end.next_lsn <= reaches {
+    if end.next_lsn <= reaches && !seeded {
         return Err(OpenError::Storage(format!(
-            "WAL records missing from LSN {}: the checkpoint was taken with the log up to LSN {reaches}: {}",
+            "WAL records missing from LSN {}: the checkpoint was taken with the log up to LSN {reaches}: {}. A \
+             standby whose seeding was cut short is seeded again",
             end.next_lsn,
             wal::stream_dir(dir, s).display()
         )));
@@ -517,10 +773,15 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
     Ok((objects, wal::ScanEnd { max_lease, ..end }))
 }
 
+pub fn read_superblock(dir: &Path) -> Result<Option<Superblock>, OpenError> {
+    space::read(dir).map_err(OpenError::Corrupt)
+}
+
+/// The newest there is, of a directory that was served.
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
-    match space::read(dir).map_err(OpenError::Corrupt)? {
+    match read_superblock(dir)? {
         Some(sb) => Ok(sb),
-        None if !unfinished_init(dir)? => {
+        None if !unfinished_init(dir, false)? => {
             if fs::symlink_metadata(dir.join("wal")).is_ok() {
                 wal::streams(dir)?; // says more exactly what is wrong
             }
@@ -553,7 +814,7 @@ pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblo
         }
     }
     for s in m.as_ref().map_or(found, |m| (0..m.shards()).collect()) {
-        let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref())?;
+        let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref(), false)?;
         objects.extend(o);
         ends.push(end);
     }
@@ -566,6 +827,7 @@ fn recover_shards(
     dir: &Path,
     uuid: &[u8; 16],
     m: &Manifest,
+    seeded: bool,
     enter: impl Fn(u16) + Sync,
 ) -> Result<Vec<Recovered>, OpenError> {
     thread::scope(|t| {
@@ -574,7 +836,7 @@ fn recover_shards(
                 let enter = &enter;
                 t.spawn(move || {
                     enter(s);
-                    recover_stream(dir, uuid, s, Some(m))
+                    recover_stream(dir, uuid, s, Some(m), seeded)
                 })
             })
             .collect();
@@ -633,6 +895,14 @@ pub fn owner(id: ObjectId, shards: u16) -> u16 {
     id.slot() % shards
 }
 
+fn check(r: &Record) -> Result<(), String> {
+    let t = type_desc(r.type_id).ok_or_else(|| format!("LSN {}: unknown type {}", r.lsn, r.type_id))?;
+    if r.schema_ver != t.schema_ver || !(t.check)(r.payload) {
+        return Err(format!("LSN {}: payload fails type {} check", r.lsn, r.type_id));
+    }
+    Ok(())
+}
+
 /// Version-gated redo (C11), idempotent in LSN order: a stream's images, then its log. A delete forgets the object, so
 /// an older record replayed after it would bring it back.
 pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
@@ -644,10 +914,7 @@ pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
             }
         }
         RecType::Create | RecType::Update | RecType::Image => {
-            let t = type_desc(r.type_id).ok_or_else(|| format!("LSN {}: unknown type {}", r.lsn, r.type_id))?;
-            if r.schema_ver != t.schema_ver || !(t.check)(r.payload) {
-                return Err(format!("LSN {}: payload fails type {} check", r.lsn, r.type_id));
-            }
+            check(r)?;
             if newer {
                 objects.insert(r.id, Object::from(r));
             }
@@ -664,7 +931,7 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, None, |_| {}, |_| None)?;
+        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, (Origin::Found, None), |_| {}, |_| None)?;
         Ok(one.pop().unwrap())
     }
 
@@ -682,14 +949,43 @@ impl Shard {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
-        let block = match create(dir, leases, shards, cfg) {
-            Err(OpenError::AlreadyInitialized) => None,
-            r => Some(r?),
+        if let Some(a) = &cfg.adopt {
+            may_adopt(dir, a, cfg.standby)?;
+        }
+        if cfg.expect_new && read_superblock(dir)?.is_some() {
+            return Err(OpenError::Unsupported(
+                "a superblock appeared after the restart checks found none; not checked against the standby".into(),
+            ));
+        }
+        let seeded = match &cfg.seed_from {
+            Some(from) if matches!(space::read(dir), Ok(None)) => {
+                let wal = fs::symlink_metadata(dir.join("wal")).is_ok();
+                if dir.join("ckpt").exists() || (wal && !wal::streams(dir)?.is_empty()) {
+                    return Err(OpenError::Unsupported(format!(
+                        "seed_from: {} has data but no superblock; clear it first",
+                        dir.display()
+                    )));
+                }
+                if cfg.standby {
+                    node::enter_standby(dir)?;
+                }
+                seed::fetch(dir, from, leases.authority(), cfg)?;
+                true
+            }
+            _ => false,
         };
-        Self::recovered(lock, dir, leases, cfg, shards, block, enter, |s| Some(notify(s)))
+        let made = if seeded {
+            (Origin::Seeded, None)
+        } else {
+            match create(dir, leases, shards, cfg) {
+                Err(OpenError::AlreadyInitialized) => (Origin::Found, None),
+                r => (Origin::Made, r?),
+            }
+        };
+        Self::recovered(lock, dir, leases, cfg, shards, made, enter, |s| Some(notify(s)))
     }
 
-    /// `block`: the one taken for a space just created, else a fresh one is taken.
+    /// With the block taken for a new one; else a primary takes a fresh one.
     #[allow(clippy::too_many_arguments)]
     fn recovered(
         lock: fs::File,
@@ -697,37 +993,60 @@ impl Shard {
         leases: &Leases,
         cfg: &Config,
         shards: u16,
-        block: Option<Block>,
+        (origin, block): (Origin, Option<Block>),
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Option<Notify>,
     ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
+        let (began, seeded) = (Instant::now(), origin == Origin::Seeded);
         let lock = Arc::new(lock);
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
         let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
+        let standby = cfg.standby;
+        // Whoever proved an authority to the primary this was proves nothing to its next one (R-RL-2).
+        let entering = standby && !node::is_standby(dir);
         let mut sb = superblock(dir)?;
         if sb.term == u64::MAX {
             return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
         }
         wal::streams(dir)?;
-        if sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease) {
-            return Err(OpenError::Lease(
-                "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease \
-                 authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks"
-                    .into(),
-            ));
+        refuse_counter(&sb)?;
+        let verified = if entering { None } else { node::read_authority(dir)? };
+        let rebind = rebinds(cfg, &sb, verified)?;
+        // It was a standby's, or may have been: it is a primary's once all it recovered is served as one.
+        let role = node::role_name(dir);
+        let taking_over = !standby && role != "primary";
+        let legacy = taking_over && role == "missing" && !sb.tracks_role();
+        if taking_over {
+            take_over(dir, cfg, &sb, legacy, verified)?;
+            eprintln!("snc: data directory role {role}: start barrier before serving");
+            if let Some(a) = verified {
+                if sb.lease_authority != 0 && sb.lease_authority != a {
+                    return Err(OpenError::Lease(
+                        "the lease authority is not the one this directory took blocks from".into(),
+                    ));
+                }
+                sb.lease_authority = a;
+            }
         }
-        if !node::is_primary(dir) {
-            return Err(OpenError::Unsupported(
-                "this data directory may hold a standby's records and never verified its lease authority with a \
-                 primary: it does not start as a primary"
-                    .into(),
-            ));
-        }
-        let rebind = rebinds(cfg, &sb)?;
-        let fresh = sb.lease_hi == 0 && sb.lease_authority == 0 && sb.next_lease == 1;
-        if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
+        let fresh = !taking_over
+            && sb.lease_hi == 0
+            && sb.lease_authority == 0
+            && sb.next_lease == 1
+            && (!standby || sb.active_ckpt == 0);
+        if standby {
+            let on_record = [sb.lease_authority, verified.unwrap_or(0)];
+            let ok = |a: u64| a == 0 || a == leases.authority() || rebind.is_some_and(|r| r.old == a);
+            if !on_record.into_iter().all(ok) {
+                let why = "the lease authority is not the one this directory took blocks from";
+                return Err(OpenError::Lease(why.into()));
+            }
+        } else if taking_over && sb.lease_hi == 0 {
+            if !space::both_copies(dir)? {
+                return Err(one_copy(dir));
+            }
+        } else if !fresh && (sb.lease_hi == 0 || sb.lease_authority == 0) {
             return Err(OpenError::Lease(
                 "this data directory has no lease authority on record but held a lease block (N2): it never adopts \
                  one; reseed it from a verified peer"
@@ -741,7 +1060,8 @@ impl Shard {
                 dir.display()
             )));
         }
-        if !fresh && sb.active_ckpt == 0 {
+        let first = sb.active_ckpt == 0;
+        if first && !fresh {
             return Err(OpenError::Unsupported(format!(
                 "{} has no checkpoint on record, so nothing shows whether a part of its log is missing (rule N): start \
                  it with the C++ snc_server and --checkpoint-s until a checkpoint is taken",
@@ -749,11 +1069,10 @@ impl Shard {
             )));
         }
         let history = node::read_history(dir)?;
-        if block.is_none() {
+        if origin == Origin::Found {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
         let mut before_serving = None;
-        let first = sb.active_ckpt == 0;
         if first {
             let from = Instant::now();
             first_checkpoint(dir, &mut sb, shards, cfg, &lock)?;
@@ -773,14 +1092,25 @@ impl Shard {
             }
             sb.lease_authority = r.new;
         }
-        let mut recovered = recover_shards(dir, &sb.uuid, &m, |s| {
+        let mut recovered = recover_shards(dir, &sb.uuid, &m, seeded, |s| {
             if s < shards {
                 enter(s);
             }
         })?;
         let left = leftovers(dir, &sb.uuid, &recovered)?;
-        let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
-        if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
+        let holds = recovered.iter().any(|(o, end)| !o.is_empty() || end.next_lsn > 1);
+        if let (true, true, Err(what)) = (standby, holds, &history) {
+            return Err(OpenError::Unsupported(format!(
+                "standby data directory {} holds data but {what} history file (written before AFR-R-33, or damaged), so it \
+                 may hold another history than its primary's. Reseed it: clear the directory and start with --seed-from",
+                dir.display()
+            )));
+        }
+        let block = match block {
+            None if !standby => Some(leases.take(shards.into(), &sb)?),
+            b => b,
+        };
+        if block.is_some_and(|b| recovered.iter().any(|(_, end)| end.max_lease >= b.lo)) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
         }
         if !fenced {
@@ -791,12 +1121,49 @@ impl Shard {
             .zip(&recovered)
             .map(|(s, (_, end))| (end.hole, if s < shards { end.next_lsn } else { 1 })) // that stream goes
             .collect();
-        node::open_history(dir, history, fresh, remapped, &ends)?;
-        sb.hold(block, shards);
-        space::restore(dir)?;
-        if rebind.is_some() {
-            eprintln!("snc: lease authority rebound to {:016x}", block.authority);
+        let history = node::open_history(dir, history, fresh, remapped, standby, &ends)?;
+        let of_history = history;
+        let line = |orders| Arc::new(Line::new(dir, leases.authority(), of_history, verified.is_some(), orders));
+        let replica = cfg.replica.as_ref().filter(|_| !standby); // a standby's is for after its promotion
+        if let (Some(compared), Some(to)) = (&cfg.compared, replica) {
+            let line = line(channel().0);
+            let probe = |shard| {
+                let about = About {
+                    uuid: sb.uuid,
+                    shard,
+                    shards,
+                    slot_crc: slot_crc(shards, epoch),
+                    term: sb.term,
+                    line: line.clone(),
+                };
+                let next_lsn = ends.get(usize::from(shard)).map_or(1, |e| e.1);
+                let standby = greet(&about, to, PATIENCE);
+                let last = standby.filter(|g| g.status == 0 && (2..=next_lsn).contains(&g.next_lsn));
+                Probe { next_lsn, standby, here: last.and_then(|g| crc_of(&about, g.next_lsn - 1)) }
+            };
+            compared(&(0..shards).map(probe).collect::<Vec<_>>());
         }
+        if entering {
+            node::enter_standby(dir)?;
+        }
+        if !legacy {
+            sb.track_role();
+        }
+        match block {
+            Some(b) => sb.hold(b, shards),
+            None if verified.is_some() => sb.lease_authority = leases.authority(),
+            None => {}
+        }
+        space::restore(dir)?;
+        if let Some(r) = rebind {
+            if verified == Some(r.old) {
+                node::write_authority(dir, r.new)?;
+            }
+            eprintln!("snc: lease authority rebound to {:016x}", r.new);
+        }
+        let (orders, asked) = channel();
+        let line = line(orders);
+        let block = block.unwrap_or(Block { lo: sb.lease_lo, hi: sb.lease_hi, authority: sb.lease_authority });
         space::write(dir, &mut sb)?;
         // Only now is the superblock that names the checkpoint surely on disk.
         left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;
@@ -806,31 +1173,43 @@ impl Shard {
         if remapped {
             // An object may have come from a stream that goes, and its later records are elsewhere: rule L could not
             // tell a record from before that, should the removal be cut short.
-            (shards..was)
-                .try_for_each(|s| wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], true).map(drop))?;
+            (shards..was).try_for_each(|s| {
+                wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], (u64::MAX, 0), true).map(drop)
+            })?;
             recovered = redistribute(recovered, shards);
             start_lsn.resize(shards.into(), 1);
             (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
             wal::sync_dir(&dir.join("wal"))?;
         }
         let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens));
+        progress.seeds.open(sb);
+        progress.is(sb.term, standby, (block.lo, block.hi));
+        progress.record.asked.store(cfg.replica.as_ref().is_some_and(|r| r.witnessed), Relaxed);
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
-        let shard = |(s, (objects, end)): (u16, Recovered)| {
+        if replica.is_some() || taking_over {
+            // What the last run of this primary let its standby serve may last that long.
+            thread::sleep(Duration::from_nanos(LEASE).saturating_sub(began.elapsed()));
+        }
+        let shard = |(s, (mut objects, end)): (u16, Recovered)| {
+            // What it recovered is durable, and a standby is not asked for it, as in C++.
+            objects.values_mut().for_each(|o| o.last_lsn = 0);
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             let mut index = Index::default();
             let mut unfinished = Vec::new();
             for (id, o) in &objects {
                 index.insert(o.key(), *id);
-                if !o.unfinished().is_empty() {
+                if !standby && !o.unfinished().is_empty() {
                     unfinished.push(*id);
                 }
             }
-            // C++ has every account look, so it counts them all.
-            let accounts = objects.values().filter(|o| o.type_id == crate::account::TYPE_ID).count();
+            // C++ has every account look, so it counts them all; a standby's do not.
+            let accounts = objects.values().filter(|o| !standby && o.type_id == crate::account::TYPE_ID).count();
             let resumed = accounts.saturating_sub(unfinished.len()) as u64;
-            Ok(Shard {
+            let mut wal = Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?;
+            wal.last_crc = end.last_crc;
+            let mut shard = Shard {
                 id: s,
                 shards,
                 objects,
@@ -844,7 +1223,7 @@ impl Shard {
                 block,
                 term: sb.term,
                 map_epoch: epoch,
-                wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
+                wal: Some(wal),
                 admission: cfg.admission,
                 intake: cfg.intake,
                 torn_tails: end.torn_tails,
@@ -852,18 +1231,41 @@ impl Shard {
                 part: None,
                 parts: PartGauges::new(&cfg.ckpt, first.then_some(u64::from(s) + 1)),
                 progress: progress.clone(),
+                line: Some(line.clone()),
+                standby,
+                recovered: end.next_lsn - 1,
+                pair: None,
+                max_lease: end.max_lease,
+                receiver: None,
                 _lock: Some(lock.clone()),
-            })
+            };
+            if let Some(to) = replica {
+                shard.replicate(to.clone())?;
+            }
+            Ok(shard)
         };
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
-        let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, progress);
-        if hole || remapped {
+        let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, (progress, line.clone()));
+        checkpointer.asked = Some(asked);
+        // A seed goes too: its images are of LSNs that this log does not have yet.
+        if hole || remapped || seeded {
             let from = Instant::now();
             checkpointer.take_from(&mut all);
             before_serving = Some(from.elapsed());
         }
         // Only now does nothing need them.
         (shards..was).try_for_each(|s| wal::remove_stream(dir, s))?;
+        if let Some(at) = cfg.seeds {
+            seed::serve(at, dir, line, all[0].progress.clone())?;
+        }
+        if taking_over {
+            if legacy {
+                checkpointer.sb.track_role();
+                space::write(dir, &mut checkpointer.sb)?;
+            }
+            node::write_role(dir, false)?;
+            eprintln!("snc: start barrier done: serving as a primary");
+        }
         checkpointer.first = before_serving;
         checkpointer.remapped = remapped;
         Ok((checkpointer, all))
@@ -873,6 +1275,7 @@ impl Shard {
     pub fn in_memory(leases: &Leases, shards: u16, ckpt: CkptConfig, intake: Intake) -> Result<Vec<Shard>, OpenError> {
         let progress = Arc::new(Progress::new(&vec![0; shards.into()], ckpt.sync_tokens));
         let block = leases.take(shards.into(), &Superblock::new([0; 16]))?;
+        progress.is(0, false, (block.lo, block.hi));
         let shard = |id: u16| Shard {
             id,
             shards,
@@ -895,23 +1298,30 @@ impl Shard {
             part: None,
             parts: PartGauges::new(&ckpt, None),
             progress: progress.clone(),
+            line: None,
+            standby: false,
+            recovered: 0,
+            pair: None,
+            max_lease: 0,
+            receiver: None,
             _lock: None,
         };
         Ok((0..shards).map(shard).collect())
     }
 
-    /// 0 in memory.
+    /// How far answers may go: on this disk, and on the standby's too if an OK stands for both. 0 in memory.
     pub fn durable_lsn(&self) -> u64 {
-        self.wal.as_ref().map_or(0, Writer::durable_lsn)
+        if self.wal.is_some() { self.safe() } else { 0 }
     }
 
     fn durable(&self, lsn: u64) -> bool {
-        lsn <= self.on_disk()
+        lsn <= self.safe()
     }
 
     /// What nothing need wait for: in memory, everything.
-    fn on_disk(&self) -> u64 {
-        self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn)
+    fn safe(&self) -> u64 {
+        let here = self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn);
+        self.pair.as_ref().filter(|p| p.holds()).map_or(here, |p| here.min(p.link.acked()))
     }
 
     pub fn term(&self) -> u64 {
@@ -946,7 +1356,7 @@ impl Shard {
         self.objects.iter().filter(|(_, o)| !o.deleted)
     }
 
-    /// Every record logged so far becomes durable before this returns.
+    /// Every record logged so far is on this disk before this returns.
     pub fn commit(&mut self) -> u64 {
         if let Some(w) = &mut self.wal {
             w.flush();
@@ -956,18 +1366,86 @@ impl Shard {
     }
 
     /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
-    /// oldest record is `group` old.
-    pub fn poll_commit(&mut self, group: Duration) {
+    /// oldest record is `group` old. A primary sends that to its standby at once. Whether the standby had anything.
+    pub fn poll_commit(&mut self, group: Duration) -> bool {
         if let Some(w) = &mut self.wal {
             w.poll(group);
         }
+        self.ship();
+        let mut did = false;
+        if let (Some(p), Some(w)) = (&mut self.pair, &self.wal) {
+            did = p.poll(w.durable_lsn(), &self.progress, self.id);
+            let keep = p.link.wants_from().unwrap_or(u64::MAX);
+            self.progress.keep[usize::from(self.id)].store(keep, Relaxed);
+            self.progress.held[usize::from(self.id)].store(p.link.held(), Relaxed);
+        }
         self.drop_tombstones();
+        did
+    }
+
+    /// Gives the link the records of the flushes that began.
+    fn ship(&mut self) {
+        if let (Some(p), Some(all)) = (&mut self.pair, self.wal.as_mut().and_then(|w| w.begun.as_mut())) {
+            all.drain(..).for_each(|c| p.link.flushed(c));
+        }
+    }
+
+    /// Has a primary's shard keep a standby from now on.
+    fn replicate(&mut self, to: Replica) -> io::Result<()> {
+        let wal = self.wal.as_mut().expect("a space on disk");
+        wal.begun = Some(Vec::new());
+        let next = wal.next_lsn();
+        self.progress.unproven.fetch_add(1, Relaxed);
+        self.progress.keep[usize::from(self.id)].store(1, Relaxed);
+        let (sync, witnessed, patience) = (to.sync, to.witnessed, to.timeout.as_nanos() as u64);
+        let link = Link::new(self.about(), to, next)?;
+        self.pair = Some(Standby {
+            link,
+            sync,
+            alone: false,
+            patience,
+            blocked: false,
+            witnessed,
+            paired: false,
+            proven: false,
+        });
+        Ok(())
+    }
+
+    /// None without a standby.
+    pub fn pair(&self) -> Option<PairStats> {
+        let (p, w) = (self.pair.as_ref()?, self.wal.as_ref()?);
+        let (both, serves) = (p.paired && p.link.keeps_up(), self.authorized());
+        Some(PairStats {
+            live: p.link.live(),
+            alone: p.alone,
+            both: serves && p.holds() && both,
+            waits: !serves || (p.holds() && !both),
+            blocked: p.blocked,
+            ready: p.holds() && !p.blocked && p.link.holds(w.durable_lsn()) && boot_ns() < p.link.lease_until(),
+            regressed: p.link.regressed(),
+            kept_bytes: p.link.kept_bytes(),
+            unacked: w.durable_lsn().saturating_sub(p.link.acked()),
+        })
+    }
+
+    /// Another primary has replaced this one, so nothing more is served.
+    pub fn fenced(&self) -> bool {
+        self.progress.fenced.load(Acquire)
+    }
+
+    /// A primary stops only once a standby that is there has everything.
+    pub fn standby_has_all(&self) -> bool {
+        self.pair.as_ref().is_none_or(|p| !p.link.live() || p.link.acked() + 1 >= self.log_end().0)
     }
 
     /// Begins this shard's part of a checkpoint; `step_checkpoint` writes it, and `done` gets it once it is on disk.
     pub fn begin_checkpoint(&mut self, at: &Place, done: Sender<Done>) {
         let began = now_ns();
         let log = self.wal.as_ref().expect("a space on disk");
+        if self.standby {
+            self.progress.lease_seen.fetch_max(self.max_lease, Relaxed);
+        }
         let ids = self.objects.iter().filter(|(_, o)| !o.deleted).map(|(id, _)| *id).collect();
         let about = (&self.ckpt, &mut self.parts, log.stats().flush_ewma_us as u64);
         self.part = Some(PartWriter::new(at, (self.id, log.next_lsn()), ids, began, about, done));
@@ -994,8 +1472,188 @@ impl Shard {
         did
     }
 
+    /// It serves no one: it is a standby, or was replaced by one.
+    pub fn is_standby(&self) -> bool {
+        self.standby || self.fenced()
+    }
+
+    fn about(&self) -> About {
+        About {
+            uuid: self.space_uuid(),
+            shard: self.id,
+            shards: self.shards,
+            slot_crc: slot_crc(self.shards, self.map_epoch),
+            term: self.term,
+            line: self.line.clone().expect("a space on disk"),
+        }
+    }
+
+    /// Has a standby's shard take its primary's records on this socket, with `poll_link`. `reads`: how long each leave to
+    /// serve reads is that it asks for; 0: it serves none.
+    pub fn listen(&mut self, on: TcpListener, reads: Duration) -> io::Result<()> {
+        self.receiver = Some(Receiver::new(on, self.about(), reads.as_nanos() as u64)?);
+        Ok(())
+    }
+
+    /// Whether a primary may serve now. With witnesses, it may once they name it, and then only while no other primary
+    /// can: a standby lets it, or they hold NOT READY (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1).
+    pub fn authorized(&self) -> bool {
+        let Some(p) = self.pair.as_ref().filter(|p| p.witnessed) else { return true };
+        let held = &self.progress.record;
+        held.is_named(self.term) && (held.is_alone(self.term) || boot_ns() < p.link.lease_until())
+    }
+
+    /// What a node that may not serve a client's request answers it.
+    pub fn refuses(&self, read: bool) -> Option<Status> {
+        let r = self.receiver.as_ref().filter(|r| read && r.reads() && self.standby);
+        match r {
+            _ if !self.is_standby() => (!self.authorized()).then_some(Status::Stale),
+            None => Some(Status::Standby),
+            Some(r) => (!r.may_read()).then_some(Status::Stale),
+        }
+    }
+
+    pub(crate) fn adopt_term(&mut self, term: u64) {
+        self.term = term;
+        self.receiver.iter_mut().for_each(|r| r.adopt(term));
+    }
+
+    /// A standby takes nothing more from its primary, and tells it so.
+    pub(crate) fn leave_primary(&mut self, term: u64) {
+        self.receiver.iter_mut().for_each(|r| r.fence(term));
+    }
+
+    /// Everything it has is on its disk.
+    pub(crate) fn settled(&self) -> bool {
+        self.wal.as_ref().is_none_or(|w| w.durable_lsn() + 1 >= w.next_lsn())
+    }
+
+    /// Until when this standby lets its primary serve.
+    pub(crate) fn granted(&self) -> u64 {
+        self.receiver.as_ref().map_or(0, Receiver::granted)
+    }
+
+    pub(crate) fn max_lease(&self) -> u64 {
+        self.max_lease
+    }
+
+    /// From now on it logs as the primary of `term` does. It still answers no client.
+    pub(crate) fn lead(&mut self, term: u64, block: Block, to: Option<Replica>) {
+        (self.term, self.block) = (term, block);
+        self.minter = Minter::new(block.lo + u64::from(self.id));
+        self.recovered = self.log_end().0 - 1;
+        // As after a start: what it has is durable, and its own standby is not asked for it.
+        self.objects.values_mut().for_each(|o| o.last_lsn = 0);
+        if let Some(to) = to {
+            self.replicate(to).unwrap_or_else(|e| wal::fatal("the replication link", e));
+        }
+    }
+
+    /// `lead`, on every shard, came before.
+    pub(crate) fn serve(&mut self) {
+        self.standby = false;
+        let accounts = self.objects.iter().filter(|(_, o)| o.type_id == crate::account::TYPE_ID);
+        let (open, done): (Vec<_>, Vec<_>) = accounts.partition(|(_, o)| !o.unfinished().is_empty());
+        self.unfinished = open.into_iter().map(|(id, _)| *id).collect();
+        self.stats.resumed += done.len() as u64;
+    }
+
+    /// Takes in what a standby's primary sent and answers it. Whether there was anything to do.
+    pub fn poll_link(&mut self) -> bool {
+        let Some(mut r) = self.receiver.take() else { return false };
+        let did = r.poll(self);
+        self.receiver = Some(r);
+        did
+    }
+
+    /// None but on a standby.
+    pub fn link(&self) -> Option<LinkStats> {
+        self.receiver.as_ref().map(Receiver::stats)
+    }
+
+    /// Readable once there is something to do for the other copy.
+    pub fn link_fds(&self) -> [Option<i32>; 2] {
+        [self.pair.as_ref().map(|p| p.link.epoll()), self.receiver.as_ref().map(Receiver::epoll)].map(|e| Some(e?.fd()))
+    }
+
+    /// The longest that may wait although nothing arrives.
+    pub fn link_quiet(&self) -> Option<Duration> {
+        let here = self.receiver.as_ref().and_then(Receiver::quiet);
+        let Some(p) = &self.pair else { return here };
+        let overdue = p.blocked && p.witnessed;
+        let away = p.link.down_since().filter(|_| p.holds() && !p.link.live() && !overdue && p.patience != 0);
+        let left =
+            away.map(|t| Duration::from_nanos((t + p.patience).max(p.link.lent_until()).saturating_sub(boot_ns())));
+        [here, left, p.link.quiet()].into_iter().flatten().min()
+    }
+
+    /// The next LSN, and the checksum of the record before it.
+    pub(crate) fn log_end(&self) -> (u64, u32) {
+        self.wal.as_ref().map_or((1, 0), |w| (w.next_lsn(), w.last_crc))
+    }
+
+    /// A standby reads no more until the disk took some of what waits here (S4-2).
+    pub(crate) fn log_full(&self) -> bool {
+        self.wal.as_ref().is_some_and(|w| w.active_bytes() as u64 >= self.admission.wal_buffer_bytes)
+    }
+
+    /// Logs one atomic group of a primary byte for byte and applies it; if there is anything wrong with it, none of it.
+    pub(crate) fn install(&mut self, group: &[u8]) -> Result<(), String> {
+        let bad = || "bad record from primary".to_string();
+        let (first, _) = self.log_end();
+        let mut records = Vec::with_capacity(4);
+        let mut rest = group;
+        while !rest.is_empty() {
+            let size = wal::whole(rest).ok_or_else(bad)?;
+            let lsn = first + records.len() as u64;
+            if le64(&rest[8..]) != lsn {
+                return Err(bad());
+            }
+            let (r, _) = wal::decode(rest).filter(|(r, _)| r.rec_type != RecType::Image).ok_or_else(bad)?;
+            known(&r).and_then(|_| ckpt::check_owner(r.id, self.id, self.shards)).map_err(|e| match e {
+                OpenError::Unsupported(m) | OpenError::Storage(m) => m,
+                e => format!("{e:?}"),
+            })?;
+            if r.rec_type != RecType::Delete && check(&r).is_err() {
+                eprintln!("snc recovery: invalid object image for {} (type {})", r.id, r.type_id);
+                std::process::abort();
+            }
+            records.push(r);
+            rest = &rest[size..];
+        }
+        let crc = u32::from_le_bytes(
+            group[group.len() - wal::record_size(records.last().unwrap().payload.len())..][..4].try_into().unwrap(),
+        );
+        self.wal.as_mut().expect("a standby has a log").append_group(group, records.len() as u64, crc);
+        for r in &records {
+            self.apply(r);
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, r: &Record) {
+        self.max_lease = self.max_lease.max(r.id.lease());
+        let old = self.objects.get(&r.id);
+        if old.is_some_and(|o| o.version >= r.version) {
+            return;
+        }
+        let new = (r.rec_type != RecType::Delete).then(|| Object::from(r));
+        let (was, is) = (old.map_or(&[][..], Object::key), new.as_ref().map_or(&[][..], Object::key));
+        if was != is {
+            self.index.remove(was, r.id, 0);
+            self.index.insert(is, r.id);
+        }
+        self.stats.payload_bytes -= old.map_or(0, |o| o.payload.len() as u64);
+        self.stats.payload_bytes += r.payload.len() as u64;
+        match new {
+            Some(o) => self.objects.insert(r.id, o),
+            None => self.objects.remove(&r.id),
+        };
+    }
+
     pub fn intake_gauges(&self) -> IntakeGauges {
         let (c, s, on) = (self.follow_ups.counts(), &self.stats, u64::from(self.intake.on));
+        let starts = u64::from(!self.standby);
         IntakeGauges {
             emits_now: c.now,
             emits_peak: c.peak,
@@ -1007,7 +1665,7 @@ impl Shard {
             intake_exchange_budget: on * self.intake.budget,
             intake_owner_gate: on,
             intake_link_hold_max: on * 1024, // for links between nodes, which come later
-            intake_gate_open: self.room_for_follow_up().into(),
+            intake_gate_open: self.takes_follow_ups().into(),
             intake_gated: s.gated,
             intake_refused_exchange: s.refused_exchange,
             intake_refused_owner: s.refused_owner,
@@ -1020,8 +1678,8 @@ impl Shard {
             intake_window_outstanding: c.there,
             intake_window_waits: c.window_waits,
             intake_resume_active: (!self.unfinished.is_empty()).into(),
-            intake_resume_passes: 1, // of the start
-            intake_resume_triggers: 1,
+            intake_resume_passes: starts, // of the start
+            intake_resume_triggers: starts,
             intake_resume_objects: s.resumed,
         }
     }
@@ -1050,7 +1708,7 @@ impl Shard {
             self.unhold(WAITER);
         }
         self.index.settle(self.durable_lsn());
-        self.follow_ups.settle(self.on_disk());
+        self.follow_ups.settle(self.safe());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -1071,6 +1729,16 @@ impl Shard {
         Ok(r)
     }
 
+    /// The answer to what waited for a standby that has replaced this primary: only that one knows.
+    pub fn fence_off(&mut self, p: Pending) -> Reply {
+        if p.held {
+            self.unhold(p.cost());
+        }
+        let id = if p.create { ObjectId::NULL } else { p.reply.id };
+        self.reply(Status::Fenced, id, 0, 0).reply
+    }
+
+    /// Without a standby.
     pub fn wait(&mut self, p: Pending) -> Reply {
         if !self.durable(p.wait_lsn) {
             self.commit();
@@ -1166,6 +1834,7 @@ impl Shard {
             wait_lsn,
             held: false,
             away: false,
+            create: false,
         }
     }
 
@@ -1241,7 +1910,12 @@ impl Shard {
         if seq.n > s.last {
             return None;
         }
-        let lsn = self.objects[&seq.session].last_lsn;
+        let mut lsn = self.objects[&seq.session].last_lsn;
+        if lsn == 0 {
+            lsn = self.recovered;
+        }
+        let nowhere =
+            lsn == 0 && self.pair.as_ref().is_some_and(Standby::holds) && self.progress.unproven.load(Acquire) != 0;
         let mut p = if seq.n < s.last {
             self.reply(Status::ReplayedOld, id, 0, lsn)
         } else if s.request.is_some_and(|r| r != request) {
@@ -1251,10 +1925,11 @@ impl Shard {
         };
         p.reply.replayed = seq.n < s.last || p.reply.status == Status::Ok;
         p.reply.durable = self.durable(lsn);
-        if !p.reply.durable && !self.admit(0, WAITER) {
+        // One from the log of another shard, before their number changed, has no place in this log to wait for.
+        if nowhere || (!p.reply.durable && !self.admit(0, WAITER)) {
             self.stats.refused_replay += u64::from(p.reply.replayed);
             p.reply.status = Status::Overloaded;
-            (p.reply.id, p.reply.version, p.wait_lsn) = (id, 0, 0);
+            (p.reply.id, p.reply.version, p.reply.durable, p.wait_lsn) = (id, 0, false, 0);
         }
         Some(p)
     }
@@ -1297,6 +1972,9 @@ impl Shard {
 
     /// Before a checkpoint: lets go of the sessions nobody used for `ttl_s`.
     pub fn expire_sessions(&mut self, now_s: u32, ttl_s: u32) {
+        if self.is_standby() {
+            return; // its primary decides
+        }
         let old = |o: &Object| {
             let p = o.payload.last_chunk().filter(|_| !o.deleted && o.type_id == session::TYPE_ID);
             p.is_some_and(|&t| u64::from(u32::from_le_bytes(t)) + u64::from(ttl_s) < now_s.into())
@@ -1328,7 +2006,7 @@ impl Shard {
         // Also a create that is refused or a repeat leaves a gap.
         let mut id = self.mint(|s, id| !near.is_null() || fits(s, id));
         if let Some(p) = self.replay(seq, request, ObjectId::NULL) {
-            return p;
+            return Pending { create: true, ..p };
         }
         if !fits(self, id) {
             id = self.mint(fits);
@@ -1381,7 +2059,7 @@ impl Shard {
         let lsn = o.log(&mut self.wal, RecType::Create, id, 0);
         self.index.insert(o.key(), id);
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
-        self.reply(Status::Ok, id, 1, lsn)
+        Pending { create: true, ..self.reply(Status::Ok, id, 1, lsn) }
     }
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
@@ -1548,7 +2226,7 @@ impl Shard {
         }
         let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
         if let Some(what) = sends {
-            self.follow_ups.begin(id, second, what, lsn, self.on_disk());
+            self.follow_ups.begin(id, second, what, lsn, self.safe());
         }
         Ok((version, lsn))
     }
@@ -1582,11 +2260,11 @@ impl Shard {
         (2 * clients).max(clients + Self::follow_up_need())
     }
 
-    /// Whether the log has room for one more follow-up. They come after clients' requests in the queue for the log but
+    /// Whether one more follow-up may run: this node serves, and the log has room. They come after clients' requests in the queue for the log but
     /// may fill it further, so those never keep them out.
-    fn room_for_follow_up(&self) -> bool {
+    fn takes_follow_ups(&self) -> bool {
         let active = self.wal.as_ref().map_or(0, |w| w.active_bytes() as u64);
-        !self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap()
+        self.authorized() && (!self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap())
     }
 
     /// Runs one.
@@ -1594,14 +2272,14 @@ impl Shard {
         let answer = self.follow_up_answer(i);
         let Some((what, lsn)) = answer else { return self.follow_ups.end(&i) };
         let back = Item { source: i.target, target: i.source, what, origin: i.origin };
-        self.follow_ups.send(back, lsn, self.on_disk());
+        self.follow_ups.send(back, lsn, self.safe());
     }
 
     /// What goes back to its source, and the record that reflects.
     fn follow_up_answer(&mut self, i: Item) -> Option<(FollowUp, u64)> {
         let (t, op) = op_desc(i.what.op).expect("a follow-up to a known op");
         let found = self.objects.get_mut(&i.target);
-        let seen = found.as_ref().map_or(0, |o| o.last_lsn);
+        let seen = found.as_ref().map_or(0, |o| o.last_lsn).max(self.recovered);
         let Some(obj) = found.filter(|o| !o.deleted && o.type_id == t.type_id) else {
             // It waits until the delete is durable: undone by a crash, that would bring the target back (X-21).
             let what = FollowUp { op: i.what.fail_op, fail_op: 0, args: i.what.args };
@@ -1629,6 +2307,9 @@ impl Shard {
     /// Runs the follow-ups for this shard's own objects while the log has room, and has some of the recovered ones send
     /// again what they have unfinished. Whether there was anything to do.
     pub fn run_follow_ups(&mut self) -> bool {
+        if self.fenced() {
+            return false; // the new primary asks for them again
+        }
         let mut did = false;
         for _ in 0..PAGE {
             if self.exchanges_full() {
@@ -1641,11 +2322,11 @@ impl Shard {
             // What it shows now may be newer than its last record, so it waits for the log as it stands.
             let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
             for (target, what) in o.unfinished() {
-                self.follow_ups.begin(source, target, what, lsn, self.on_disk());
+                self.follow_ups.begin(source, target, what, lsn, self.safe());
             }
         }
         for _ in 0..self.follow_ups.counts().staged {
-            if !self.room_for_follow_up() {
+            if !self.takes_follow_ups() {
                 self.stats.gated += 1;
                 break;
             }
@@ -1745,6 +2426,44 @@ mod tests {
         let id = s.mint(Shard::owns);
         for _ in 0..2 {
             let _ = s.create_as(id, crate::account::TYPE_ID, &args);
+        }
+    }
+    /// The index follows the primary's records as they come: no start makes it again before a promotion.
+    #[test]
+    fn a_standbys_index_changes_with_its_records() {
+        let d = TestDir::new("sb-index");
+        let cfg = Config { standby: true, ..Config::default() };
+        let (_, mut all) = Shard::start(d.path(), &leases(), &cfg, 1, |_| {}, |_| Box::new(|| {})).unwrap();
+        node::write_history(d.path(), &([7; 16], Vec::new())).unwrap();
+        let (a, b) = (ObjectId::new(9, 1), ObjectId::new(9, 2));
+        let steps = [
+            (RecType::Create, a, "x", [vec![a], vec![]]),
+            (RecType::Create, b, "x", [vec![a, b], vec![]]),
+            (RecType::Update, a, "y", [vec![b], vec![a]]),
+            (RecType::Update, a, "y", [vec![b], vec![a]]),
+            (RecType::Delete, b, "", [vec![], vec![a]]),
+            (RecType::Delete, a, "", [vec![], vec![]]),
+        ];
+        let find = |s: &Shard, k: &[u8]| s.index.find(k).0.to_vec();
+        for (lsn, (rec_type, id, email, want)) in (1..).zip(steps) {
+            let mut payload = vec![0; if rec_type == RecType::Delete { 0 } else { crate::account::PAYLOAD_LEN }];
+            if let Some(p) = payload.get_mut(32..41) {
+                (p[0], p[8]) = (1, email.as_bytes()[0]);
+            }
+            let r = Record {
+                lsn,
+                rec_type,
+                type_id: crate::account::TYPE_ID,
+                id,
+                version: lsn,
+                schema_ver: 1,
+                group_next: false,
+                payload: &payload,
+            };
+            let mut raw = vec![0; wal::record_size(payload.len())];
+            wal::encode(&r, &mut raw);
+            all[0].install(&raw).unwrap();
+            assert_eq!([find(&all[0], b"x"), find(&all[0], b"y")], want, "after LSN {lsn}");
         }
     }
 }

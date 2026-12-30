@@ -40,6 +40,10 @@ impl Leases {
         Leases::new(authority, move |want| ask_members(&members, want))
     }
 
+    pub(crate) fn authority(&self) -> u64 {
+        self.authority
+    }
+
     pub(crate) fn ask(&self, want: u64) -> Option<Block> {
         (self.take)(want)
     }
@@ -105,7 +109,8 @@ fn parse_block(line: &str) -> Option<Block> {
 }
 
 /// One request on its own connection: a line out, a line back, all within `timeout`.
-fn ask(to: &SocketAddr, line: &str, timeout: Duration) -> io::Result<String> {
+#[doc(hidden)]
+pub fn ask(to: &SocketAddr, line: &str, timeout: Duration) -> io::Result<String> {
     if !to.ip().is_loopback() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }

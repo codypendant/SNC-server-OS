@@ -40,6 +40,15 @@ pub struct Superblock {
 }
 
 impl Superblock {
+    /// Every directory that this build writes has its role on record.
+    pub fn track_role(&mut self) {
+        self.flags |= ROLE_TRACKED;
+    }
+
+    pub fn tracks_role(&self) -> bool {
+        self.flags & ROLE_TRACKED != 0
+    }
+
     pub(crate) fn new(uuid: [u8; 16]) -> Superblock {
         Superblock {
             flags: ROLE_TRACKED,
@@ -193,7 +202,7 @@ pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ha-hold", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -405,6 +414,13 @@ pub fn restore(dir: &Path) -> io::Result<()> {
     let k = (sb.generation % 2) as usize;
     let lacks = [0, 1].map(|f| !matches!(&slots[f][k], Some((s, _)) if s.generation == sb.generation));
     write_slot(dir, &bytes, sb.generation, lacks)
+}
+
+/// Whether the newest generation is in both files.
+pub fn both_copies(dir: &Path) -> io::Result<bool> {
+    let (slots, bad) = read_slots(dir).map_err(io::Error::other)?;
+    let newest = |f: &[Option<(Superblock, Vec<u8>)>; 2]| f.iter().flatten().map(|c| c.0.generation).max();
+    Ok(bad.is_none() && newest(&slots[0]) == newest(&slots[1]))
 }
 
 pub fn random_uuid() -> io::Result<[u8; 16]> {
