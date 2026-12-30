@@ -24,9 +24,8 @@ const REQUEST: usize = 32;
 const HEADER: usize = 80;
 const FILE: usize = 16;
 
-/// Why there is no seed. `NOT_YET`: ask again.
+/// Why there is no seed; a C++ node may also say that it has no checkpoint yet. `NOT_YET`: ask again.
 const SPACE: u32 = 1;
-const NO_CHECKPOINT: u32 = 2;
 const NOT_YET: u32 = 3;
 const AUTHORITY: u32 = 4;
 
@@ -93,7 +92,6 @@ impl Seeds {
             _ if uuid != [0; 16] && uuid != sb.uuid => SPACE,
             _ if authority == 0 || authority != line.authority => AUTHORITY,
             _ if standby && !known.verified => NOT_YET,
-            _ if sb.active_ckpt == 0 => NO_CHECKPOINT,
             _ if known.history.is_none() => NOT_YET,
             _ => 0,
         };
