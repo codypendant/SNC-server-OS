@@ -5,6 +5,7 @@ every answer, and what its clients are told meanwhile.
 Usage: test_primary_link.py BUILD [CASE...]
 """
 import os
+import re
 import select
 import shutil
 import signal
@@ -27,6 +28,7 @@ ALONE = ["--replica-timeout-ms", "400", "--accept-acked-write-loss"]
 RECORDS, PING = 0, 2
 OK, OVERLOADED, STANDBY, FENCED = 0, 9, 11, 17
 EXEC, CREATE, DELETE, OPEN = 1, 2, 3, 7
+APPLIED = 2
 NEW = struct.pack("<qQBB6s64s96s", 100, 1, 1, 1, b"", b"e", b"n")
 DEPOSIT = struct.pack("<qQ", 1, 1)
 nodes = []
@@ -151,11 +153,12 @@ class Link:
         assert kind == RECORDS, frame[:3]
         at = 0
         while at < len(data):
-            crc, size, lsn = struct.unpack_from("<IIQ", data, at)
+            crc, size, lsn, _, more = struct.unpack_from("<IIQHH", data, at)
             assert not check or crc == fc.crc32c(data[at + 4:at + size]), lsn
             assert not self.log or lsn == self.log[-1][0] + 1, (lsn, self.log[-1])
             self.log.append((lsn, crc))
             at += size
+        assert not more, "a frame ends inside a group"
         assert (first, last) == (self.log[-1][0] - (last - first), self.log[-1][0])
 
     def until(self, lsn, ack=True):
@@ -396,6 +399,27 @@ def case_regressed(work, auth):
     return p
 
 
+def case_leave(work, auth):
+    """Two copies need a standby that let it serve in the last 0.9 s, by its answer to a ping."""
+    p = Primary(work, auth, *WAITS)
+    n = p.linked()
+    s = p.ask(OPEN)
+    n.until(end_of_log(p), ack=False)
+    while (f := n.frame())[0] != PING:
+        pass
+    n.ack(0, f[1])
+    time.sleep(1.2)
+    n.ack(n.log[-1][0])
+    assert answered(s)[0] == OK
+    for _ in range(20):
+        assert p.status()["achievable"] == "wait"
+    while waits(n.s, 0.1) or (f := n.frame())[1] < time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 5 * 10**7:
+        pass
+    n.ack(0, f[1])
+    p.shows(achievable="ha")
+    return p
+
+
 def case_silent(work, auth):
     """A standby that does not take the dial, does not answer the Hello, or owes something for too long, is away."""
     p = Primary(work, auth, *ALONE)
@@ -466,11 +490,25 @@ def fill(p, mib):
             exactly(s, 48)
 
 
+def transfers(p, n):
+    """Groups of two records, with some of one between them."""
+    a, b = (answered(p.ask(CREATE, fc.ACCOUNT, args=NEW))[1] for _ in range(2))
+    s = socket.create_connection(("127.0.0.1", p.port), 5)
+    s.settimeout(20)
+    there, back = (struct.pack("<IBBHIIQ16sQ16sqQ", 80, EXEC, 0, 0, fc.OP_TRANSFER, 0, 1, x, 0, y, 1, 0) * 50
+                   for x, y in ((a, b), (b, a)))
+    one = struct.pack("<IBBHIIQ16sQ", 64, EXEC, 0, 0, fc.OP_DEPOSIT, 0, 1, a, 0) + DEPOSIT
+    for _ in range(n // 1000):
+        s.sendall((there + one + back) * 10)
+        assert all(answered(s)[0] == OK for _ in range(1010))
+
+
 def case_disk(work, auth):
     """What is no longer in memory comes from the disk, whole and in order, at the rate asked for and with its pings."""
     p = Primary(work, auth, *ALONE)
     p.says("shard 0: standby unreachable, continuing without it")
-    fill(p, 6)
+    fill(p, 3)
+    transfers(p, 8000)
     last = end_of_log(p)
     for flags, least, most in [(["--catchup-mib-s", "3"], 1.8, 20), ([], 0, 5)]:
         p.kill()
@@ -498,6 +536,26 @@ def case_disk(work, auth):
     r = dict(f.split("=") for f in fc.ask(p.admin, "RESOURCES").split())
     assert (r["disk_readers"], r["disk_queued"]) == ("0", "0") and int(r["disk_started"]) >= 1, r
     assert int(r["disk_queued_hwm"]) > 0, r
+    return p
+
+
+def case_given_up(work, auth):
+    """The disk is read no further for a standby that is gone."""
+    p = Primary(work, auth, *ALONE)
+    p.says("shard 0: standby unreachable, continuing without it")
+    assert all(answered(p.ask(OPEN))[0] == OK for _ in range(3))
+    p.kill()
+    p.start(*ALONE, "--debug-admin")
+    fc.ask(p.admin, "DEBUG CATCHUP-STALL 1")
+    n = p.linked()
+    disk = lambda: re.findall(r"disk_(?:readers|started|stopped_on_cancel)=(\d+)", fc.ask(p.admin, "RESOURCES"))
+    fc.wait(lambda: disk() == ["1", "1", "0"], disk())
+    n.s.close()
+    p.dialed()
+    fc.ask(p.admin, "DEBUG CATCHUP-STALL 0")
+    fc.wait(lambda: disk() == ["0", "1", "1"], disk())
+    n = p.fresh()
+    n.until(end_of_log(p))
     return p
 
 
@@ -560,6 +618,39 @@ def case_apart(work, auth):
     return p
 
 
+def case_little(work, auth):
+    """However little may stay in memory, what was just written goes from there to a standby that keeps up."""
+    p = Primary(work, auth, *WAITS, "--replica-retain-mib", "0")
+    n = p.linked()
+    for _ in range(5):
+        s = p.ask(OPEN)
+        n.until(end_of_log(p))
+        assert answered(s)[0] == OK
+    assert " disk_started=0 " in fc.ask(p.admin, "RESOURCES"), fc.ask(p.admin, "RESOURCES")
+    return p
+
+
+def case_within(work, auth):
+    """A standby that comes back with part of what was written at once gets the rest, and nothing twice."""
+    p = Primary(work, auth, *WAITS)
+    n = p.linked()
+    s = socket.create_connection(("127.0.0.1", p.port), 5)
+    s.settimeout(20)
+    s.sendall(struct.pack("<IBBHIIQ16sQ", 48, OPEN, 0, 0, 0, 0, 1, bytes(16), 0) * 20)
+    n.until(end_of_log(p), ack=False)
+    log = n.log
+    assert len(log) >= 20
+    for lsn, crc in log[2:-1:3]:
+        n.s.close()
+        n = p.linked(next_lsn=lsn + 1, crc=crc)
+        n.log = [(lsn, crc)]
+        n.until(log[-1][0], ack=False)
+        assert n.log == log[log.index((lsn, crc)):]
+    n.ack(log[-1][0])
+    assert all(answered(s)[0] == OK for _ in range(20))
+    return p
+
+
 def case_gone(work, auth):
     """Records that a checkpoint has removed cannot be sent, and it says so."""
     p = Primary(work, auth, *ALONE)
@@ -602,17 +693,22 @@ def case_gone(work, auth):
 
 
 def case_stop(work, auth):
-    """A primary that is told to stop waits until its standby has everything."""
+    """A primary that is told to stop waits until its standby has everything, also what nobody waits for."""
     p = Primary(work, auth, *WAITS)
     n = p.linked()
-    s = p.ask(OPEN)
+    made = p.ask(CREATE, fc.ACCOUNT, args=NEW)
+    n.until(end_of_log(p))
+    target = answered(made)[1]
+    assert answered(p.ask(EXEC, fc.OP_DEPOSIT, target, DEPOSIT, flags=APPLIED))[0] == OK
     n.until(end_of_log(p), ack=False)
     p.proc.send_signal(signal.SIGTERM)
-    assert waits(s, 0.5) and p.proc.poll() is None, "it left a standby without its last write"
+    time.sleep(0.5)
+    assert p.proc.poll() is None, "it left a standby without its last write"
     n.ack(n.log[-1][0])
-    assert answered(s)[0] == OK
     assert p.proc.wait(20) == 0
+    since = time.monotonic()
     p.start(*WAITS)
+    assert time.monotonic() - since > 0.95, "its last run let this standby serve for 1 s"
     return p
 
 
@@ -623,24 +719,44 @@ def case_replaced(work, auth):
     made = p.ask(CREATE, fc.ACCOUNT, args=NEW)
     both[0].until(end_of_log(p))
     target = answered(made)[1]
-    read = struct.pack("<IBBHIIQ16sQ", 48, EXEC, 0, 0, fc.OP_GET_BALANCE, 0, 1, target, 0) * 100
-    said, done = [], []
+    one = struct.pack("<IBBHIIQ16sQqQ", 64, EXEC, 0, 0, fc.OP_DEPOSIT, 0, 1, target, 0, 1, 0)
+    stop, lost, said = threading.Event(), [], set()
 
-    def reads():
-        s = socket.create_connection(("127.0.0.1", p.port + 1), 5)
-        s.settimeout(5)
-        while not said or said[-1] != STANDBY:
-            s.sendall(read)
-            said.extend(answered(s)[0] for _ in range(100))
-        done.append(1)
+    def writes(s, sent):
+        while not stop.is_set():
+            s.sendall(one * 4)
+            sent.append(4)
+            time.sleep(1e-5)
 
-    threads = [threading.Thread(target=reads) for _ in range(4)]
-    [t.start() for t in threads]
-    fc.wait(lambda: len(said) > 2000, "reads")
-    both[0].s.close()
-    p.dialed(0).answer(status=3)
-    [t.join(20) for t in threads]
-    assert len(done) == 4 and set(said) - {FENCED} == {OK, STANDBY}, (done, set(said))
+    def client():
+        s, sent, n = socket.create_connection(("127.0.0.1", p.port + 1), 5), [], 0
+        s.settimeout(2)
+        writer = threading.Thread(target=writes, args=(s, sent))
+        writer.start()
+        try:
+            while True:
+                said.add(answered(s)[0])
+                n += 1
+        except TimeoutError:
+            writer.join()
+            lost.append(sum(sent) - n)
+
+    for again in range(3):  # what is on its way to the other shard just then is little
+        if again:
+            p.kill()
+            p.start(*WAITS)
+            both = [p.linked(0), p.linked(1)]
+        stop.clear(), lost.clear(), said.clear()
+        clients = [threading.Thread(target=client) for _ in range(4)]
+        [t.start() for t in clients]
+        time.sleep(0.1)
+        both[0].s.close()
+        p.dialed(0).answer(status=3)
+        fc.wait(lambda: STANDBY in said, "replaced")
+        time.sleep(0.1)
+        stop.set()
+        [t.join(20) for t in clients]
+        assert lost == [0] * 4 and {FENCED, STANDBY} <= said <= {FENCED, STANDBY, OVERLOADED}, (lost, said)
     return p
 
 
