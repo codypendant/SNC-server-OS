@@ -183,7 +183,7 @@ fn main() {
         }
     }
     let progress = shards[0].progress().clone();
-    let not_ready = begun.not_ready.load(Relaxed);
+    let not_ready = begun.load(Relaxed);
     if not_ready != 0 {
         let term = progress.term.load(Relaxed);
         progress.record.name(term);
@@ -232,7 +232,7 @@ fn main() {
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {
-            let talk = Talk::started(not_ready, begun.known);
+            let talk = Talk::started(not_ready);
             let duty = Duty::new(who, Desks(desks.clone()), progress, talk);
             thread::spawn(move || duty.run(stopped))
         });

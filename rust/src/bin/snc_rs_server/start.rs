@@ -39,15 +39,6 @@ macro_rules! stop {
     }};
 }
 
-/// What the witnesses hold for this process when it begins to serve.
-#[derive(Default)]
-pub struct Begun {
-    /// The newest version that they answered.
-    pub known: u64,
-    /// That of the NOT READY recorded for this start; 0: none.
-    pub not_ready: AtomicU64,
-}
-
 fn hex(uuid: &[u8; 16]) -> String {
     uuid.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -180,8 +171,9 @@ fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
     flags.seed_from = Some(to.seed);
 }
 
-/// Decides how this node starts, and has `cfg` ask what can only be asked once the log is read.
-pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<Begun> {
+/// Decides how this node starts, and has `cfg` ask what can only be asked once the log is read. The version of the NOT
+/// READY that is then recorded for this start; 0: none.
+pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<AtomicU64> {
     let dir = flags.data_dir.clone();
     let watched = !who.all.is_empty();
     if let Some(at) = dir.as_ref().map(|d| d.join("ha-hold")).filter(|p| watched && p.exists()) {
@@ -199,7 +191,6 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<B
     {
         rejoin(flags, to, who);
     }
-    let mut begun = Begun::default();
     let mut compares = false;
     let mut request = None;
     match (&dir, flags.standby) {
@@ -243,7 +234,6 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<B
                             n.term
                         );
                     }
-                    begun.known = n.version;
                     request = Some(format!("NOTREADY {} {} after={}\n", n.space, n.term, n.version));
                 }
             }
@@ -263,7 +253,7 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<B
              witnesses' record; refused"
         );
     }
-    let begun = Arc::new(begun);
+    let begun = Arc::new(AtomicU64::new(0));
     if let Some(dir) = dir.filter(|_| compares) {
         let (all, resume, begun) = (who.all.clone(), flags.resume.is_some(), begun.clone());
         let debug = |k| flags.debug_admin && std::env::var_os(k).is_some();
@@ -346,7 +336,7 @@ fn compared(
     request: Option<&str>,
     resume: bool,
     hooks: &Hooks,
-    begun: &Begun,
+    begun: &AtomicU64,
 ) {
     // Only one names the version, so any witness that answers may record it.
     let not_ready = || {
@@ -401,7 +391,7 @@ fn compared(
         let said = if said.is_empty() { "no witness answered" } else { &said };
         stop!(status, "restart: NOT READY not recorded ({said}); not starting");
     };
-    begun.not_ready.store(v, Relaxed);
+    begun.store(v, Relaxed);
     say(format_args!("witness: recorded NOT READY (this primary started) at v={v}"));
 }
 

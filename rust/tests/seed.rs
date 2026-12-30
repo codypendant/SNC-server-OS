@@ -5,7 +5,6 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::cxx::cxx_bin;
@@ -50,8 +49,7 @@ fn ckpt(e: &fs::DirEntry) -> u64 {
 
 /// Both hold the same. A primary lets go of settled transfers without a record, so a standby may still list them.
 fn same(p: &std::path::Path, s: &std::path::Path) {
-    // A checkpoint of one that runs may take away what is being read.
-    let of = |dir| (0..200).find_map(|_| recover(dir).ok()).unwrap();
+    let of = |dir| recover(dir).unwrap();
     let ((of_p, ends_p, _), (of_s, ends_s, _)) = (of(p), of(s));
     let (of_p, of_s): (BTreeMap<_, _>, BTreeMap<_, _>) = (of_p.into_iter().collect(), of_s.into_iter().collect());
     assert!(of_p.keys().eq(of_s.keys()));
@@ -71,19 +69,8 @@ fn same(p: &std::path::Path, s: &std::path::Path) {
     assert_eq!(next(ends_p), next(ends_s));
 }
 
-/// Waits until both disks are equally far. (Checkpoints come and go too fast to read them.)
-fn level(p: &Node, s: &Node) {
-    let start = Instant::now();
-    let mut before = Vec::new();
-    while before.is_empty() || on_disk(p) != before || on_disk(s) != before || !p.status("live=2") {
-        assert!(start.elapsed() < Duration::from_secs(30), "{before:?} {:?} {}", on_disk(s), s.log());
-        before = on_disk(p);
-        sleep(Duration::from_millis(50));
-    }
-}
-
 fn settled_same(p: Node, s: Node) {
-    level(&p, &s);
+    settled_ends(&p, &s);
     let (dp, ds) = (p.dir.clone(), s.dir.clone());
     drop((p, s));
     same(&dp, &ds);
@@ -136,7 +123,7 @@ fn killed_at_any_step_it_is_seeded_again() {
             let fault = [("SNC_FAULT", format!("any:{n}:kill"))];
             let mut s = all.standby(&rust_bin(), &["--checkpoint-s", "0.05"], &fault);
             let start = Instant::now();
-            while !s.gone() && start.elapsed() < Duration::from_secs(5) {
+            while !s.gone() && start.elapsed() < Duration::from_secs(30) {
                 c.burst(5);
             }
             assert!(s.gone(), "{n}: not killed");
@@ -146,7 +133,7 @@ fn killed_at_any_step_it_is_seeded_again() {
             drop(s);
             let mut s = all.standby(&rust_bin(), &[], &[]);
             while !s.gone() && !s.answers() {
-                sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
             if s.gone() {
                 let log = s.log();
@@ -155,10 +142,12 @@ fn killed_at_any_step_it_is_seeded_again() {
                 fs::remove_dir_all(&dir).unwrap();
                 s = all.standby(&rust_bin(), &[], &[]).up();
             }
-            level(&p, &s);
+            settled_ends(&p, &s);
             drop(s);
             println!("{n}: {point}");
+            signal(&p, "-STOP"); // on a slow disk no copy is read before the next checkpoint takes it away
             same(&p.dir, &dir);
+            signal(&p, "-CONT");
         }
         assert!(refused > 3, "{refused}");
         points

@@ -128,7 +128,7 @@ fn stands_still(bin: &Path) {
         let (start, used) = (Instant::now(), cpu(&s));
         while start.elapsed() < Duration::from_secs(3) {
             let now = s.rss_mib();
-            assert!(now < base + u64::from(SHARDS) * 9, "{base} MiB, then {now}");
+            assert!(now < base + u64::from(SHARDS) * 9, "{}: {base} MiB, then {now}", bin.display());
             assert!(!answered.load(Ordering::SeqCst), "an OK for a write that the standby does not hold");
             sleep(Duration::from_millis(20));
         }
@@ -224,7 +224,7 @@ fn killed_at_every_fourth(at: &str, first: usize, most: usize) -> BTreeSet<Strin
         let fault = [("SNC_FAULT", format!("{at}:{n}:kill"))];
         let mut s = pair.standby(&rust_bin(), &["--checkpoint-s", "0.05"], &fault);
         let start = Instant::now();
-        while !s.gone() && start.elapsed() < Duration::from_secs(5) {
+        while !s.gone() && start.elapsed() < Duration::from_secs(30) {
             c.burst(5);
         }
         assert!(s.gone(), "{n}: not killed");

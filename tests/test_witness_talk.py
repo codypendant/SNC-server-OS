@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -170,6 +171,7 @@ def case_unnamed(work, auth):
     time.sleep(0.4)
     assert once(p, OPEN)[0] == STALE and p.status()["achievable"] == "wait"
     r.primary = 0
+    assert p.text().count("is not on record yet") == 1, p.text()
     prints(p, r"recorded NOT READY \(this primary started\) at v=\d+")
     assert once(p, OPEN)[0] == OK
     prints(p, r"standby back in sync \(READY after v=\d+\)")
@@ -217,6 +219,32 @@ def case_lease(work, auth):
     assert pl.answered(waiting)[0] == OK
     prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
     assert once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK
+    stop()
+    return p
+
+
+def case_short(work, auth):
+    """It is ready only while its standby holds all that its own disk does, and lets it serve."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000")
+    ready = lambda: [l for l in p.w.lines() if l.startswith("READY")]
+    n = p.linked()
+    s = p.ask(OPEN)
+    last = pl.end_of_log(p)
+    n.until(last, ack=False)  # its pings are answered
+    for _ in range(3):
+        kind, at, _, _ = n.frame()
+        assert kind == pl.PING
+        n.ack(0, at)
+    assert pl.waits(s) and not ready(), ready()
+    n.s.close()
+    time.sleep(1)
+    n = p.fresh(next_lsn=last + 1, crc=n.log[-1][1])
+    assert pl.answered(s)[0] == OK
+    time.sleep(0.4)
+    assert not ready(), ready()
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
     stop()
     return p
 
@@ -327,6 +355,36 @@ def case_regressed(work, auth):
     return p
 
 
+def case_one_of_two(work, auth):
+    """One shard whose standby is behind, away or lost something is enough."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000", shards=2)
+    stop, n = keeps(p, p.linked(0)), p.linked(1)
+    s = p.ask(OPEN, shard=1)
+    last = pl.end_of_log(p, 1)
+    n.until(last, ack=False)
+    for _ in range(3):
+        kind, at, _, _ = n.frame()
+        assert kind == pl.PING
+        n.ack(0, at)
+    assert pl.waits(s) and not [l for l in p.w.lines() if l.startswith("READY")]
+    n.ack(last)
+    assert pl.answered(s)[0] == OK
+    also = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    also()
+    n.s.close()
+    n = p.fresh(shard=1)
+    prints(p, r"recorded NOT READY \(the standby lost acknowledged records\) at v=\d+")
+    also = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    also()
+    n.s.close()
+    prints(p, "NOT READY recorded; writes wait for the standby")
+    stop()
+    return p
+
+
 def case_seed(work, auth):
     """A seed waits for NOT READY; a standby that has only a part of it is never promoted."""
     r, port = Record(), free_ports(1)[0]
@@ -350,6 +408,11 @@ def case_seed(work, auth):
     while (got := seed())[1] == 3:  # READY again meanwhile, as this standby is still there
         time.sleep(0.02)
     assert got[1] == 0
+    got[0].close()
+    prints(p, r"standby back in sync \(READY after v=\d+\)", p.text().count("(a seed is asked for)") + 1)
+    asked = len(p.w.asked)
+    time.sleep(1)
+    assert all(l.startswith("SLOT") for l in p.w.lines()[asked:]), "NOT READY once for each time that a seed is asked for"
     stop()
     return p
 
@@ -400,9 +463,10 @@ def case_most(work, auth):
 
 
 def case_older(work, auth):
-    """A witness of an older build is passed over, and it says so once."""
+    """A witness of an older build is passed over, and it says so once; so is one that does not answer."""
     r = Record()
-    p = primary(work, auth, [lambda line: "NO unknown request" if not line.startswith("SLOT") else r.slot(), r], learned=False)
+    p = primary(work, auth, [lambda line: "NO unknown request" if not line.startswith("SLOT") else r.slot(), lambda _: None, r],
+                learned=False)
     r.space = p.uuid
     stop = keeps(p, p.linked())
     prints(p, r"standby back in sync \(READY after v=\d+\)")
@@ -413,6 +477,45 @@ def case_older(work, auth):
     return p
 
 
+def case_told_once(work, auth):
+    """Refused by the witnesses while its standby is away, it asks on and says so once, each time that it is away."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    for times in (1, 2):
+        stop = keeps(p, n)
+        prints(p, r"standby back in sync \(READY after v=\d+\)", times)
+        r.instead = {"NOTREADY": "NO quorum"}
+        stop()
+        n.s.close()
+        asked = lambda: sum(l.startswith("NOTREADY") for l in p.w.lines())
+        was = asked()
+        fc.wait(lambda: asked() > was + 3, "it asks on")
+        assert p.text().count("durable writes wait") == times, p.text()
+        r.instead = {}
+        prints(p, "NOT READY recorded; writes wait for the standby", times)
+        n = p.fresh()
+    return p
+
+
+def case_flags(work, auth):
+    """What cannot work with witnesses is refused, and makes nothing."""
+    d = f"{work}/none"
+    base = ["--shards", "1", "--port", "1", "--data-dir", d, *auth.args]
+    w, pair = ["--witness", "127.0.0.1:9"], ["--replica-of", "127.0.0.1:9"]
+    for args, why in [
+            (w, "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without "
+                "it the node would acknowledge writes that no other node holds (TC-4)"),
+            (w + pair + ["--async-replica"], "snc_server: --async-replica with --witness: the witnesses would promote a "
+                                             "standby that lacks acknowledged writes (AFR-R-10)"),
+            (w + pair + ["--host", "0.0.0.0"], "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, "
+                                               "the address the witnesses dial this node's admin port at"),
+            *((["--witness", x] + pair, "--witness takes [NAME@]HOST:PORT[,...]") for x in ("", "127.0.0.1", "127.0.0.1:x")),
+    ]:
+        e = subprocess.run([f"{BUILD}/snc_server", *base, *args], capture_output=True, text=True, timeout=20)
+        assert e.returncode == 2 and why in e.stderr + e.stdout and not os.path.exists(d), (args, e)
+
+
 def main():
     for name in sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]:
         case = globals()[f"case_{name}"]
@@ -420,7 +523,7 @@ def main():
         auth = witness_state.Authority(BUILD, work)
         try:
             p = case(work, auth)
-            assert p.proc.poll() is None, p.text()
+            assert p is None or p.proc.poll() is None, p.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             while pl.nodes:

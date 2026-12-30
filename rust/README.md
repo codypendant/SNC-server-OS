@@ -86,7 +86,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
   `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
   `E_STANDBY`. A newer term it takes on: the superblock names it, and every shard has left the older primary, before
-  any answers the new one (AFR-R-60). Not built yet: witnesses.
+  any answers the new one (AFR-R-60).
 - **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
   as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
   `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
@@ -109,6 +109,13 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   anybody; a write needs both copies in either case. It says READY once every shard's standby holds all, naming the
   NOT READY that this follows. What it asks next is a function without a clock or a socket, tried in every order against
   a model of the rest (`src/readiness/model.rs`, 11 million states; `tests/test_witness_talk.py` for the process).
+- **Guarded promotion**: a witness promotes only a standby whose primary has just shown that it lacks nothing and holds the
+  same (`proven` of STATUS), and names both ends; `FORCE` leaves the proof out (`docs/SYNC_READINESS.md`).
+- **How a node starts** (`src/bin/snc_rs_server/start.rs`, `docs/AFR_RESTART_YIELD_BUILD_PLAN.md`): with witnesses their
+  record says who is primary, and without a majority of them nobody starts. A primary asks its standby before it serves,
+  and gives way if that holds more or something else (`ha-hold`). `--rejoin` moves this node's data aside and seeds it from
+  the other node, only when that is the primary of this very space. `--resume-single-copy TERM` lets a primary serve
+  alone. The exit statuses are those of C++, as are their texts (`tests/test_starts.py`).
 - **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
   goes on alone only once that leave is over.
 
@@ -179,7 +186,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: --witness is not built yet: needs witnesses`.
+  status): `snc_rs_server: --control is not built yet: needs clusters`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
