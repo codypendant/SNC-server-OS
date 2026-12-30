@@ -413,11 +413,23 @@ def case_unknown(work, auth):
 
 
 def case_half(work, auth):
-    """A frame that ends inside an atomic group ends the link, not the standby."""
+    """Of a group with anything wrong in it nothing is taken, and the standby goes on; a group has at most 4 records."""
     n = Standby(work, auth)
     s, _ = n.connect()
-    s.sendall(frame(record(1, CREATE), record(2, version=2, more=True)))
-    assert closed(s) and n.connect()[1] == (0, 2)
+    s.sendall(frame(record(1, CREATE)))
+    acked(s, 1)
+    good, broken = record(2, version=2, more=True), bytearray(record(3, version=3))
+    broken[80] ^= 1
+    for group in [good, good + bytes(broken), good + record(4, version=3), good + record(2, version=3),
+                  b"".join(record(i, version=i, more=i < 6) for i in range(2, 7))]:
+        s, got = n.connect()
+        assert got == (0, 2), got
+        s.sendall(frame(group))
+        assert closed(s)
+    s, got = n.connect()
+    assert got == (0, 2), got
+    s.sendall(frame(b"".join(record(i, version=i, more=i < 5) for i in range(2, 6))))
+    acked(s, 5)
     return n
 
 
