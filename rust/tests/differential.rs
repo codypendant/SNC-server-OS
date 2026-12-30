@@ -1155,41 +1155,37 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
     for bin in [&*cxx, Path::new(RUST)] {
         let name = bin.display();
         let slow = preloaded(w.path(), "slow_sync.c", bin);
-        for (round, (target, oldest, wanted)) in [
+        for (round, (flags, wanted)) in [
             (
-                "20000",
-                "30000",
+                "--ckpt-window 2 --ckpt-target-ms 20000 --ckpt-max-age-ms 30000",
                 "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting=1 GAUGES.syncs_inflight=1 \
                  GAUGES.sync_tokens_active_peak=1 GAUGES.syncs_inflight_peak=1 GAUGES.s1.ckpt_sync_state=1 \
                  GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards \
                  HEALTH.ckpt=commit HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 \
                  HEALTH.ckpt_sync_waiting=1 HEALTH.ckpt_slow_shard=0 HEALTH.ckpt_slow_shard=1 \
                  HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain HEALTH.ckpt_slow_phase=sync \
+                 HEALTH.ckpt_slow_phase=durable_wait GAUGES.s1.ckpt_phase_name=durable_wait GAUGES.s1.ckpt_walk_budget_ns \
                  HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=token HEALTH.ckpt_slow_sync=syncing \
                  RESOURCES.ckpt_running=1",
             ),
             (
-                "1",
-                "20",
-                "GAUGES.s1.ckpt_pressure=1 GAUGES.s1.ckpt_past_target=1 HEALTH.ckpt_state=warn \
+                "--ckpt-window 2 --ckpt-target-ms 1 --ckpt-max-age-ms 20",
+                "GAUGES.s1.ckpt_pressure=1 GAUGES.s1.ckpt_past_target=1 GAUGES.s1.ckpt_catchup_steps HEALTH.ckpt_state=warn \
                  HEALTH.ckpt_state=degraded HEALTH.ckpt_past_target=1 HEALTH.ckpt_catchup=1",
             ),
+            // Two buffers of 1 MiB (3,972 accounts) and a short one, of which one may be on its way. Each turn walks until the window stops it.
+            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1"),
         ]
         .into_iter()
         .enumerate()
         {
-            let flags =
-                "--checkpoint-s 0.02 --ckpt-window 2 --ckpt-sync-tokens 1 --ckpt-target-ms T --ckpt-max-age-ms M";
-            let flags: Vec<_> = flags
-                .split(' ')
-                .map(|f| [("T", target), ("M", oldest)].iter().find(|x| x.0 == f).map_or(f, |x| x.1))
-                .collect();
+            let flags: Vec<_> = "--checkpoint-s 0.02 --ckpt-sync-tokens 1".split(' ').chain(flags.split(' ')).collect();
             let dir = w.path().join(bin.file_name().unwrap()).with_extension(round.to_string());
             let mut e = Client::start_with(&slow, &dir, &auth, 2, &flags);
             let late = round == 1;
-            for i in 0..if late { 20 } else { 4 } {
+            for i in 0..[1000, 5000, 8050][round] / 50 * 2 {
                 e.entry = i % 2;
-                let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 500], &create_args(1, 1, b"a@b", b"n"));
+                let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 50], &create_args(1, 1, b"a@b", b"n"));
                 assert!(made.iter().all(|m| m.1 == 0), "{made:?}");
             }
             let mut wanted: HashSet<_> = wanted.split_whitespace().collect();
@@ -1200,8 +1196,11 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                     e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 10], &create_args(1, 1, b"a@b", b"n"));
                 }
                 for line in ["GAUGES", "HEALTH", "RESOURCES"] {
-                    let said: HashSet<_> = e.facts(line).into_iter().map(|(k, v)| format!("{line}.{k}={v}")).collect();
-                    wanted.retain(|w| !said.contains(*w));
+                    let facts: HashMap<_, _> = e.facts(line).into_iter().map(|(k, v)| (format!("{line}.{k}"), v)).collect();
+                    wanted.retain(|w| match w.split_once('=') {
+                        Some((k, v)) => facts.get(k).is_none_or(|is| is != v),
+                        None => facts.get(*w).is_none_or(|is| is == "0"),
+                    });
                 }
                 assert!(begun.elapsed() < Duration::from_secs(120), "{name} never showed {wanted:?}");
             }
