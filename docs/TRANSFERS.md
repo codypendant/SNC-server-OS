@@ -124,8 +124,9 @@ comes back and B's resume sends `query`, which ends in `forget` again.
   rejects with `kAppBusy` past that). Inbox entries are bounded by the
   senders' outboxes.
 - An account with entries cannot be deleted.
-- A deposit, a credit or an incoming transfer must leave room for every refund that may still come, else it answers
-  `kAppOverflow`. An account that an older server let grow fuller keeps the entry of a refund that does not fit; a
+- A deposit, a credit or an incoming transfer must leave room for every refund that may still come. Else a deposit or a
+  transfer from an account of the same shard answers `kAppOverflow`; a credit from another shard is refused, and its
+  sender is refunded. An account that an older server let grow fuller keeps the entry of a refund that does not fit; a
   line in the log says so, and a start after a withdrawal pays it.
 - Three WAL records and three messages per transfer when A and B are on
   different shards (transfer, credit and settle records; credit, settle
