@@ -23,7 +23,7 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"), ("--standby-reads", true, "standby reads"),
-    ("--seed-port", true, "seeding"), ("--seed-from", true, "seeding"), ("--rejoin", true, "seeding"),
+    ("--rejoin", true, "seeding"),
     ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
     ("--resume-single-copy", true, "witnesses"),
     ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
@@ -66,6 +66,10 @@ pub struct Flags {
     pub standby_host_given: bool,
     /// Its standby, with --replica-of. The CPUs are to be filled in.
     pub replica: Option<Replica>,
+    /// Where it sends its checkpoint from; 0: nowhere.
+    pub seed_port: u16,
+    /// HOST:PORT that an empty directory is seeded from.
+    pub seed_from: Option<String>,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
     /// How long a record waits for others before its flush.
@@ -115,6 +119,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         standby_host: Ipv4Addr::LOCALHOST,
         standby_host_given: false,
         replica: None,
+        seed_port: 0,
+        seed_from: None,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
@@ -231,6 +237,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--standby" => f.standby = Some(leading_number(&val()) as u16),
             "--standby-host" => standby_host = Some(val()),
+            "--seed-port" => f.seed_port = leading_number(&val()) as u16,
+            "--seed-from" => {
+                let at = val();
+                f.seed_from = Some(at.split_once('@').map_or(at.as_str(), |(_, at)| at).into()).filter(|a: &String| !a.is_empty());
+            }
             "--replica-of" => {
                 let at = val();
                 let at = at.split_once('@').map_or(at.as_str(), |(_, at)| at);

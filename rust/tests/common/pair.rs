@@ -48,7 +48,7 @@ impl Node {
 
     pub fn up(mut self) -> Node {
         for _ in 0..800 {
-            if TcpStream::connect(("127.0.0.1", self.port + SHARDS)).is_ok() {
+            if self.answers() {
                 return self;
             }
             assert!(!self.gone(), "{}", self.log());
@@ -64,6 +64,11 @@ impl Node {
 
     pub fn gone(&mut self) -> bool {
         self.child.try_wait().unwrap().is_some()
+    }
+
+    /// It answers.
+    pub fn answers(&self) -> bool {
+        TcpStream::connect(("127.0.0.1", self.port + SHARDS)).is_ok()
     }
 
     pub fn log(&self) -> String {
@@ -120,7 +125,8 @@ impl Pair {
     }
 
     pub fn standby(&self, bin: &Path, flags: &[&str], env: &[(&str, String)]) -> Node {
-        let uuid = recover(&self.work.path().join("p")).unwrap().2.uuid;
+        // A checkpoint may take away what is being read.
+        let uuid = (0..100).find_map(|_| recover(&self.work.path().join("p")).ok()).unwrap().2.uuid;
         let (links, uuid) = (self.links.to_string(), uuid.iter().map(|b| format!("{b:02x}")).collect::<String>());
         let all = [&["--standby", &links, "--space-uuid", &uuid][..], flags].concat();
         Node::spawn(bin, &self.work.path().join("s"), self.ports[1], &self.auth, &all, env)

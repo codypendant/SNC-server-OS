@@ -15,6 +15,7 @@ use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
 use crate::part::{PartFile, SyncTokens};
+use crate::seed::{Kept, Seeds};
 use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
@@ -43,7 +44,7 @@ pub struct Manifest {
     pub parts: Vec<Part>,
 }
 
-fn dir_of(dir: &Path, seq: u64) -> PathBuf {
+pub(crate) fn dir_of(dir: &Path, seq: u64) -> PathBuf {
     dir.join("ckpt").join(format!("{seq:016x}"))
 }
 
@@ -228,6 +229,9 @@ pub struct Progress {
     pub start_lsn: Vec<AtomicU64>,
     /// Of each stream, the first LSN that a standby may still want; `u64::MAX` for none.
     pub(crate) keep: Vec<AtomicU64>,
+    /// What the standby that is linked has shown to hold; 0 without one.
+    pub(crate) held: Vec<AtomicU64>,
+    pub(crate) seeds: Seeds,
     /// This primary was replaced.
     pub fenced: AtomicBool,
     /// Shards whose standby has not yet shown to hold what this start recovered.
@@ -239,9 +243,10 @@ pub struct Progress {
 
 impl Progress {
     pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32) -> Progress {
-        let keep = start_lsn.iter().map(|_| u64::MAX.into()).collect();
+        let of_each = |n: u64| start_lsn.iter().map(|_| n.into()).collect();
+        let (keep, held) = (of_each(u64::MAX), of_each(0));
         let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
-        Progress { start_lsn, keep, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+        Progress { start_lsn, keep, held, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
     }
 
     fn began(&self, seq: u64, at: u64) {
@@ -300,18 +305,20 @@ fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, parts: &mut [
 const KEPT: usize = ((16 << 30) / DEFAULT_SEGMENT_BYTES) as usize;
 
 /// Only then go the older one and the log segments below this one's start (C10), which are counted.
-fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done], keep: &[AtomicU64]) -> io::Result<u64> {
+fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done], kept: &Kept) -> io::Result<u64> {
     let all = dir.join("ckpt");
     for e in fs::read_dir(&all)? {
         let name = e?.file_name();
         let seq = name.to_str().and_then(|n| u64::from_str_radix(n, 16).ok());
-        if seq.is_some_and(|q| q < sb.active_ckpt && dir_of(dir, q) == all.join(&name)) {
+        if seq.is_some_and(|q| {
+            q < sb.active_ckpt && dir_of(dir, q) == all.join(&name) && !kept.checkpoints.contains(&q)
+        }) {
             // One that stays is tried again next time.
             let _ = fault("ckpt-remove").and_then(|_| fs::remove_dir_all(all.join(name)));
         }
     }
     sync_dir(&all)?;
-    let keep = |s: u16| (keep.get(usize::from(s)).map_or(u64::MAX, |k| k.load(Relaxed)), KEPT);
+    let keep = |s: u16| (kept.log.get(usize::from(s)).copied().unwrap_or(u64::MAX), KEPT);
     parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, keep(d.stream), false)).sum()
 }
 
@@ -321,7 +328,7 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
     let files: Vec<PartFile> = (0..shards).map(|s| PartFile::new(&at, s)).collect();
     let mut parts: Vec<Done> = (0..).zip(files).map(|(s, f)| f.empty(&at, s)).collect();
     commit(dir, sb, 1, &at, &mut parts)?;
-    reclaim(dir, sb, &parts, &[]).map(drop)
+    reclaim(dir, sb, &parts, &Kept::default()).map(drop)
 }
 
 /// Takes the checkpoints of a space that is open: the one writer of its superblock.
@@ -371,7 +378,8 @@ impl Checkpointer {
         t[2] = now_ns();
         parts.iter().zip(&p.start_lsn).for_each(|(d, l)| l.store(d.start_lsn, Relaxed));
         p.phase.store(3, Relaxed);
-        let deleted = reclaim(&self.dir, &self.sb, &parts, &p.keep).unwrap_or_else(|e| fatal("checkpoint", e));
+        let kept = p.seeds.committed(self.sb, &p.keep, &p.held);
+        let deleted = reclaim(&self.dir, &self.sb, &parts, &kept).unwrap_or_else(|e| fatal("checkpoint", e));
         t[3] = now_ns();
         p.ended(t);
         (parts.iter().map(|d| d.part.objects).sum(), deleted)

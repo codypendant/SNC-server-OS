@@ -18,6 +18,7 @@ pub mod pacer;
 mod part;
 mod replica;
 pub mod ring;
+mod seed;
 mod sender;
 mod session;
 mod shard;
