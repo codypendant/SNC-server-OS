@@ -163,7 +163,7 @@ def case_kept(work, auth):
     # A standby made of it asks for the log from there, although a later seed was cut short.
     later = request(p.seeds, p.uuid, p.authority)
     later[0].close()
-    while checkpoints(p.dir)[-1] <= later[1].seq:
+    while checkpoints(p.dir)[-1] < later[1].seq + 2:
         assert pl.answered(p.ask(OPEN))[0] == pl.OK
     n = p.fresh(next_lsn=end + 1)
     if not pl.rust():  # what the one before had counts for this one too

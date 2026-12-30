@@ -37,6 +37,11 @@ bool debug_paused() { return g_debug_pause.load(std::memory_order_relaxed); }
 namespace {
 
 constexpr u64 kRetryNs = 100'000'000;  // reconnect every 100 ms
+// The largest group the engine writes has 3 records. A larger one needs a higher limit on every standby first.
+constexpr u32 kGroupRecords = 4;
+constexpr std::size_t kReceiveBuffer = 5u << 20;  // room for the largest group
+constexpr std::size_t kReceiveTurn = 1u << 20;    // read in one poll
+static_assert(kReceiveBuffer >= kGroupRecords * (sizeof(WalRecord) + kMaxPayload + 7));
 
 void set_nonblock(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK); }
 
@@ -803,7 +808,7 @@ Receiver::Receiver(const Config& cfg, Apply apply, void* ctx)
   }
   set_nonblock(listen_);
   watch(cfg_.epoll_fd, listen_);
-  in_.resize(4u << 20);
+  in_.resize(kReceiveBuffer);
 }
 
 Receiver::~Receiver() {
@@ -821,7 +826,7 @@ void Receiver::drop() {
   if (conn_ >= 0) tls::close(conn_);
   conn_ = -1;
   greeted_ = false;
-  in_len_ = 0;
+  in_off_ = in_len_ = left_ = 0;
   out_.clear();
   lease_until_ = 0;
   lease_sent_ = 0;
@@ -981,6 +986,75 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
   return did;
 }
 
+// The size of the atomic group at the start of `p`; 0: it is not all here; -1: it is none. Of its frame, `left` bytes
+// are to come and `avail` of them are here.
+static i64 check_group(const u8* p, std::size_t avail, std::size_t left) {
+  std::size_t at = 0;
+  WalRecord r;
+  for (u32 n = 1;; ++n) {
+    if (n > kGroupRecords || left - at < sizeof(r)) return -1;
+    if (avail < at + sizeof(r)) return 0;
+    std::memcpy(&r, p + at, sizeof(r));
+    if (r.payload_len > kMaxPayload || r.total_len != record_size(r.payload_len) || r.total_len > left - at) return -1;
+    at += r.total_len;
+    if ((r.flags & kRecGroupNext) == 0) break;
+  }
+  if (avail < at) return 0;
+  // All of it before any is applied.
+  u64 lsn = 0;
+  for (std::size_t o = 0; o < at; o += r.total_len) {
+    if (check_record(p + o, at - o) == 0) return -1;
+    std::memcpy(&r, p + o, sizeof(r));
+    if (o != 0 && r.lsn != lsn + 1) return -1;
+    lsn = r.lsn;
+  }
+  return static_cast<i64>(at);
+}
+
+bool Receiver::take(u64 durable_lsn) {
+  while (true) {
+    const u8* p = in_.data() + in_off_;
+    const std::size_t here = in_len_ - in_off_;
+    if (left_ != 0) {
+      if (full()) return true;
+      const i64 n = check_group(p, std::min(here, left_), left_);
+      if (n <= 0) return n == 0;
+      for (i64 at = 0; at < n; ++stats_.records) {
+        if (!apply_(ctx_, p + at)) return false;
+        WalRecord r;
+        std::memcpy(&r, p + at, sizeof(r));
+        at += r.total_len;
+      }
+      in_off_ += static_cast<std::size_t>(n);
+      left_ -= static_cast<std::size_t>(n);
+      continue;
+    }
+    RecordsHeader h;
+    if (here < sizeof(h)) return true;
+    std::memcpy(&h, p, sizeof(h));
+    in_off_ += sizeof(h);
+    if (h.kind == kFrameRecords) {
+      left_ = h.len;
+      ++stats_.frames;
+      continue;
+    }
+    if (h.len != 0) return false;
+    if (h.kind == kFramePing) {
+      // From processing: the poll's now_ns may predate the ping's arrival.
+      if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
+      ping_ts_ = std::max(ping_ts_, h.first_lsn);
+    } else if (h.kind == kFrameProven) {
+      if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
+    } else if (h.kind == kFrameLease) {
+      // Our request sent at first_lsn was granted; keep a 10% margin for
+      // the two clocks' rates.
+      if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
+    } else {
+      return false;
+    }
+  }
+}
+
 bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
   bool did = serve_pending(next_lsn, tail_crc, now_ns);
   sockaddr_in peer{};
@@ -1003,18 +1077,6 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     did |= serve_pending(next_lsn, tail_crc, now_ns);
   }
   if (conn_ < 0) return did;
-  // Read.
-  while (true) {
-    if (in_len_ == in_.size()) in_.resize(in_.size() * 2);
-    ssize_t r = tls::recv(conn_, in_.data() + in_len_, in_.size() - in_len_);
-    if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-      drop();
-      return true;
-    }
-    if (r < 0) break;
-    in_len_ += static_cast<std::size_t>(r);
-    did = true;
-  }
   if (!greeted_) {
     // The answer tells the primary this standby holds everything below
     // next_lsn, and the primary counts that as acknowledged (client OKs,
@@ -1031,54 +1093,29 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     greeted_ = true;
     acked_ = next_lsn - 1;
   }
-  // Apply whole frames only, so an atomic group never splits.
-  std::size_t off = 0;
-  while (in_len_ - off >= sizeof(RecordsHeader)) {
-    RecordsHeader h;
-    std::memcpy(&h, in_.data() + off, sizeof(h));
-    if (in_len_ - off < sizeof(h) + h.len) break;
-    if (h.kind == kFramePing) {
-      // From processing: now_ns may predate the ping's arrival.
-      if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
-      ping_ts_ = std::max(ping_ts_, h.first_lsn);
-      off += sizeof(h) + h.len;
-      continue;
+  // What the full log left here first, then what has come.
+  bool good = take(durable_lsn), ended = false;
+  if (good) {
+    std::memmove(in_.data(), in_.data() + in_off_, in_len_ - in_off_);
+    in_len_ -= in_off_;
+    in_off_ = 0;
+    for (const std::size_t end = std::min(in_len_ + kReceiveTurn, in_.size()); in_len_ < end;) {
+      const ssize_t r = tls::recv(conn_, in_.data() + in_len_, end - in_len_);
+      if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) ended = true;
+      if (r <= 0) break;
+      in_len_ += static_cast<std::size_t>(r);
+      did = true;
     }
-    if (h.kind == kFrameProven) {
-      if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
-      off += sizeof(h) + h.len;
-      continue;
-    }
-    if (h.kind == kFrameLease) {
-      // Our request sent at first_lsn was granted; keep a 10% margin for
-      // the two clocks' rates.
-      if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
-      off += sizeof(h) + h.len;
-      continue;
-    }
-    const u8* p = in_.data() + off + sizeof(h);
-    std::size_t at = 0;
-    while (at < h.len) {
-      u32 n = check_record(p + at, h.len - at);
-      if (n == 0 || !apply_(ctx_, p + at)) {
-        std::fprintf(stderr, "snc: standby shard %u: bad record from primary, dropping link\n",
-                     cfg_.shard);
-        drop();
-        return true;
-      }
-      at += n;
-      ++stats_.records;
-    }
-    ++stats_.frames;
-    off += sizeof(h) + h.len;
+    good = take(durable_lsn);
   }
-  if (off > 0) {
-    std::memmove(in_.data(), in_.data() + off, in_len_ - off);
-    in_len_ -= off;
+  if (!good) std::fprintf(stderr, "snc: standby shard %u: bad record from primary, dropping link\n", cfg_.shard);
+  if (!good || ended) {
+    drop();
+    return true;
   }
   // Ack what is durable here; ask for a lease at least 4 times per lease.
   const bool ask = cfg_.lease_ns != 0 && greeted_ && now_ns - lease_sent_ >= cfg_.lease_ns / 4;
-  if (durable_lsn > acked_ || ask || ping_ts_ != 0) {
+  if (out_.empty() && (durable_lsn > acked_ || ask || ping_ts_ != 0)) {
     Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
     ping_ts_ = 0;
     if (cfg_.lease_ns != 0 && greeted_) {
