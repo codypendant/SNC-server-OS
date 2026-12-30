@@ -7,6 +7,7 @@ Usage: test_standby_link.py BUILD [CASE...]
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -392,17 +393,21 @@ def case_disk(work, auth):
 
 
 def case_unknown(work, auth):
-    """A record this build does not know is never acknowledged and never stored: C++ stops, Rust ends the link."""
+    """A record of no known kind ends the link. An object that no type here can hold ends the server: nothing of it is
+    acknowledged or stored."""
     n = Standby(work, auth)
-    for what in [record(1, CREATE, type_id=777), record(1, 9), record(1, CREATE, payload=bytes(8))]:
+    name = "%016x-%016x" % struct.unpack("<QQ", oid(1))
+    for what, of in [(record(1, 9), None), (record(1, CREATE, type_id=777), 777),
+                     (record(1, CREATE, payload=bytes(8)), 256)]:
         s, got = n.connect()
         assert got == (0, 1), got
         s.sendall(frame(what))
         assert closed(s)
-        time.sleep(0.2)
-        if n.proc.poll() is not None:
-            assert "snc recovery: invalid object image for" in n.text(), n.text()
-        n.kill()
+        if of is None:
+            assert "bad record from primary, dropping link\n" in n.text() and n.ask("HEALTH")
+            continue
+        assert n.proc.wait(20) == -signal.SIGABRT
+        assert f"snc recovery: invalid object image for {name} (type {of})\n" in n.text(), n.text()
         n.start()
     return n
 

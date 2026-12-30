@@ -1133,15 +1133,14 @@ impl Shard {
             if le64(&rest[8..]) != lsn {
                 return Err(bad());
             }
-            let (r, _) = wal::decode(rest).filter(|(r, _)| r.rec_type != RecType::Image).ok_or_else(|| {
-                format!("the primary's record for LSN {lsn} has a type or flags this build does not read")
-            })?;
+            let (r, _) = wal::decode(rest).filter(|(r, _)| r.rec_type != RecType::Image).ok_or_else(bad)?;
             known(&r).and_then(|_| ckpt::check_owner(r.id, self.id, self.shards)).map_err(|e| match e {
                 OpenError::Unsupported(m) | OpenError::Storage(m) => m,
                 e => format!("{e:?}"),
             })?;
-            if r.rec_type != RecType::Delete {
-                check(&r)?;
+            if r.rec_type != RecType::Delete && check(&r).is_err() {
+                eprintln!("snc recovery: invalid object image for {} (type {})", r.id, r.type_id);
+                std::process::abort();
             }
             records.push(r);
             rest = &rest[size..];
