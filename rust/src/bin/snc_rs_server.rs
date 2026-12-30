@@ -77,7 +77,9 @@ fn main() {
         allow_unchecked: flags.placement_unchecked,
         io_fence_adopt: flags.io_fence_adopt,
         admission: flags.admission,
+        intake: flags.intake,
         ckpt: flags.ckpt,
+        rebind: flags.rebind,
         ..Config::default()
     };
     let notify = |s: u16| {
@@ -86,7 +88,7 @@ fn main() {
     };
     let opened = match dir {
         Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).map(|(c, all)| (Some(c), all)),
-        None => Shard::in_memory(&leases, flags.shards, flags.ckpt).map(|all| (None, all)),
+        None => Shard::in_memory(&leases, flags.shards, flags.ckpt, flags.intake).map(|all| (None, all)),
     };
     let (checkpointer, shards) = opened.unwrap_or_else(|e| refuse(e, dir));
     if let Some((took, remapped)) = checkpointer.as_ref().and_then(|c| Some((c.first?, c.remapped))) {

@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use snc_core::Progress;
 use snc_core::account::{self, balance};
+use snc_core::{Progress, trace};
 
 use crate::audit::{self, AuditDir};
 use crate::checkpoints::Timed;
@@ -32,6 +32,9 @@ const IDLE: Duration = Duration::from_secs(30);
 const IDLE_MAX: usize = 64;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
+
+/// An answer that took this long is traced (`SNC_TRACE`).
+const SLOW: Duration = Duration::from_millis(20);
 
 const STOPPING: &str = "NO stopping";
 
@@ -326,8 +329,13 @@ fn stray(s: &TcpStream) -> bool {
     waiting
 }
 
+fn ms(t: Duration) -> f64 {
+    t.as_secs_f64() * 1e3
+}
+
 impl Node {
     fn connection(&self, id: u64, s: &Arc<TcpStream>) {
+        let accepted = Instant::now();
         let line = read_line(s);
         let kept = self.half.leave(id);
         let _serving;
@@ -346,12 +354,13 @@ impl Node {
                 "NO keep full".into()
             }
             Line::Whole(line, _) => {
-                let (reply, serving) = self.answer(&String::from_utf8_lossy(&line));
+                let (reply, serving) = self.answer(&String::from_utf8_lossy(&line), accepted);
                 _serving = serving;
                 reply
             }
             Line::TooLong => "NO line too long".into(),
             Line::Late => {
+                trace::emit(format_args!("admin_read_fail read_ms={:.1}", ms(accepted.elapsed())));
                 self.timeouts.fetch_add(u64::from(kept), Relaxed);
                 return;
             }
@@ -368,6 +377,7 @@ impl Node {
         let ok = sent.is_ok();
         if let (true, Err(e)) = (self.out.leave(id), sent) {
             let late = matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+            trace::emit(format_args!("admin_write_{}", if late { "timeout" } else { "fail" }));
             if late { &self.write_timeouts } else { &self.write_failed }.fetch_add(1, Relaxed);
         }
         ok
@@ -421,7 +431,7 @@ impl Node {
                 }
             };
             let answer;
-            (answer, serving) = self.answer(&line);
+            (answer, serving) = self.answer(&line, Instant::now());
             reply = format!("{seq} {answer}");
             if stray(s) {
                 self.kept.proto.fetch_add(1, Relaxed);
@@ -430,13 +440,21 @@ impl Node {
         }
     }
 
-    fn answer(&self, line: &str) -> (String, Option<RwLockReadGuard<'_, ()>>) {
+    /// `since`: when the request came.
+    fn answer(&self, line: &str, since: Instant) -> (String, Option<RwLockReadGuard<'_, ()>>) {
         let (verb, arg) = line.split_once(' ').map_or((line, None), |(v, a)| (v, Some(a)));
-        match (verb, arg) {
-            ("HEALTH", None) => return (self.health(), None),
-            ("GAUGES", _) => return (self.gauges(arg.unwrap_or_default()), None),
-            ("DEBUG", Some(a)) if self.debug => return (self.debug(a), None),
-            _ => {}
+        let shown = line.chars().take(16).collect::<String>();
+        let inline = match (verb, arg) {
+            ("HEALTH", None) => Some(self.health()),
+            ("GAUGES", _) => Some(self.gauges(arg.unwrap_or_default())),
+            ("DEBUG", Some(a)) if self.debug => Some(self.debug(a)),
+            _ => None,
+        };
+        if let Some(reply) = inline {
+            if since.elapsed() >= SLOW {
+                trace::emit(format_args!("admin_inline_slow verb={shown} total_ms={}", since.elapsed().as_millis()));
+            }
+            return (reply, None);
         }
         let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
         // One place is kept for the request that has its turn.
@@ -447,14 +465,22 @@ impl Node {
         } else {
             self.queue_high.fetch_max(before.max(1), Relaxed);
             let _turn = self.turn.lock().unwrap();
-            match (verb, arg) {
+            let run = Instant::now();
+            let reply = match (verb, arg) {
                 _ if self.stopping.load(Relaxed) => STOPPING.into(),
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
                 ("PROMOTE", _) => "NO not a standby".into(),
                 _ => "NO unknown request".into(),
+            };
+            if since.elapsed() >= SLOW {
+                let (total, queue, run) = (ms(since.elapsed()), ms(run - since), ms(run.elapsed()));
+                trace::emit(format_args!(
+                    "admin_heavy_slow verb={shown} total_ms={total:.1} queue_ms={queue:.1} run_ms={run:.1}"
+                ));
             }
+            reply
         };
         self.queue.fetch_sub(1, Relaxed);
         (reply, Some(serving))
@@ -586,16 +612,17 @@ impl Node {
     }
 
     fn resources(&self) -> String {
-        let (mut heap, mut waiters, mut overflow, mut undurable) = (0, 0, 0, 0);
+        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log)
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, s.shard.intake_gauges().emits_now)
             });
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
             undurable += one.3;
+            emits += one.4;
         }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb = |key| -> i64 {
@@ -603,7 +630,7 @@ impl Node {
             line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
         };
         format!(
-            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight=0 emits_held=0 \
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
              repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
              disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
             kb("VmRSS:"),
@@ -613,7 +640,7 @@ impl Node {
         )
     }
 
-    /// The accounts served: how many and their total; with a name, each one's balance too, in that file.
+    /// The accounts served: how many, their total and what they have open; with a name, each one's balance too, in that file.
     fn audit(&self, name: &str) -> String {
         let to = match (&self.audit_dir, name) {
             (_, "") => None,
@@ -625,26 +652,28 @@ impl Node {
             (dir, _) => dir.as_ref(),
         };
         let list = to.is_some();
-        let (mut accounts, mut total, mut text) = (0u64, 0i64, String::new());
+        let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
-            let (n, sum, some) = d.ask(move |s| {
-                let (mut n, mut sum, mut text) = (0u64, 0i64, String::new());
+            let (n, sum, pending, some) = d.ask(move |s| {
+                let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
                     let cents = balance(&o.payload).0;
                     n += 1;
                     sum = sum.wrapping_add(cents);
+                    open += account::open_transfers(&o.payload);
                     if list {
                         let _ = writeln!(text, "{id} {cents}");
                     }
                 }
-                (n, sum, text)
+                (n, sum, open, text)
             });
             accounts += n;
             total = total.wrapping_add(sum);
+            open += pending;
             text += &some;
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} 0 1 0 0"),
+            Ok(()) => format!("AUDIT {accounts} {total} {open} 1 0 0"),
             Err(no) => no,
         }
     }

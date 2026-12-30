@@ -6,8 +6,7 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 (`docs/spec/`), not translated from the C++ engine, which is the behavioral reference.
 
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
-two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
-transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
+two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
 placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
@@ -37,6 +36,17 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 - **The index** (`src/index.rs`) finds accounts by email. Each shard keeps its part in memory and makes it again at start.
   The shard asked gathers all parts; a part waits until every change it reflects is durable, a removal too (AFR-R-36). With
   one part refused the lookup is refused, never answered in part.
+- **Transfers** (`src/followup.rs`, `docs/TRANSFERS.md`). Within a shard both accounts change in one atomic group. Between
+  shards the debit is on record in the source, and follow-ups credit the recipient and close the record, or refund it.
+  An op gets the second object, and returns at most one follow-up, by its type (`Apply::Pair`, `Apply::Reply`); one that
+  runs as a follow-up can only answer its source, and one that logs nothing can send nothing. A follow-up leaves for
+  another shard once all it reflects is durable, a refund for a deleted recipient too (S3-2). After a start the accounts with
+  something open send it again, 256 of them a turn.
+- **Limits on follow-ups** (`src/followup.rs`, `docs/FOLLOWUP_INTAKE_DESIGN.md`). A follow-up and its answers are one
+  exchange, of which one message exists at a time. A shard refuses a transfer that would begin one beyond 1,024 (X); has
+  at most 64 follow-ups at another that has not begun them (W); and runs them only while its log has room beyond what
+  clients may fill (H). While more than 1,024 wait on a shard, it takes no new change from any client. What C++ keeps in
+  counters both shards read, here goes along with the messages: how many were begun, and how many exchanges ended.
 - **Checkpoints** (`src/ckpt.rs`, `src/part.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so
   often. Each shard walks its objects between requests, and a thread per part writes, digests (our own XXH3-64,
   `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
@@ -81,7 +91,7 @@ Prior art consulted (FACT = primary source read; INF = our inference):
 
 ## Assumptions where the contract is open
 
-- A-1. Single node, single stream: no replication, terms, fencing or follow-ups. R2′, R9, D-06 untouched.
+- A-1. Single node, single stream: no replication, terms or fencing. R2′, R9, D-06 untouched.
 - A-2. The WAL v1 format and the spec's version rule are used as built; of the D-06 storage direction only the
   flush frames and the four-slot superblock are adopted, in both engines (AFR-D-02). Changing the format touches `src/wal.rs` and `src/space.rs` only.
 - A-3. `fdatasync` on an `O_DIRECT` file is the persistence boundary; FLUSH/FUA are honoured (FM-9 out of scope).
@@ -100,7 +110,6 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
-| D-5 | No transfers | accepted behavioral difference | later slices |
 | D-6 | `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
@@ -109,6 +118,9 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-12 | A directory without any checkpoint: C++ checkpoints and serves what its log holds; Rust refuses it unless its first start provably never finished (rule N) | accepted behavioral difference | rules E and L are the same in both (`tests/test_missing_log.py`) |
 | D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
+| D-14 | A received transfer whose source is deleted before a restart stays on record for good in C++, so that account can never be deleted | C++ defect, open | S3-5, proposed: the question after a start ends the record if the source is gone (`an_entry_whose_source_is_deleted_ends_in_rust`) |
+| D-15 | A deposit can fill a balance while a refund to it is under way; in C++ the refund then makes it negative | C++ defect, open | S3-6, proposed: a deposit or credit leaves room for every open refund, else the answer is overflow (`a_refund_still_fits_in_rust`). In a directory where C++ already let the balance fill, the refund stays open, a line in the log says so, and a start after a withdrawal pays it (`a_refund_without_room_from_cxx_is_neither_lost_nor_wrapped`) |
+| D-16 | Rust sent lookups, deletes, creates, transfers and requests with an expected version 32 to a ring slot, as C++ does only with small `EXEC`, so a stalled shard's asker refused later | closed | each takes a slot of its own, and both refuse the same number (`refused_repeats_and_lookups_are_counted_as_in_the_cxx_engine`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -144,6 +156,11 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
   `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
+- `--rebind-authority OLD:NEW@F` as in C++ (`docs/AFR_AUTHORITY_REFOUND.md` 4.2): only a directory of OLD, only when F is above every
+  ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A directory with C++'s
+  `lease_authority` file is refused until the authority itself is built.
+- `SNC_TRACE=1` writes C++'s lines for long turns and slow admin answers (`docs/TRACING.md`).
+- Backup and restore: a copy of a stopped directory starts on either engine, and `docs/BACKUP_RESTORE.md` applies as it stands.
 
 - A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
   `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks
@@ -164,7 +181,8 @@ Where it still differs from `snc_server` started the same way:
 - Of the first checkpoint of a new space, `GAUGES` says only that there was one: it is taken before there are shards.
 - One thread writes a part, one chunk after another: `--ckpt-window` bounds what waits for it, where C++ has that many
   writes at the disk at once.
-- Gauges of what is not built (`intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
+- Gauges of what is not built (`xnode_*`) read 0, also those that show C++'s settings. `intake_resume_objects` counts the
+  accounts that had something open; C++ counts all it looked at.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 
