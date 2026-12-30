@@ -1001,11 +1001,11 @@ const COUNTED: &[&str] = &[
     "consistent",
 ];
 
-fn same_gauges<T>(both: &[(Client, T); 2], line: &str, but: &str) {
+fn same_gauges<T>(both: &[(Client, T); 2], line: &str) {
     let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
     assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
     for (c, r) in c.iter().zip(&r) {
-        if c.0.split_once('.').is_some_and(|(_, name)| COUNTED.contains(&name) && name != but) {
+        if c.0.split_once('.').is_some_and(|(_, name)| COUNTED.contains(&name)) {
             assert_eq!(c, r, "{line}");
         }
     }
@@ -1131,6 +1131,162 @@ fn the_phases_of_a_checkpoint_are_shown_as_the_cxx_engine_shows_them() {
     }
 }
 
+/// What the admin port says of checkpoints that are under way, take turns to sync, or are late.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("busy-ckpt");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let name = bin.display();
+        for (round, (target, oldest, wanted)) in [
+            (
+                "20000",
+                "30000",
+                "GAUGES.sync_tokens_active=1 GAUGES.sync_tokens_waiting_peak=1 GAUGES.syncs_inflight=1 \
+                 GAUGES.s1.ckpt_sync_state=2 GAUGES.s1.ckpt_buf_bytes=1114112 HEALTH.ckpt=shards HEALTH.ckpt=commit \
+                 HEALTH.ckpt=reclaim HEALTH.ckpt_state=ok HEALTH.ckpt_sync_active=1 HEALTH.ckpt_slow_shard=0 \
+                 HEALTH.ckpt_slow_shard=1 HEALTH.ckpt_slow_phase=walk HEALTH.ckpt_slow_phase=drain \
+                 HEALTH.ckpt_slow_phase=sync HEALTH.ckpt_slow_sync=none HEALTH.ckpt_slow_sync=syncing \
+                 RESOURCES.ckpt_running=1",
+            ),
+            (
+                "1",
+                "20",
+                "GAUGES.s1.ckpt_pressure=1 GAUGES.s1.ckpt_past_target=1 HEALTH.ckpt_state=warn \
+                 HEALTH.ckpt_state=degraded HEALTH.ckpt_past_target=1 HEALTH.ckpt_catchup=1",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let flags =
+                "--checkpoint-s 0.02 --ckpt-window 2 --ckpt-sync-tokens 1 --ckpt-target-ms T --ckpt-max-age-ms M";
+            let flags: Vec<_> = flags
+                .split(' ')
+                .map(|f| [("T", target), ("M", oldest)].iter().find(|x| x.0 == f).map_or(f, |x| x.1))
+                .collect();
+            let dir = w.path().join(bin.file_name().unwrap()).with_extension(round.to_string());
+            let mut e = Client::start_with(bin, &dir, &auth, 2, &flags);
+            let late = round == 1;
+            for i in 0..if late { 20 } else { 4 } {
+                e.entry = i % 2;
+                let made = e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 500], &create_args(1, 1, b"a@b", b"n"));
+                assert!(made.iter().all(|m| m.1 == 0), "{made:?}");
+            }
+            let mut wanted: HashSet<_> = wanted.split_whitespace().collect();
+            let begun = Instant::now();
+            e.entry = 1;
+            while !wanted.is_empty() {
+                if late {
+                    e.pipeline(CREATE, TYPE_ID, &[ObjectId::NULL; 10], &create_args(1, 1, b"a@b", b"n"));
+                }
+                for line in ["GAUGES", "HEALTH", "RESOURCES"] {
+                    let said: HashSet<_> = e.facts(line).into_iter().map(|(k, v)| format!("{line}.{k}={v}")).collect();
+                    wanted.retain(|w| !said.contains(*w));
+                }
+                assert!(begun.elapsed() < Duration::from_secs(120), "{name} never showed {wanted:?}");
+            }
+            // Each checkpoint takes each shard's token once, and gives it back.
+            let g: HashMap<_, _> = e.facts("GAUGES").into_iter().collect();
+            let of = |n: &str| g[n].parse::<u64>().unwrap();
+            let [asked, given, back] = ["requests", "grants", "releases"].map(|n| of(&format!("sync_tokens_{n}")));
+            assert!(back <= given && given <= asked && asked <= back + 4, "{name}: {asked} {given} {back}");
+            let done = of("ckpt_done");
+            for (n, times) in [("sync_tokens_releases", 2), ("s0.ckpt_token_acquired", 1), ("ckpt_seq", 1)] {
+                assert!((times * done..=times * (done + 2)).contains(&of(n)), "{name}: {n} {} of {done}", of(n));
+            }
+        }
+    }
+}
+
+/// What the admin port says while answers wait for the log, and while one shard stands still and requests, lookups and
+/// transfers for it wait.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("waits");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let flags = ["--debug-admin", "--group-commit-us", "300000"];
+    let both = [&*cxx, Path::new(RUST)].map(|bin| {
+        let dir = w.path().join(bin.file_name().unwrap());
+        let mut e = Client::start_with(bin, &dir, &auth, 2, &flags);
+        let ids = [0, 0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(100, 1, b"a@b", b"n")).id
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        let mut said: Vec<Vec<(String, String)>> = Vec::new();
+        let some = |line: &str, names: &str, e: &Client| -> Vec<(String, String)> {
+            e.facts(line)
+                .into_iter()
+                .filter(|f| names.split(' ').any(|n| n == f.0.rsplit('.').next().unwrap()))
+                .collect()
+        };
+        let waiting = "waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak pending_now pending_peak emits_now \
+            emits_peak index_pending wal_undurable wal_active_bytes_now intake_exchanges_live \
+            intake_staged_now intake_window_outstanding intake_window_waits";
+        // Behind the log: answers of this shard, some of them for the other one's client, and what a transfer sends.
+        let mut own = [exec(OP_DEPOSIT, ids[0], &amount_args(1, 1)), exec(OP_GET, ids[0], &[])].concat().repeat(3);
+        own.extend(exec(OP_TRANSFER, ids[1], &transfer_args(ids[2], 5, 1)));
+        e.conns[0].write_all(&own).unwrap();
+        e.conns[1].write_all(&exec(OP_DEPOSIT, ids[1], &amount_args(1, 1))).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        said.push(some("GAUGES", waiting, &e));
+        said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
+        said.push(some("STATUS", "writes_waiting", &e));
+        for (conn, answers) in [(0, 7), (1, 1)] {
+            for _ in 0..answers {
+                assert_eq!(status(&mut e.conns[conn]), 0);
+            }
+        }
+        e.settle(&ids);
+        // Shard 1 stands still.
+        assert_eq!(e.admin("DEBUG STALL 1 2500"), "OK");
+        std::thread::sleep(Duration::from_millis(50));
+        let mut far = exec(OP_GET, ids[2], &[]).repeat(5);
+        far.extend(exec(OP_TRANSFER, ids[0], &transfer_args(ids[2], 5, 1)));
+        far.extend(lookup("a@b", 10).repeat(1200)); // more than the 1,024 a ring takes
+        e.conns[0].write_all(&far).unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        said.push(some("GAUGES 0", waiting, &e));
+        said.push(some("RESOURCES", "waiters overflow emits_in_flight emits_held wal_unacked wal_undurable", &e));
+        for _ in 0..5 + 1 + 1200 {
+            assert_eq!(status(&mut e.conns[0]), 0);
+        }
+        // At a start every account is asked for what it left unfinished.
+        e.settle(&ids);
+        e.kill();
+        let e = Client::start_with(bin, &dir, &auth, 2, &[]);
+        while e.fact("GAUGES", "s0.intake_resume_active") + e.fact("GAUGES", "s1.intake_resume_active") != 0 {}
+        std::thread::sleep(Duration::from_millis(20));
+        said.push(some("GAUGES", "intake_resume_passes intake_resume_triggers intake_resume_objects", &e));
+        said
+    });
+    for (c, r) in both[0].iter().zip(&both[1]) {
+        assert!(c == r, "{:?}", c.iter().zip(r).filter(|(c, r)| c != r).collect::<Vec<_>>());
+    }
+    let not_zero: HashSet<_> = both[0].iter().flatten().filter(|f| f.1 != "0").map(|f| f.0.as_str()).collect();
+    for name in [
+        "waiters",
+        "overflow",
+        "emits_in_flight",
+        "wal_undurable",
+        "writes_waiting",
+        "s0.pending_now",
+        "s0.emits_peak",
+        "s1.intake_resume_objects",
+    ] {
+        assert!(not_zero.contains(name), "{name}");
+    }
+}
+
 /// One burst over each budget: the same requests are refused, and the gauges count the same.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
@@ -1143,7 +1299,7 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
     let new = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")]
         .map(|(bin, name)| (Client::start(bin, &w.path().join(name), &auth, 2), ()));
     std::thread::sleep(Duration::from_millis(20)); // the first values are published
-    same_gauges(&new, "GAUGES", "");
+    same_gauges(&new, "GAUGES");
     for (budget, bytes, counter) in [
         ("--waiter-budget-bytes", "1000", "refused_waiter"),
         ("--wal-buffer-budget-bytes", "1000", "refused_wal_buffer"),
@@ -1166,8 +1322,7 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
         std::thread::sleep(Duration::from_millis(20)); // the last values are published
         let facts = both[0].0.facts("GAUGES");
         assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
-        // C++ does not count the small result of a forwarded answer.
-        same_gauges(&both, "GAUGES", "waiter_bytes_peak");
+        same_gauges(&both, "GAUGES");
     }
 }
 
@@ -1309,8 +1464,7 @@ fn the_admin_port_answers_as_the_cxx_engine() {
                 ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i as i64, 1, b"a@b", b"n")).id);
             }
             for (i, id) in ids.iter().enumerate() {
-                // At the owner: C++ does not count the small result of a forwarded answer.
-                e.entry = i % 2;
+                e.entry = i / 2 % 2;
                 assert_eq!(e.call(EXEC, 0, OP_DEPOSIT, *id, 0, &amount_args(100, 1)).status, Status::Ok);
             }
             assert_eq!(e.call(EXEC, 0, OP_WITHDRAW, ids[3], 0, &amount_args(103, 1)).status, Status::Ok);
@@ -1374,7 +1528,7 @@ fn the_admin_port_answers_as_the_cxx_engine() {
             }
         }
         for line in ["GAUGES", "GAUGES 1", "GAUGES  0"] {
-            same_gauges(&both, line, "");
+            same_gauges(&both, line);
         }
 
         // A stuck shard: what is published still answers, and says so. What asks the shards waits.
@@ -1888,6 +2042,14 @@ fn lookup(key: &str, max: u32) -> Vec<u8> {
     let mut f = exec(EMAIL_INDEX, ObjectId::NULL, &args);
     f[4] = INDEX;
     f
+}
+
+/// Of the next answer.
+fn status(c: &mut TcpStream) -> u8 {
+    let mut a = [0; 48];
+    c.read_exact(&mut a).unwrap();
+    c.read_exact(&mut vec![0; u32::from_le_bytes(a[..4].try_into().unwrap()) as usize - 48]).unwrap();
+    a[6]
 }
 
 /// A frame and its answer; None: the connection was closed instead.

@@ -63,9 +63,21 @@ pub struct Pending {
     wait_lsn: u64,
     /// Counted among the shard's waiters.
     held: bool,
+    away: bool,
 }
 
 impl Pending {
+    /// It is for a client of another shard: as in C++ a small result then counts for nothing.
+    pub fn away(mut self) -> Pending {
+        self.away = true;
+        self
+    }
+
+    fn cost(&self) -> u64 {
+        let n = self.reply.result.len();
+        WAITER + if self.away && n <= SMALL { 0 } else { n as u64 }
+    }
+
     /// The record whose commit it waits for; 0 for none.
     pub fn wait_lsn(&self) -> u64 {
         self.wait_lsn
@@ -235,6 +247,8 @@ const PAGE: usize = 256;
 
 /// What one waiter counts for besides its result: C++'s sizeof(Waiter), so both refuse at the same load.
 const WAITER: u64 = 256;
+/// What a message between shards holds without another block.
+const SMALL: usize = 16;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Stats {
@@ -813,6 +827,9 @@ impl Shard {
                     unfinished.push(*id);
                 }
             }
+            // C++ has every account look, so it counts them all.
+            let accounts = objects.values().filter(|o| o.type_id == crate::account::TYPE_ID).count();
+            let resumed = (accounts - unfinished.len()) as u64;
             Ok(Shard {
                 id: s,
                 shards,
@@ -821,6 +838,7 @@ impl Shard {
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
                 follow_ups: FollowUps::new(s, shards, cfg.intake.window),
+                stats: Stats { payload_bytes, resumed, ..Stats::default() },
                 unfinished,
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
@@ -829,7 +847,6 @@ impl Shard {
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
                 intake: cfg.intake,
-                stats: Stats { payload_bytes, ..Stats::default() },
                 torn_tails: end.torn_tails,
                 ckpt: cfg.ckpt,
                 part: None,
@@ -1038,7 +1055,7 @@ impl Shard {
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
     pub fn ready(&mut self, mut p: Pending) -> Result<Reply, Pending> {
-        let cost = WAITER + p.reply.result.len() as u64;
+        let cost = p.cost();
         if !self.durable(p.wait_lsn) {
             if !p.held {
                 p.held = true;
@@ -1148,6 +1165,7 @@ impl Shard {
             reply: Reply { status, app_code: 0, version, durable: false, replayed: false, id, result: Vec::new() },
             wait_lsn,
             held: false,
+            away: false,
         }
     }
 
