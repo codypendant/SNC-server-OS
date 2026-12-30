@@ -171,6 +171,7 @@ def case_unnamed(work, auth):
     time.sleep(0.4)
     assert once(p, OPEN)[0] == STALE and p.status()["achievable"] == "wait"
     r.primary = 0
+    assert p.text().count("is not on record yet") == 1, p.text()
     prints(p, r"recorded NOT READY \(this primary started\) at v=\d+")
     assert once(p, OPEN)[0] == OK
     prints(p, r"standby back in sync \(READY after v=\d+\)")
