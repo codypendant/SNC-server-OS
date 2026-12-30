@@ -167,16 +167,16 @@ void waits_for(const char* tag, const char* needle) {
   const std::string dir = populated(tag);
   const std::string f = first_matching(dir, needle);
   const int fd = hold(f);
+  const u64 gen = generation(dir);
+  const u64 t0 = now_ms();
   std::thread release([fd] {
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     ::close(fd);
   });
-  const u64 gen = generation(dir);
-  const u64 t0 = now_ms();
   {
     Engine eng(config(dir, false));
     eng.start();
-    CHECK(now_ms() - t0 >= 450);
+    CHECK(now_ms() - t0 >= 500);
     CHECK_EQ(eng.recovery().objects, 100u);
     eng.stop();
   }
@@ -204,29 +204,33 @@ void t2_refused() {
   std::printf("T2: a lock held past io_fence_wait_ms refuses the start before any write\n");
 }
 
-// The bound is summed over files: a segment held 200 ms and a part held
-// 450 ms are refused at 300 ms, though neither alone waits that long.
+// The bound is summed over files: with a segment held 700 ms and a part held
+// throughout, the start is refused before it has waited 1000 ms for the part.
 void t2_summed() {
   const std::string dir = populated("t2s");
   const int seg = hold(first_matching(dir, ".wal"));
   const int part = hold(first_matching(dir, ".ckpt"));
+  u64 released = 0;
   std::thread release([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
     ::close(seg);
-    std::this_thread::sleep_for(std::chrono::milliseconds(250));
-    ::close(part);
+    released = now_ms();
   });
   auto [code, err] = in_child(dir, [&] {
     ::close(seg);  // the child's copies would keep the locks
     ::close(part);
-    Engine eng(config(dir, false, 300));
+    Engine eng(config(dir, false, 1000));
     eng.start();
   });
+  const u64 refused = now_ms();
   release.join();
+  ::close(part);
   CHECK(code != 0);
-  CHECK(err.find("file still locked after 300 ms: " + first_matching(dir, ".ckpt")) != std::string::npos);
+  CHECK(err.find("file still locked after 1000 ms: " + first_matching(dir, ".ckpt")) != std::string::npos);
+  CHECK(refused - released < 1000);
   rm_rf(dir);
-  std::printf("T2: the bound is summed over files (200 ms + 250 ms held, refused at 300 ms)\n");
+  std::printf("T2: the bound is summed over files (1000 ms: refused %llu ms after the first of two locks was let go)\n",
+              (unsigned long long)(refused - released));
 }
 
 void t4_restart() {
