@@ -208,17 +208,28 @@ pub fn logs(dir: &Path) -> Option<Vec<Vec<Logged>>> {
         .collect()
 }
 
+/// How far each shard's disk is.
+pub fn on_disk(n: &Node) -> Vec<String> {
+    let all = ask(n.port + SHARDS, "GAUGES");
+    all.split_whitespace().filter(|g| g.contains("wal_durable_lsn=")).map(str::to_owned).collect()
+}
+
 /// Waits until the standby holds the primary's log to its end, and says what both hold.
 pub fn settled(p: &Node, s: &Node) -> Vec<Vec<Logged>> {
     let start = Instant::now();
-    let mut before = None;
+    let mut before = Vec::new();
     loop {
-        let (of_p, of_s) = (logs(&p.dir), logs(&s.dir));
+        let (of_p, of_s) = (on_disk(p), on_disk(s));
+        assert_eq!(of_p.len(), usize::from(SHARDS));
+        // Reading the logs takes long.
         let same = of_p == of_s && of_p == before && p.status("live=2") && s.status("live=2");
-        if let (Some(all), true) = (&of_p, same) {
-            return all.clone();
+        if same
+            && let (Some(all), Some(of_s)) = (logs(&p.dir), logs(&s.dir))
+            && all == of_s
+        {
+            return all;
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "never the same: {} {}", p.log(), s.log());
+        assert!(start.elapsed() < Duration::from_secs(60), "{of_p:?} {of_s:?}: {} {}", p.log(), s.log());
         before = of_p;
         sleep(Duration::from_millis(50));
     }
