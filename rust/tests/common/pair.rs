@@ -127,9 +127,9 @@ impl Pair {
     }
 
     pub fn standby(&self, bin: &Path, flags: &[&str], env: &[(&str, String)]) -> Node {
-        // A checkpoint may take away what is being read.
-        let uuid = (0..100).find_map(|_| recover(&self.work.path().join("p")).ok()).unwrap().2.uuid;
-        let (links, uuid) = (self.links.to_string(), uuid.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        // Recovering it instead would race its checkpoints.
+        let sb = fs::read(self.work.path().join("p/superblock.a")).unwrap();
+        let (links, uuid) = (self.links.to_string(), sb[24..40].iter().map(|b| format!("{b:02x}")).collect::<String>());
         let all = [&["--standby", &links, "--space-uuid", &uuid][..], flags].concat();
         Node::spawn(bin, &self.work.path().join("s"), self.ports[1], &self.auth, &all, env)
     }
