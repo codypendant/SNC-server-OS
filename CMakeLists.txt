@@ -210,6 +210,7 @@ if(PYTHON3)
   # section 3 in C++.
   add_test(NAME test_standby_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_standby_link.py ${CMAKE_BINARY_DIR}
            hello term strays starts records disk unknown budget clients)
+  add_test(NAME test_primary_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_link.py ${CMAKE_BINARY_DIR})
   # Room for refunds, and a received transfer whose source is gone (docs/TRANSFERS.md).
   add_test(NAME test_transfer_room COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_transfer_room.py ${CMAKE_BINARY_DIR})
   # LB-T4, T4b, T4c: one node on one witness grows to a pair.

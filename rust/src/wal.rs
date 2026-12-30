@@ -1178,6 +1178,64 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_the_log_is_read_as_it_was_written() {
+        let d = crate::testdir::TestDir::new("read-range");
+        let (dir, uuid) = (d.path(), [7; 16]);
+        fs::create_dir_all(stream_dir(dir, 0)).unwrap();
+        let mut w = Writer::open(dir, 0, uuid, 1, (MAX_FLUSH + BLOCK) as u64, None).unwrap();
+        w.begun = Some(Vec::new());
+        const N: u64 = 300;
+        const BIG: usize = 200_000;
+        for lsn in 1..=N {
+            let group = lsn % 7 == 3;
+            let size = if lsn % 5 == 0 { BIG } else { (lsn * 37 % 300) as usize };
+            let rest = if group { record_size(BIG) } else { 0 };
+            w.append(RecType::Update, 256, ObjectId::new(1, lsn), lsn, 1, &vec![lsn as u8; size], rest);
+            if !group && (lsn % 11 == 0 || lsn == N) {
+                w.flush();
+            }
+        }
+        let sent: Vec<u8> = w.begun.take().unwrap().iter().flat_map(|c| &c.frame[CHUNK_HEAD..]).copied().collect();
+        let mut all = Vec::new();
+        while all.last().is_none_or(|&(_, end): &(usize, usize)| end < sent.len()) {
+            let at = all.last().map_or(0, |a| a.1);
+            all.push((at, at + claimed(&sent[at..]).unwrap().0));
+        }
+        let segs = segments(dir, 0).unwrap();
+        assert!(all.len() as u64 == N && segs.len() > 2, "{} {segs:?}", all.len());
+        let read = |from, to| {
+            let (mut got, mut next) = (Vec::new(), None);
+            let whole = read_range(dir, 0, &uuid, from, to, |r, lsn, more| {
+                assert!(next.is_none_or(|n| n == lsn) && more == (lsn % 7 == 3));
+                next = Some(lsn + 1);
+                if lsn >= from {
+                    got.extend_from_slice(r);
+                }
+                true
+            });
+            (whole, got)
+        };
+        for from in (1..=N).step_by(13).chain(segs.iter().flat_map(|&s| [s.max(2) - 1, s])) {
+            for to in [from, from + 1, (from + 100).min(N + 1), N + 1] {
+                let want = if from == to { &[][..] } else { &sent[all[from as usize - 1].0..all[to as usize - 2].1] };
+                assert!(read(from, to) == (true, want.to_vec()), "{from} {to}");
+            }
+        }
+        assert!(!read(N, N + 2).0);
+        let mut n = 0;
+        assert!(
+            !read_range(dir, 0, &uuid, 1, N, |_, _, _| {
+                n += 1;
+                n < 5
+            }) && n == 5
+        );
+        fs::remove_file(segment_path(dir, 0, segs[1])).unwrap();
+        assert!(!read(1, segs[2] + 1).0 && !read(segs[1], segs[2]).0 && read(segs[2], segs[2] + 1).0);
+        fs::remove_file(segment_path(dir, 0, 1)).unwrap();
+        assert!(!read(1, 2).0);
+    }
+
+    #[test]
     fn record_round_trips_and_every_single_bit_flip_is_rejected() {
         let payload: Vec<u8> = (0..37u8).collect();
         let mut buf = vec![0u8; record_size(payload.len())];

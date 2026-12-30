@@ -401,7 +401,7 @@ impl Worker<'_> {
                 idle = None;
             } else {
                 idle.get_or_insert_with(Instant::now);
-                std::hint::spin_loop();
+                thread::yield_now();
             }
         }
     }

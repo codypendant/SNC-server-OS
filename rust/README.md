@@ -81,11 +81,18 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 - **A refused start changes nothing.** The lease block is taken before the first write, a leftover of an interrupted
   init included. Only a spare that C++ had taken may have got its name by then. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)
 
-- **A standby** (`src/replica.rs`, `--standby PORT`, `docs/REPLICATION.md`) of a C++ primary: each shard takes one link,
+- **A standby** (`src/replica.rs`, `--standby PORT`, `docs/REPLICATION.md`) of a primary of either engine: each shard takes one link,
   checks the Hello as C++ does, writes the primary's records to its log byte for byte and applies them. It acknowledges
   only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
   `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
   `E_STANDBY`. Not built yet: seeding, a newer term, promotion, witnesses.
+- **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
+  as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
+  `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
+  reads, refusals, lookups, resends, and what one shard tells another (`tests/primary.rs`,
+  `tests/test_primary_link.py`). Without witnesses it needs `--replica-timeout-ms 0`, or `--accept-acked-write-loss` to
+  go on alone. A checkpoint keeps up to 16 GiB of log for each shard that the standby lacks. A read after a restart
+  shows what this node recovered, which the standby may not have yet, as in C++.
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -163,7 +170,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
   in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
-  `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
+  `--debug-admin` adds `DEBUG STALL`, `REPL-PAUSE` and `CATCHUP-STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 - `--rebind-authority OLD:NEW@F` as in C++ (`docs/AFR_AUTHORITY_REFOUND.md` 4.2): only a directory of OLD, only when F is above every
   ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A standby's
@@ -177,6 +184,10 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 
 Where it still differs from `snc_server` started the same way:
 
+- A standby that holds other records, its last one shown by the checksum: C++ ends the first half of its line with a stray
+  0 (`does not0 (a primary`), Rust does not.
+- A transfer to an account that a start did not find is refunded once the standby has what this start recovered, the
+  delete included; C++ does not wait for that.
 - A standby whose replication port is taken leaves no new directory behind; C++ leaves an empty one.
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a new

@@ -122,7 +122,7 @@ fn main() {
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shards.iter().map(|s| s.objects().count()).sum::<usize>(),
-        shards.iter().map(Shard::durable_lsn).max().unwrap(),
+        shards.iter().filter_map(Shard::wal).map(|w| w.durable_lsn()).max().unwrap_or(0),
         shards.iter().map(Shard::torn_tails).sum::<u64>(),
         shards.iter().all(Shard::direct_io)
     );

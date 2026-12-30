@@ -852,3 +852,27 @@ impl Sender {
         out(frame, k.last, false)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rate_is_kept_however_often_it_is_asked() {
+        for (rate, step) in [(1 << 20, 1000), (1 << 20, 7), (3 << 20, 999_983), (100, 1_000_000)] {
+            let (mut p, start) = (Pace { rate, ..Pace::default() }, 5_000_000);
+            let (mut now, mut sent) = (start, 0);
+            assert_eq!(p.refill(now), 0);
+            for _ in 0..100_000 {
+                now += step;
+                let n = p.refill(now);
+                (p.tokens, sent) = (p.tokens - n, sent + n);
+            }
+            let want = (u128::from(now - start) * u128::from(rate) / 1_000_000_000) as u64;
+            assert!(sent.abs_diff(want) <= 1 + want / 1000, "{rate} {step}: {sent} of {want}");
+            // Time in which nothing was sent is not made up for.
+            assert_eq!(p.refill(now + 100_000 * MS * 1000), (rate / 100).max(64 << 10));
+        }
+        assert_eq!(Pace::default().refill(1), u64::MAX);
+    }
+}
