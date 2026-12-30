@@ -206,6 +206,8 @@ if(PYTHON3)
   add_test(NAME test_missing_log COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_missing_log.py ${CMAKE_BINARY_DIR})
   # A retry is bound to its request; a refund waits for the delete it reports (docs/RUST_STAGE3_DESIGN.md).
   add_test(NAME test_retry_refund COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_retry_refund.py ${CMAKE_BINARY_DIR})
+  # Room for refunds, and a received transfer whose source is gone (docs/TRANSFERS.md).
+  add_test(NAME test_transfer_room COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_transfer_room.py ${CMAKE_BINARY_DIR})
   # LB-T4, T4b, T4c: one node on one witness grows to a pair.
   add_test(NAME test_lease_growth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_growth.py ${CMAKE_BINARY_DIR})
   # The backup and restore procedure (docs/BACKUP_RESTORE.md).
@@ -267,7 +269,7 @@ if(PYTHON3)
   # a shell, which the launcher does not reach.
   set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health test_primary_lease
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
-               test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_retry_refund test_fail_closed test_s1 test_baseline_retry test_sync_readiness
+               test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_retry_refund test_transfer_room test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots test_two_copy test_empty_primary
                test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
                test_standby_term_pair test_net_bench_verify APPEND PROPERTY LABELS tls_suite)

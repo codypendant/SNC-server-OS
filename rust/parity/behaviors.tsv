@@ -142,7 +142,7 @@ const.object_id.kLeaseMask	kLeaseMask = (u64{1} << 56) - 1	include/snc/object_id
 const.object_id.kObjectIdFormat	kObjectIdFormat = 0x01	include/snc/object_id.h:14	none	test_object_id.cpp	yes	1		
 const.registry.kFirstUserTypeId	kFirstUserTypeId = 256	include/snc/registry.h:79	none	none	partial	1		
 const.registry.kMaxOpId	kMaxOpId = 1u << 16	src/core/registry.cpp:13	none	none	no	none		
-const.replication.kAdopting	kAdopting = ~u32{0}	src/core/replication.cpp:855	none	none	no	4		
+const.replication.kAdopting	kAdopting = ~u32{0}	src/core/replication.cpp:863	none	none	no	4		
 const.replication.kDiskFrame	kDiskFrame = 1u << 20	src/core/replication.cpp:138	REPLICATION	none	no	4		
 const.replication.kDiskQueued	kDiskQueued = 16u << 20	src/core/replication.cpp:139	REPLICATION	none	no	4		
 const.replication.kFrameLease	kFrameLease = 1	src/core/replication.h:68	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
@@ -213,25 +213,27 @@ const.wal_format.kRecGroupNext	kRecGroupNext = 1	include/snc/wal_format.h:67	WAL
 const.wal_format.kSbRoleTracked	kSbRoleTracked = 1	include/snc/wal_format.h:48	WAL_FORMAT_V1	test_fail_closed.py test_lease_authority.cpp	no	4		
 const.wire.kMaxFrame	kMaxFrame = sizeof(ReqHeader) + kMaxArgs	include/snc/wire.h:118	ROUTING	none	yes	1		
 const.wire.kMaxIndexResults	kMaxIndexResults = 4096	include/snc/wire.h:87	AFR_R36_INDEX_DESIGN	test_net.cpp	no	3		
-contract.account.args.exact-size	Arguments must have exactly the operation's size, else E_BAD_ARGS	src/types/account.cpp:19	ROUTING	test_execute.cpp	yes	1		return a.len == sizeof(T);
-contract.account.create.lengths	Create refuses an email or name that is too long with E_BAD_ARGS	src/types/account.cpp:42	ROUTING	test_execute.cpp	yes	1		if (a.email_len > sizeof(a.email) || a.name_len > sizeof(a.name)) return Status::E_BAD_ARGS;
-contract.account.create.negative-balance	Create with a negative balance answers E_APP with the overflow code	src/types/account.cpp:43	ROUTING	test_execute.cpp	yes	1		if (a.balance_cents < 0) return c.reject(kAppOverflow);
-contract.account.delete.not-empty	An account is deleted only with balance zero and no transfer open, else E_APP not empty	src/types/account.cpp:132	TRANSFERS	test_transfer.cpp	partial	3		return a->balance_cents == 0 && a->n_out == 0 && a->n_in == 0 ? Status::OK
-contract.account.deposit.overflow	A deposit past the largest balance answers E_APP with the overflow code; zero or less is E_BAD_ARGS	src/types/account.cpp:73	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents > std::numeric_limits<i64>::max() - a.amount_cents) {
-contract.account.email-index-key	The index key is the email's exact bytes; an account without an email is not indexed; two accounts may share one	src/types/account.cpp:124	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		u32 n = std::min<u32>(a->email_len, sizeof(a->email));
-contract.account.image-check	A stored account whose lengths do not add up is refused at recovery and when a slot arrives	src/types/account.cpp:34	TRANSFERS	test_transfer.cpp	partial	3		return a->email_len <= sizeof(a->email) && a->name_len <= sizeof(a->name) &&
-contract.account.op-count	Set email, deposit, withdraw and both sides of a transfer add one to op_count; create leaves it at 0. The caller's time goes to updated_ns on create, set email, deposit, withdraw and a transfer's source, not where a credit arrives. A refund changes neither	src/types/account.cpp:81	ROUTING	test_execute.cpp	partial	1		p->balance_cents += a.amount_cents; p->op_count += 1;
-contract.account.transfer.arguments	A transfer to itself or to nobody, or of zero or less, answers E_BAD_ARGS	src/types/account.cpp:223	TRANSFERS	test_transfer.cpp	no	3		if (t.amount <= 0 || t.to == h.id || t.to.is_null()) return Status::E_BAD_ARGS;
-contract.account.transfer.credit-no-room	A destination without room for the record asks for the credit again; nothing is lost	src/types/account.cpp:276	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, kSettleRetry);
-contract.account.transfer.credit-once	A credit delivered twice is applied once and gets the same answer	src/types/account.cpp:272	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, inbox(a)[i].ok ? kSettleOk : kSettleRefused); return;
-contract.account.transfer.missing-refund	A transfer to an account that does not exist is refunded to the source exactly once	src/types/account.cpp:312	TRANSFERS	test_transfer.cpp	no	3		if (i < 0 || !(outbox(a)[i].to == c.source())) return; a->balance_cents += outbox(a)[i].amount;
-contract.account.transfer.ok-means-taken	OK for a transfer to another shard means the money left the source and the credit is owed durably; the credit may come later	src/types/account.cpp:246	TRANSFERS	test_transfer.cpp	no	3		OutEntry e{c.obj()->version + 1, t.amount, t.to};
-contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:232	TRANSFERS	test_transfer.cpp	no	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
-contract.account.transfer.query-after-restart	After a restart open transfers are credited again and finished ones are asked about, so records are cleaned up on both sides	src/types/account.cpp:341	TRANSFERS	test_transfer.cpp	no	3		for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq);
-contract.account.transfer.refused-refund	A credit the destination refuses is refunded to the source exactly once	src/types/account.cpp:300	TRANSFERS	test_transfer.cpp	no	3		if (s.code == kSettleRefused) a->balance_cents += outbox(a)[i].amount;
-contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:227	TRANSFERS	test_transfer.cpp	no	3		if (acct(*to)->balance_cents > std::numeric_limits<i64>::max() - t.amount) {
-contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:294	TRANSFERS	test_transfer.cpp	no	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
-contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:92	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
+contract.account.args.exact-size	Arguments must have exactly the operation's size, else E_BAD_ARGS	src/types/account.cpp:20	ROUTING	test_execute.cpp	yes	1		return a.len == sizeof(T);
+contract.account.create.lengths	Create refuses an email or name that is too long with E_BAD_ARGS	src/types/account.cpp:43	ROUTING	test_execute.cpp	yes	1		if (a.email_len > sizeof(a.email) || a.name_len > sizeof(a.name)) return Status::E_BAD_ARGS;
+contract.account.create.negative-balance	Create with a negative balance answers E_APP with the overflow code	src/types/account.cpp:44	ROUTING	test_execute.cpp	yes	1		if (a.balance_cents < 0) return c.reject(kAppOverflow);
+contract.account.delete.not-empty	An account is deleted only with balance zero and no transfer open, else E_APP not empty	src/types/account.cpp:141	TRANSFERS	test_transfer.cpp	partial	3		return a->balance_cents == 0 && a->n_out == 0 && a->n_in == 0 ? Status::OK
+contract.account.deposit.overflow	A deposit past the largest balance answers E_APP with the overflow code; zero or less is E_BAD_ARGS	src/types/account.cpp:84	ROUTING	test_execute.cpp	yes	1		if (!has_room(acct(h), a.amount_cents)) return c.reject(kAppOverflow);
+contract.account.email-index-key	The index key is the email's exact bytes; an account without an email is not indexed; two accounts may share one	src/types/account.cpp:133	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		u32 n = std::min<u32>(a->email_len, sizeof(a->email));
+contract.account.image-check	A stored account whose lengths do not add up is refused at recovery and when a slot arrives	src/types/account.cpp:35	TRANSFERS	test_transfer.cpp	partial	3		return a->email_len <= sizeof(a->email) && a->name_len <= sizeof(a->name) &&
+contract.account.op-count	Set email, deposit, withdraw and both sides of a transfer add one to op_count; create leaves it at 0. The caller's time goes to updated_ns on create, set email, deposit, withdraw and a transfer's source, not where a credit arrives. A refund changes neither	src/types/account.cpp:90	ROUTING	test_execute.cpp	partial	1		p->balance_cents += a.amount_cents; p->op_count += 1;
+contract.account.transfer.arguments	A transfer to itself or to nobody, or of zero or less, answers E_BAD_ARGS	src/types/account.cpp:231	TRANSFERS	test_transfer.cpp	no	3		if (t.amount <= 0 || t.to == h.id || t.to.is_null()) return Status::E_BAD_ARGS;
+contract.account.transfer.credit-no-room	A destination without room for the record asks for the credit again; nothing is lost	src/types/account.cpp:282	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, kSettleRetry);
+contract.account.transfer.credit-once	A credit delivered twice is applied once and gets the same answer	src/types/account.cpp:278	TRANSFERS	test_transfer.cpp	no	3		emit_settle(c, from, ca.seq, inbox(a)[i].ok ? kSettleOk : kSettleRefused); return;
+contract.account.transfer.missing-refund	A transfer to an account that does not exist is refunded to the source exactly once	src/types/account.cpp:334	TRANSFERS	test_transfer.cpp	no	3		if (i < 0 || !(outbox(a)[i].to == c.source())) return; refund(c, i);
+contract.account.transfer.ok-means-taken	OK for a transfer to another shard means the money left the source and the credit is owed durably; the credit may come later	src/types/account.cpp:252	TRANSFERS	test_transfer.cpp	no	3		OutEntry e{c.obj()->version + 1, t.amount, t.to};
+contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:238	TRANSFERS	test_transfer.cpp	no	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
+contract.account.transfer.query-after-restart	After a restart open transfers are credited again and finished ones are asked about, so records are cleaned up on both sides; an answer that the source is gone ends the record too	src/types/account.cpp:363	TRANSFERS	test_transfer_room.py test_transfer.cpp	no	3		for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq, kOpXferForget);
+contract.account.transfer.refund-room	A deposit, a credit and a transfer within a shard must leave room for every refund that may still come to the receiving account, else overflow	src/types/account.cpp:75	TRANSFERS	test_transfer_room.py	no	3		for (u16 i = 0; i < a->n_out; ++i) sum += outbox(a)[i].amount;
+contract.account.transfer.refund-waits	A refund that does not fit, in a directory of an older server, changes nothing: the debit stays open, a line in the log says so, and each start tries again	src/types/account.cpp:299	TRANSFERS	test_transfer_room.py	no	3		if (a->balance_cents > std::numeric_limits<i64>::max() - amount) {
+contract.account.transfer.refused-refund	A credit the destination refuses is refunded to the source exactly once	src/types/account.cpp:321	TRANSFERS	test_transfer.cpp	no	3		if (!refund(c, i)) return;
+contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:235	TRANSFERS	test_transfer.cpp	no	3		if (!has_room(acct(*to), t.amount)) return c.reject(kAppOverflow);
+contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:315	TRANSFERS	test_transfer.cpp	no	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
+contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:101	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
 contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
 contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
@@ -365,17 +367,17 @@ contract.paxos.prepare.late	A request for a decided version is told the newest d
 contract.paxos.promise-durable	A witness promises and accepts only after its state file is durable	tools/paxos.h:184	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		a.promised = ballot; save();
 contract.paxos.read-never-creates	READ never changes the state file	tools/paxos.h:144	PAXOS_BALLOTS	test_witness_state.py	yes	4		reply = "STATE " + (it == acc_.end() ? Value{} : it->second.chosen).str();
 contract.paxos.self-serialised	One witness runs one proposal at a time	tools/paxos.h:337	PAXOS_BALLOTS	test_paxos_ballots.py	partial	4		ha::Caller tag("propose"); std::lock_guard<std::mutex> serial(one_at_a_time_);
-contract.replication.ack-durable-only	A standby acknowledges only records durable on its own disk	src/core/replication.cpp:1067	REPLICATION	test_replication.cpp	no	4		Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
-contract.replication.ack-timeout	A standby that owes an acknowledgement or a ping answer and stays silent for the timeout is treated as down from its last progress	src/core/replication.cpp:695	REPLICATION	test_replication.cpp	no	4		} else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
-contract.replication.admit.authority	A primary that names another lease authority is refused with code 5	src/core/replication.cpp:869	REPLICATION	test_replication.cpp	no	4		} else if (!same_authority(h.lease_authority)) {
-contract.replication.admit.checked-before-switch	A stray or refused connection does not disturb the replication link in use	src/core/replication.cpp:937	REPLICATION	test_replication.cpp	no	4		if (status == 0) { drop();
-contract.replication.admit.highest-term	A primary at term 2^64 - 1 is refused with code 1: that is not a term, and the standby neither follows nor fences it. 2^64 - 2 is a valid term	src/core/replication.cpp:864	AFR_R60_Owner_Decision	test_lease_wire.cpp	no	4		} else if (h.term > kMaxTerm) {
-contract.replication.admit.history	A primary on another history is refused with code 4; the standby must be reseeded	src/core/replication.cpp:871	REPLICATION	test_replication.cpp	no	4		} else if (!same_history(h.history)) {
-contract.replication.admit.identity-first	A standby refuses another version, space, shard or slot map with code 1 before any other check	src/core/replication.cpp:860	REPLICATION	test_replication.cpp	no	4		h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
-contract.replication.admit.newer-term	A primary of a newer term, however high, that passes every other check gets no answer on any shard until that term is this standby's. If that takes longer than the second a Hello may wait, the connection is closed without an answer and the primary dials again. A Hello refused for another reason changes no term	src/core/replication.cpp:874	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		cfg_.node_term->want(h.term);
-contract.replication.admit.old-term	A primary of an older term is refused with code 3 and fences itself	src/core/replication.cpp:862	REPLICATION	test_replication.cpp	no	4		} else if (h.term < cfg_.term) {
+contract.replication.ack-durable-only	A standby acknowledges only records durable on its own disk	src/core/replication.cpp:1075	REPLICATION	test_replication.cpp	no	4		Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
+contract.replication.ack-timeout	A standby that owes an acknowledgement or a ping answer and stays silent for the timeout is treated as down from its last progress	src/core/replication.cpp:703	REPLICATION	test_replication.cpp	no	4		} else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
+contract.replication.admit.authority	A primary that names another lease authority is refused with code 5	src/core/replication.cpp:877	REPLICATION	test_replication.cpp	no	4		} else if (!same_authority(h.lease_authority)) {
+contract.replication.admit.checked-before-switch	A stray or refused connection does not disturb the replication link in use	src/core/replication.cpp:945	REPLICATION	test_replication.cpp	no	4		if (status == 0) { drop();
+contract.replication.admit.highest-term	A primary at term 2^64 - 1 is refused with code 1: that is not a term, and the standby neither follows nor fences it. 2^64 - 2 is a valid term	src/core/replication.cpp:872	AFR_R60_Owner_Decision	test_lease_wire.cpp	no	4		} else if (h.term > kMaxTerm) {
+contract.replication.admit.history	A primary on another history is refused with code 4; the standby must be reseeded	src/core/replication.cpp:879	REPLICATION	test_replication.cpp	no	4		} else if (!same_history(h.history)) {
+contract.replication.admit.identity-first	A standby refuses another version, space, shard or slot map with code 1 before any other check	src/core/replication.cpp:868	REPLICATION	test_replication.cpp	no	4		h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
+contract.replication.admit.newer-term	A primary of a newer term, however high, that passes every other check gets no answer on any shard until that term is this standby's. If that takes longer than the second a Hello may wait, the connection is closed without an answer and the primary dials again. A Hello refused for another reason changes no term	src/core/replication.cpp:882	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		cfg_.node_term->want(h.term);
+contract.replication.admit.old-term	A primary of an older term is refused with code 3 and fences itself	src/core/replication.cpp:870	REPLICATION	test_replication.cpp	no	4		} else if (h.term < cfg_.term) {
 contract.replication.authority-from-ping	The primary counts its authority from when it sent the ping, for 90% of the grant	src/core/replication.cpp:627	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
-contract.replication.bad-record-drops-link	A damaged or out-of-order record drops the link; nothing after it is applied	src/core/replication.cpp:1048	REPLICATION	test_replication.cpp	no	4		if (n == 0 || !apply_(ctx_, p + at)) {
+contract.replication.bad-record-drops-link	A damaged or out-of-order record drops the link; nothing after it is applied	src/core/replication.cpp:1056	REPLICATION	test_replication.cpp	no	4		if (n == 0 || !apply_(ctx_, p + at)) {
 contract.replication.behind-reseed	A standby that is behind is brought up from the primary's log on disk, then from memory, without a gap	src/core/replication.cpp:530	REPLICATION	test_replication.cpp	no	4		start_disk(next_lsn, mem_first()); return;
 contract.replication.catchup-off-shard-cpu	Catch-up reading runs at low priority away from the shards' CPUs	src/core/replication.cpp:184	REPLICATION	test_replication.cpp	no	4		::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
 contract.replication.catchup-rate	Catch-up can be held to a configured rate, with pings still sent between frames	src/core/replication.cpp:309	REPLICATION	test_replication.cpp	no	4		if (disk_tokens_ == 0) {
@@ -383,14 +385,15 @@ contract.replication.catchup-readahead-bound	Catch-up reads ahead 16 MiB per sha
 contract.replication.diverged-reseed	A standby whose last record differs from the primary's, or that is ahead of it, is reported lost and must be reseeded	src/core/replication.cpp:516	REPLICATION	test_replication.cpp	no	4		if (r.crc32c != tail_crc) return diverged(now_ns, tail - 1);
 contract.replication.fenced-stops	A primary told its term is old stops for good; other refusals are retried every second	src/core/replication.cpp:577	REPLICATION	test_replication.cpp	no	4		if (a.status == kRefusedTerm) fenced_ = true;
 contract.replication.frame-keeps-groups	An atomic group is never split between two catch-up frames	src/core/replication.cpp:241	REPLICATION	test_replication.cpp	no	4		if (f.size() >= frame && !(flags & kRecGroupNext)) return push();
-contract.replication.grant-per-ping	Each ping from the primary extends the standby's grant to it by one second	src/core/replication.cpp:1027	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
-contract.replication.hello-ack-after-durable	A standby answers a new link only once everything it holds is durable	src/core/replication.cpp:1008	REPLICATION	test_replication.cpp	no	4		if (durable_lsn + 1 < next_lsn) return true;
+contract.replication.grant-per-ping	Each ping from the primary extends the standby's grant to it by one second	src/core/replication.cpp:1035	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
+contract.replication.hello-ack-after-durable	A standby answers a new link only once everything it holds is durable	src/core/replication.cpp:1016	REPLICATION	test_replication.cpp	no	4		if (durable_lsn + 1 < next_lsn) return true;
+contract.replication.hello-timeout	A standby that takes the Hello and leaves it unanswered for the ack timeout is treated as down, and the primary dials again	src/core/replication.cpp:678	REPLICATION	test_replication.cpp	no	4		if (state_ == State::HELLO && cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
 contract.replication.log-gone-reseed	A standby that needs log the primary no longer has is reported lost and must be reseeded	src/core/replication.cpp:356	REPLICATION	test_replication.cpp	no	4		if (ok) apply_verified(advanced); if (!ok) {
 contract.replication.loopback-without-tls	Without TLS the primary dials only a loopback standby	src/core/replication.cpp:460	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (!tls::may_dial(ip_)) {
-contract.replication.pending-bound	At most four unproven connections wait, each for at most one second; a flood pushes out strangers first	src/core/replication.cpp:978	REPLICATION	test_replication.cpp	no	4		if (pending_.size() == kMaxPending) {
+contract.replication.pending-bound	At most four unproven connections wait, each for at most one second; a flood pushes out strangers first	src/core/replication.cpp:986	REPLICATION	test_replication.cpp	no	4		if (pending_.size() == kMaxPending) {
 contract.replication.port-per-shard	Shard s of a standby listens for its primary on the standby port plus s	src/core/engine.cpp:1030	REPLICATION	test_replication.cpp	no	4		rc.sender.port = static_cast<u16>(cfg_.replica_port + s);
-contract.replication.proven-frame	A standby is proven only by a primary of its own term and only if it holds the named position durably	src/core/replication.cpp:1033	SYNC_READINESS	test_proven.py	no	4		if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
-contract.replication.read-lease	A standby's read lease runs from its own request time for 90% of the lease	src/core/replication.cpp:1040	REPLICATION	test_replication.cpp	no	4		if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
+contract.replication.proven-frame	A standby is proven only by a primary of its own term and only if it holds the named position durably	src/core/replication.cpp:1041	SYNC_READINESS	test_proven.py	no	4		if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
+contract.replication.read-lease	A standby's read lease runs from its own request time for 90% of the lease	src/core/replication.cpp:1048	REPLICATION	test_replication.cpp	no	4		if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
 contract.replication.retained-memory-bound	Records kept in memory for a slow standby are bounded; beyond it they are read from disk	src/core/replication.cpp:391	REPLICATION	test_replication.cpp	no	4		while (retained_ > cfg_.retain_bytes && chunks_.size() > 1) {
 contract.replication.returned-behind-ack	A standby that returns below what it had acknowledged is flagged and is not ready until it catches up	src/core/replication.cpp:593	SYNC_READINESS	test_sync_readiness.py	no	4		if (a.next_lsn > 0 && a.next_lsn - 1 < acked_) {
 contract.runtime.stop.known-defect	A clean stop flushes the log, answers what it holds and returns. KNOWN C++ DEFECT, do not match: a shard can stop while requests from another shard are on their way, and that shard then waits forever	src/native/runtime.cpp:386	ENGINE_LIFECYCLE	test_lifecycle.cpp	yes	1		(hooks.quiesced == nullptr || hooks.quiesced(hooks.user)) && w.io_inflight == 0 &&
@@ -1622,6 +1625,7 @@ print.snc_witness.t-group-primary-term-degrade-continues-7371	t=%.2f group %u %s
 print.snc_witness.t-group-primary-up-term-3b5b	t=%.2f group %u primary up: term %llu	tools/snc_witness.cpp:1107	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-primary-up-term-learned-7be4	t=%.2f group %u primary up: term %llu (learned from a peer)	tools/snc_witness.cpp:1139	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-promotion-gated-after-the-7895	t=%.2f group %u promotion gated after the standby's STATUS	tools/snc_witness.cpp:1180	CONTROL_PLANE	test_promote_guard.py	yes	4		
+refuse.account.snc-a-refund-of-waits-the-6617	snc: a refund of %lld waits: the balance is too full; tried again at the next start	src/types/account.cpp:300	TRANSFERS	test_transfer_room.py	no	3		
 refuse.cluster.cluster-1-to-255-groups-3b73	cluster: 1 to 255 groups	src/core/cluster.cpp:10	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-members-9068	cluster: a group with no members	src/core/cluster.cpp:16	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-shards-a9d9	cluster: a group with no shards	src/core/cluster.cpp:15	CLUSTER	none	no	5		
@@ -1712,9 +1716,9 @@ refuse.paxos.paxos-state-file-not-starting-docs-5cf2	paxos: state file %s: %s; n
 refuse.placement.placement-unknown-or-repeated-node-b47c	placement: unknown or repeated node	src/core/placement.cpp:77	CONTROL_PLANE	none	no	5		
 refuse.placement.placement-v1-cannot-carry-arrivals-8b81	placement: v1 cannot carry arrivals	src/core/placement.cpp:85	CONTROL_PLANE	none	no	5		
 refuse.registry.snc-registry-7fcc	snc registry: %s (%u)	src/core/registry.cpp:10	none	none	no	none		
-refuse.replication.snc-standby-cannot-listen-on-8891	snc: standby cannot listen on %s:%u: %s	src/core/replication.cpp:785	REPLICATION	none	no	4		
-refuse.replication.snc-standby-shard-the-primary-is-70db	snc: standby shard %u: the primary is on another history (AFR-R-33): reseed this standby	src/core/replication.cpp:837	REPLICATION	none	no	4		
-refuse.replication.snc-standby-shard-the-primary-names-3177	snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)	src/core/replication.cpp:847	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
+refuse.replication.snc-standby-cannot-listen-on-8891	snc: standby cannot listen on %s:%u: %s	src/core/replication.cpp:793	REPLICATION	none	no	4		
+refuse.replication.snc-standby-shard-the-primary-is-70db	snc: standby shard %u: the primary is on another history (AFR-R-33): reseed this standby	src/core/replication.cpp:845	REPLICATION	none	no	4		
+refuse.replication.snc-standby-shard-the-primary-names-3177	snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)	src/core/replication.cpp:855	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.runtime.snc-n-shards-must-be-1-cbeb	snc: n_shards must be 1..%u	src/native/runtime.cpp:559	none	none	no	none		
 refuse.runtime.snc-ring-slots-must-be-a-058c	snc: ring_slots must be a power of two	src/native/runtime.cpp:563	MIGRATION_FAIL_CLOSED	none	no	none		
 refuse.seed.seed-cannot-connect-to-or-it-16b0	seed: cannot connect to … (or it never served a seed)	src/core/seed.cpp:262	REPLICATION	none	no	4		
@@ -2089,15 +2093,15 @@ signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:160
 signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1601	ENGINE_LIFECYCLE	none	yes	1		
 signal.server.SIGUSR1	snc_server handles or sends SIGUSR1 (5 places)	tools/snc_server.cpp:1602	none	none	no	4		
 signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	partial	4		
-status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:39	ROUTING	none	yes	1		
-status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:258	TRANSFERS	none	no	3		
-status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:130	ROUTING	none	partial	1		
-status.account.deposit_validate	deposit_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:69	ROUTING	none	yes	1		
-status.account.followup_validate	followup_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:212	TRANSFERS	none	no	3		
-status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/types/account.cpp:59	ROUTING	none	yes	1		
-status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:106	ROUTING	none	yes	1		
-status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:220	TRANSFERS	none	no	3		
-status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:88	ROUTING	none	yes	1		
+status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:40	ROUTING	none	yes	1		
+status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:264	TRANSFERS	none	no	3		
+status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:139	ROUTING	none	partial	1		
+status.account.deposit_validate	deposit_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:80	ROUTING	none	yes	1		
+status.account.followup_validate	followup_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:220	TRANSFERS	none	no	3		
+status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/types/account.cpp:60	ROUTING	none	yes	1		
+status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:115	ROUTING	none	yes	1		
+status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:228	TRANSFERS	none	no	3		
+status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:97	ROUTING	none	yes	1		
 status.client.is_primary	is_primary uses, in order: E_NOT_FOUND E_MOVED E_MIGRATING E_OVERLOADED	src/net/client.cpp:100	RETRIES	test_late_copy.cpp	no	none		
 status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:336	RETRIES	none	no	none		
 status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2257	MIGRATION_FAIL_CLOSED	none	no	5		
@@ -2109,9 +2113,9 @@ status.engine.wait_lsn	wait_lsn uses, in order: OK E_FENCED E_OVERLOADED	src/cor
 status.migrate.handle	handle uses, in order: OK OK OK	tools/migrate.h:217	MIGRATION_FAIL_CLOSED	none	no	5		
 status.migrate.unseal	unseal uses, in order: OK	tools/migrate.h:332	MIGRATION_FAIL_CLOSED	none	no	none		
 status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP E_BAD_ARGS E_VERSION_CONFLICT E_APP E_TOO_LARGE E_NO_MEMORY E_OVERLOADED E_SHUTTING_DOWN E_STANDBY E_STALE E_REPLAYED_OLD E_NOT_OWNER E_WRONG_NODE E_MOVED E_FENCED E_MIGRATING E_LINEAGE E_SESSION_EXPIRED	src/core/object_id.cpp:48	ROUTING	none	no	5		
-status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:857	REPLICATION	none	no	4		
+status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:865	REPLICATION	none	no	4		
 status.replication.read_acks	read_acks uses, in order: kRefusedTerm kRefusedHistory kRefusedAuthority kRefusedTerm	src/core/replication.cpp:552	REPLICATION	none	no	4		
-status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:889	REPLICATION	none	no	4		
+status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:897	REPLICATION	none	no	4		
 status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:196	ROUTING	none	no	3		
 status.server.on_request	on_request uses, in order: OK OK E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS	src/net/server.cpp:65	ROUTING	none	partial	1		
 status.session.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/session.cpp:12	RETRIES	none	no	3		
@@ -2159,21 +2163,21 @@ status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/co
 status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
 status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
 status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	yes	1		
-text.account.account-85df	Account	src/types/account.cpp:352	none	none	yes	2		
-text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	3		
-text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	3		
-text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:385	none	none	no	3		
-text.account.account-email-7c99	Account.email	src/types/account.cpp:416	AFR_R36_INDEX_DESIGN	none	no	3		
-text.account.account-get-960d	Account.get	src/types/account.cpp:384	none	none	no	3		
-text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:391	none	none	no	3		
-text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:389	none	none	no	3		
-text.account.account-transfer-bca1	Account.transfer	src/types/account.cpp:394	TRANSFERS	none	no	3		
-text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:387	none	none	no	3		
-text.account.account-xfer-bounced-3ae9	Account.xfer_bounced	src/types/account.cpp:409	TRANSFERS	none	no	3		
-text.account.account-xfer-credit-6e6a	Account.xfer_credit	src/types/account.cpp:398	TRANSFERS	none	no	3		
-text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:403	TRANSFERS	none	no	3		
-text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:406	TRANSFERS	none	no	3		
-text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:400	TRANSFERS	none	no	3		
+text.account.account-85df	Account	src/types/account.cpp:374	none	none	yes	2		
+text.account.account-create-5f7a	Account.create	src/types/account.cpp:404	none	none	no	3		
+text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:415	none	none	no	3		
+text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:407	none	none	no	3		
+text.account.account-email-7c99	Account.email	src/types/account.cpp:438	AFR_R36_INDEX_DESIGN	none	no	3		
+text.account.account-get-960d	Account.get	src/types/account.cpp:406	none	none	no	3		
+text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:413	none	none	no	3		
+text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:411	none	none	no	3		
+text.account.account-transfer-bca1	Account.transfer	src/types/account.cpp:416	TRANSFERS	none	no	3		
+text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:409	none	none	no	3		
+text.account.account-xfer-bounced-3ae9	Account.xfer_bounced	src/types/account.cpp:431	TRANSFERS	none	no	3		
+text.account.account-xfer-credit-6e6a	Account.xfer_credit	src/types/account.cpp:420	TRANSFERS	none	no	3		
+text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:425	TRANSFERS	none	no	3		
+text.account.account-xfer-query-dcf7	Account.xfer_query	src/types/account.cpp:428	TRANSFERS	none	no	3		
+text.account.account-xfer-settle-975d	Account.xfer_settle	src/types/account.cpp:422	TRANSFERS	none	no	3		
 text.admin_loop.admin-d033	admin	tools/admin_loop.h:496	HEALTH_DECOUPLING	none	no	3		
 text.admin_loop.keep-1-d82a	KEEP 1	tools/admin_loop.h:831	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	no	3		
 text.admin_loop.move-3bf0	MOVE	tools/admin_loop.h:765	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +5	no	3		
@@ -2394,7 +2398,7 @@ text.placement.staged-17e2	staged	src/core/placement.cpp:128	CONTROL_PLANE	none	
 text.placement.v1-v2-d6c5	v1…v2	src/core/placement.cpp:137	CONTROL_PLANE	none	no	5		
 text.placement.v2-v1-e5bb	v2…v1	src/core/placement.cpp:86	CONTROL_PLANE	none	no	5		
 text.replication.127-0-0-1-4b84	127.0.0.1	src/core/replication.h:321	REPLICATION	none	no	4		
-text.replication.handshake-deadline-0863	handshake deadline	src/core/replication.cpp:900	REPLICATION	none	no	4		
+text.replication.handshake-deadline-0863	handshake deadline	src/core/replication.cpp:908	REPLICATION	none	no	4		
 text.replication.plaintext-mode-dials-loopback-only-5864	plaintext mode dials loopback only	src/core/replication.cpp:462	REPLICATION	none	no	4		
 text.replication.replication-7ddb	replication (3 places)	src/core/replication.cpp:462	REPLICATION	none	no	4		
 text.restart_classify.at-lsn-standby-71e3	at LSN … (standby …)	tools/restart_classify.h:33	AFR_RESTART_YIELD_DESIGN	none	no	4		
