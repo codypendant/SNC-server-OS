@@ -107,13 +107,13 @@ const.account.kMaxEntries	kMaxEntries = 1024	include/snc/types/account.h:87	TRAN
 const.account.kMaxOutbox	kMaxOutbox = 64	include/snc/types/account.h:86	TRANSFERS	test_s1_admission.cpp	yes	3		
 const.account.kTypeId	kTypeId = 256	include/snc/types/account.h:8	none	test_afr_r33.cpp test_ckpt_stale.cpp +25	yes	1		
 const.admin_loop.kHalfMax	kHalfMax = 256	tools/admin_loop.h:86	HEALTH_DECOUPLING	none	yes	3		
-const.admin_loop.kKeepIdleCap	kKeepIdleCap = 64	tools/admin_loop.h:92	HEALTH_DECOUPLING	none	partial	3		
+const.admin_loop.kKeepIdleCap	kKeepIdleCap = 64	tools/admin_loop.h:92	HEALTH_DECOUPLING	none	yes	3		
 const.admin_loop.kKeepIdleMs	kKeepIdleMs = 30000	tools/admin_loop.h:91	HEALTH_DECOUPLING	none	yes	3		
 const.admin_loop.kKeptPerPeer	kKeptPerPeer = 8	tools/admin_loop.h:93	HEALTH_DECOUPLING	none	no	3		
-const.admin_loop.kLineMax	kLineMax = 64 * 1024	tools/admin_loop.h:88	HEALTH_DECOUPLING	none	partial	3		
-const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		
+const.admin_loop.kLineMax	kLineMax = 64 * 1024	tools/admin_loop.h:88	HEALTH_DECOUPLING	none	yes	3		
+const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	yes	3		
 const.admin_loop.kQueueMax	kQueueMax = 16	tools/admin_loop.h:85	HEALTH_DECOUPLING	test_admin_loop.cpp	yes	3		
-const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	test_admin_loop.cpp test_port_auth_admin.py	partial	3		
+const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	test_admin_loop.cpp test_port_auth_admin.py	yes	3		
 const.admin_loop.kWriteMs	kWriteMs = 5000	tools/admin_loop.h:89	HEALTH_DECOUPLING	none	partial	3		
 const.ckpt_pacer.kMaxIntervalNs	kMaxIntervalNs = 60'000'000'000ull	src/core/ckpt_pacer.h:58	CORE_CONTRACTS 13A	test_s2_pacing.cpp	yes	2		
 const.cluster.kMaxGroups	kMaxGroups = 255	include/snc/cluster.h:19	CLUSTER	none	no	5		
@@ -226,16 +226,16 @@ contract.account.transfer.credit-no-room	A destination without room for the reco
 contract.account.transfer.credit-once	A credit delivered twice is applied once and gets the same answer	src/types/account.cpp:278	TRANSFERS	test_transfer.cpp	yes	3		emit_settle(c, from, ca.seq, inbox(a)[i].ok ? kSettleOk : kSettleRefused); return;
 contract.account.transfer.missing-refund	A transfer to an account that does not exist is refunded to the source exactly once	src/types/account.cpp:334	TRANSFERS	test_transfer.cpp	yes	3		if (i < 0 || !(outbox(a)[i].to == c.source())) return; refund(c, i);
 contract.account.transfer.ok-means-taken	OK for a transfer to another shard means the money left the source and the credit is owed durably; the credit may come later	src/types/account.cpp:252	TRANSFERS	test_transfer.cpp	yes	3		OutEntry e{c.obj()->version + 1, t.amount, t.to};
-contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:238	TRANSFERS	test_transfer.cpp	partial	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
+contract.account.transfer.outbox-full	A transfer that would open one more exchange than an account may have open answers E_APP busy. Insufficient funds is answered first, and a transfer to an account on the same shard still runs	src/types/account.cpp:238	TRANSFERS	test_transfer.cpp	yes	3		if (a->n_out >= kMaxOutbox) return c.reject(kAppBusy);
 contract.account.transfer.query-after-restart	After a restart open transfers are credited again and finished ones are asked about, so records are cleaned up on both sides; an answer that the source is gone ends the record too	src/types/account.cpp:363	TRANSFERS	test_transfer_room.py test_transfer.cpp	yes	3		for (u16 i = 0; i < a->n_in; ++i) emit_seq(c, inbox(a)[i].from, kOpXferQuery, inbox(a)[i].seq, kOpXferForget);
 contract.account.transfer.refund-room	A deposit, a credit and a transfer within a shard must leave room for every refund that may still come to the receiving account, else overflow	src/types/account.cpp:75	TRANSFERS	test_transfer_room.py	yes	3		for (u16 i = 0; i < a->n_out; ++i) sum += outbox(a)[i].amount;
-contract.account.transfer.refund-waits	A refund that does not fit, in a directory of an older server, changes nothing: the debit stays open, a line in the log says so, and each start tries again	src/types/account.cpp:299	TRANSFERS	test_transfer_room.py	partial	3		if (a->balance_cents > std::numeric_limits<i64>::max() - amount) {
+contract.account.transfer.refund-waits	A refund that does not fit, in a directory of an older server, changes nothing: the debit stays open, a line in the log says so, and each start tries again	src/types/account.cpp:299	TRANSFERS	test_transfer_room.py	yes	3		if (a->balance_cents > std::numeric_limits<i64>::max() - amount) {
 contract.account.transfer.refused-refund	A credit the destination refuses is refunded to the source exactly once	src/types/account.cpp:321	TRANSFERS	test_transfer.cpp	yes	3		if (!refund(c, i)) return;
 contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:235	TRANSFERS	test_transfer.cpp	yes	3		if (!has_room(acct(*to), t.amount)) return c.reject(kAppOverflow);
 contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:315	TRANSFERS	test_transfer.cpp	yes	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
 contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:101	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
-contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
-contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	partial	3		if (out_.size() >= out_max_) {
+contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	yes	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
+contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	yes	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
 contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	partial	4		if (strict && nl + 1 != got.size()) return false;
 contract.client.expired-session-in-doubt	An expired session is reported to the caller as in doubt, and new requests use a new session	src/net/client.cpp:410	RETRIES	test_net.cpp	no	none		l.session = ObjectID{}; l.next_seq = 1;
@@ -644,7 +644,7 @@ default.witness.port	snc_witness starts with port = 0	tools/snc_witness.cpp:698	
 default.witness.pport	snc_witness starts with pport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	partial	4		
 default.witness.self_id	snc_witness starts with self_id = 0	tools/snc_witness.cpp:704	CONTROL_PLANE	none	yes	4		
 default.witness.sport	snc_witness starts with sport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	partial	4		
-enum.account.codes.kAppBusy	codes value kAppBusy = 4	include/snc/types/account.h:34	TRANSFERS	test_cluster.cpp test_migrate.cpp +2	partial	3		
+enum.account.codes.kAppBusy	codes value kAppBusy = 4	include/snc/types/account.h:34	TRANSFERS	test_cluster.cpp test_migrate.cpp +2	yes	3		
 enum.account.codes.kAppInsufficientFunds	codes value kAppInsufficientFunds = 1	include/snc/types/account.h:31	none	test_cluster.cpp test_execute.cpp +3	yes	1		
 enum.account.codes.kAppNotEmpty	codes value kAppNotEmpty = 3	include/snc/types/account.h:33	none	test_execute.cpp test_u7.cpp	yes	1		
 enum.account.codes.kAppOverflow	codes value kAppOverflow = 2	include/snc/types/account.h:32	none	test_u7.cpp	yes	1		
@@ -740,7 +740,7 @@ enum.types.Status.E_SESSION_EXPIRED	Status value E_SESSION_EXPIRED = 20	include/
 enum.types.Status.E_SHUTTING_DOWN	Status value E_SHUTTING_DOWN = 10	include/snc/types.h:37	ROUTING	test_lifecycle.cpp	no	5		
 enum.types.Status.E_STALE	Status value E_STALE = 12	include/snc/types.h:39	ROUTING	test_baseline_ha.py test_fail_closed.py +4	no	4		
 enum.types.Status.E_STANDBY	Status value E_STANDBY = 11	include/snc/types.h:38	ROUTING	test_cluster.cpp test_fail_closed.py +4	no	4		
-enum.types.Status.E_TOO_LARGE	Status value E_TOO_LARGE = 7	include/snc/types.h:34	ROUTING	test_s1_admission.cpp	partial	3		
+enum.types.Status.E_TOO_LARGE	Status value E_TOO_LARGE = 7	include/snc/types.h:34	ROUTING	test_s1_admission.cpp	yes	3		
 enum.types.Status.E_TYPE_MISMATCH	Status value E_TYPE_MISMATCH = 2	include/snc/types.h:29	ROUTING	test_create_ids.cpp test_system_objects.py +1	yes	1		
 enum.types.Status.E_UNKNOWN_OP	Status value E_UNKNOWN_OP = 3	include/snc/types.h:30	ROUTING	test_execute.cpp test_net.cpp +2	yes	1		
 enum.types.Status.E_VERSION_CONFLICT	Status value E_VERSION_CONFLICT = 5	include/snc/types.h:32	ROUTING	test_execute.cpp test_u7.cpp	yes	1		
@@ -859,9 +859,9 @@ exit.server.2.sb-placement-takes-unchecked-17b3	server exits 2 after: --sb-place
 exit.server.2.shards-takes-1-to-7daf	server exits 2 after: --shards takes 1 to %u	tools/snc_server.cpp:518	CPU_PLACEMENT_R1	test_startup_errors.py	yes	1		
 exit.server.2.snc-server-9fb7	server exits 2 after: snc_server: %s	tools/snc_server.cpp:898	none	test_fail_closed.py test_startup_errors.py	partial	1		
 exit.server.2.snc-server-async-replica-with-witness-ea9c	server exits 2 after: snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged writes (AFR-R-10)	tools/snc_server.cpp:924	CONTROL_PLANE	none	no	4		
-exit.server.2.snc-server-audit-dir-66cf	server exits 2 after: snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1168	none	none	partial	3		
+exit.server.2.snc-server-audit-dir-66cf	server exits 2 after: snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1168	none	none	yes	3		
 exit.server.2.snc-server-audit-dir-holds-links-ee63	server exits 2 after: snc_server: --audit-dir %s holds --links-generation-file %s: AUDIT NAME could replace it	tools/snc_server.cpp:1193	CROSS_NODE_EXCHANGE_DESIGN	none	no	3		
-exit.server.2.snc-server-audit-dir-is-the-89c7	server exits 2 after: snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1177	none	none	partial	3		
+exit.server.2.snc-server-audit-dir-is-the-89c7	server exits 2 after: snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1177	none	none	yes	3		
 exit.server.2.snc-server-binding-needs-tls-dir-619a	server exits 2 after: snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1101	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 exit.server.2.snc-server-cluster-refused-038d	server exits 2 after: snc_server: --cluster refused: %s	tools/snc_server.cpp:575	CLUSTER	test_startup_errors.py	no	5		
 exit.server.2.snc-server-cpus-would-give-shards-d9be	server exits 2 after: snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1069	CPU_PLACEMENT_R1	none	yes	1		
@@ -1091,8 +1091,8 @@ field.snc_server.GAUGES.wal_replay_records	GAUGES field wal_replay_records=%llu	
 field.snc_server.HEALTH.adm_accept_fail	HEALTH field adm_accept_fail=%llu	tools/snc_server.cpp:1915	HEALTH_DECOUPLING	test_health_baseline.py test_port_auth_admin.py	partial	3		
 field.snc_server.HEALTH.adm_busy	HEALTH field adm_busy=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
 field.snc_server.HEALTH.adm_evicted	HEALTH field adm_evicted=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py +2	yes	3		
-field.snc_server.HEALTH.adm_half	HEALTH field adm_half=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	partial	3		
-field.snc_server.HEALTH.adm_half_hw	HEALTH field adm_half_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_port_auth_admin.py	partial	3		
+field.snc_server.HEALTH.adm_half	HEALTH field adm_half=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	yes	3		
+field.snc_server.HEALTH.adm_half_hw	HEALTH field adm_half_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_port_auth_admin.py	yes	3		
 field.snc_server.HEALTH.adm_keep_full	HEALTH field adm_keep_full=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	yes	3		
 field.snc_server.HEALTH.adm_keep_ok	HEALTH field adm_keep_ok=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
 field.snc_server.HEALTH.adm_kept	HEALTH field adm_kept=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
@@ -1100,13 +1100,13 @@ field.snc_server.HEALTH.adm_kept_evicted	HEALTH field adm_kept_evicted=%llu	tool
 field.snc_server.HEALTH.adm_kept_idle_closed	HEALTH field adm_kept_idle_closed=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	none	yes	3		
 field.snc_server.HEALTH.adm_kept_proto	HEALTH field adm_kept_proto=%llu	tools/snc_server.cpp:1918	PORT_AUTHENTICATION_DESIGN	test_health_baseline.py	yes	3		
 field.snc_server.HEALTH.adm_out	HEALTH field adm_out=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
-field.snc_server.HEALTH.adm_out_hw	HEALTH field adm_out_hw=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_out_hw	HEALTH field adm_out_hw=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	yes	3		
 field.snc_server.HEALTH.adm_q	HEALTH field adm_q=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py	yes	3		
 field.snc_server.HEALTH.adm_q_hw	HEALTH field adm_q_hw=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
 field.snc_server.HEALTH.adm_timeouts	HEALTH field adm_timeouts=%llu	tools/snc_server.cpp:1831	HEALTH_DECOUPLING	test_gauges_admin.py test_health.py	yes	3		
-field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_write_evicted	HEALTH field adm_write_evicted=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	yes	3		
 field.snc_server.HEALTH.adm_write_failed	HEALTH field adm_write_failed=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
-field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	partial	3		
+field.snc_server.HEALTH.adm_write_timeouts	HEALTH field adm_write_timeouts=%llu	tools/snc_server.cpp:1907	HEALTH_DECOUPLING	none	yes	3		
 field.snc_server.HEALTH.cert_days	HEALTH field cert_days=%ld	tools/snc_server.cpp:1926	HEALTH_DECOUPLING	test_port_auth.py test_port_auth_admin.py +1	no	4		
 field.snc_server.HEALTH.ckpt	HEALTH field ckpt=%s	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	partial	3		
 field.snc_server.HEALTH.ckpt_age_ms	HEALTH field ckpt_age_ms=%llu	tools/snc_server.cpp:1854	CORE_CONTRACTS 13A	test_ckpt_failover.py test_gauges_admin.py	partial	3		
@@ -1148,9 +1148,9 @@ field.snc_server.RESOURCES.hwm_kb	RESOURCES field hwm_kb=%ld	tools/snc_server.cp
 field.snc_server.RESOURCES.overflow	RESOURCES field overflow=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_ckpt_cli.py +7	partial	3		
 field.snc_server.RESOURCES.repl_retained	RESOURCES field repl_retained=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	no	4		
 field.snc_server.RESOURCES.rss_kb	RESOURCES field rss_kb=%ld	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_baseline_retry.py +1	partial	3		
-field.snc_server.RESOURCES.waiters	RESOURCES field waiters=%llu	tools/snc_server.cpp:2152	none	test_backup_restore.py test_baseline_ha.py +3	partial	3		
+field.snc_server.RESOURCES.waiters	RESOURCES field waiters=%llu	tools/snc_server.cpp:2152	none	test_backup_restore.py test_baseline_ha.py +3	yes	3		
 field.snc_server.RESOURCES.wal_unacked	RESOURCES field wal_unacked=%llu	tools/snc_server.cpp:2152	none	test_afr_r33.py test_backup_restore.py +5	partial	3		
-field.snc_server.RESOURCES.wal_undurable	RESOURCES field wal_undurable=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	partial	3		
+field.snc_server.RESOURCES.wal_undurable	RESOURCES field wal_undurable=%llu	tools/snc_server.cpp:2152	none	test_baseline_ha.py test_gauges_admin.py	yes	3		
 field.snc_server.STATUS.achievable	STATUS field achievable=%s	tools/snc_server.cpp:2115	AFR_TWO_COPY_DEFAULT	test_two_copy.py	no	4		
 field.snc_server.STATUS.blocked	STATUS field blocked=%u	tools/snc_server.cpp:2115	none	test_baseline_ha.py test_baseline_retry.py +7	no	4		
 field.snc_server.STATUS.degraded	STATUS field degraded=%u	tools/snc_server.cpp:2115	none	test_afr_r33.py test_backup_restore.py +15	no	4		
@@ -1625,7 +1625,7 @@ print.snc_witness.t-group-primary-term-degrade-continues-7371	t=%.2f group %u %s
 print.snc_witness.t-group-primary-up-term-3b5b	t=%.2f group %u primary up: term %llu	tools/snc_witness.cpp:1107	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-primary-up-term-learned-7be4	t=%.2f group %u primary up: term %llu (learned from a peer)	tools/snc_witness.cpp:1139	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-promotion-gated-after-the-7895	t=%.2f group %u promotion gated after the standby's STATUS	tools/snc_witness.cpp:1180	CONTROL_PLANE	test_promote_guard.py	yes	4		
-refuse.account.snc-a-refund-of-waits-the-6617	snc: a refund of %lld waits: the balance is too full; tried again at the next start	src/types/account.cpp:300	TRANSFERS	test_transfer_room.py	partial	3		
+refuse.account.snc-a-refund-of-waits-the-6617	snc: a refund of %lld waits: the balance is too full; tried again at the next start	src/types/account.cpp:300	TRANSFERS	test_transfer_room.py	yes	3		
 refuse.cluster.cluster-1-to-255-groups-3b73	cluster: 1 to 255 groups	src/core/cluster.cpp:10	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-members-9068	cluster: a group with no members	src/core/cluster.cpp:16	CLUSTER	none	no	5		
 refuse.cluster.cluster-a-group-with-no-shards-a9d9	cluster: a group with no shards	src/core/cluster.cpp:15	CLUSTER	none	no	5		
@@ -1830,9 +1830,9 @@ refuse.snc_server.shards-takes-1-to-7daf	--shards takes 1 to %u	tools/snc_server
 refuse.snc_server.snc-server-9fb7	snc_server: %s	tools/snc_server.cpp:897	none	test_fail_closed.py test_startup_errors.py	partial	1		
 refuse.snc_server.snc-server-ambiguous-identity-of-witnesses-ee4e	snc_server: ambiguous identity: %zu of %zu witnesses dial neither or both of their nodes at this node's admin endpoint (--admin-endpoint); not starting	tools/snc_server.cpp:1428	CONTROL_PLANE	none	no	4		
 refuse.snc_server.snc-server-async-replica-with-witness-ea9c	snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged writes (AFR-R-10)	tools/snc_server.cpp:922	CONTROL_PLANE	none	no	4		
-refuse.snc_server.snc-server-audit-dir-66cf	snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1167	none	none	partial	3		
+refuse.snc_server.snc-server-audit-dir-66cf	snc_server: --audit-dir %s: %s	tools/snc_server.cpp:1167	none	none	yes	3		
 refuse.snc_server.snc-server-audit-dir-holds-links-ee63	snc_server: --audit-dir %s holds --links-generation-file %s: AUDIT NAME could replace it	tools/snc_server.cpp:1191	CROSS_NODE_EXCHANGE_DESIGN	none	no	3		
-refuse.snc_server.snc-server-audit-dir-is-the-89c7	snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1175	none	none	partial	3		
+refuse.snc_server.snc-server-audit-dir-is-the-89c7	snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1175	none	none	yes	3		
 refuse.snc_server.snc-server-binding-needs-tls-dir-619a	snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1099	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 refuse.snc_server.snc-server-cluster-refused-038d	snc_server: --cluster refused: %s	tools/snc_server.cpp:574	CLUSTER	test_startup_errors.py	no	5		
 refuse.snc_server.snc-server-cpus-would-give-shards-d9be	snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1067	CPU_PLACEMENT_R1	none	yes	1		
@@ -2025,14 +2025,14 @@ reply.snc_server.ambiguous-identity-witness-dials-neither-or-1777	ambiguous iden
 reply.snc_server.audit-da1d	AUDIT … … … … …	tools/snc_server.cpp:359	none	none	partial	3		
 reply.snc_server.no-another-space-5606	NO another space	tools/snc_server.cpp:2188	none	none	no	4		
 reply.snc_server.no-audit-name-is-a-file-286e	NO AUDIT NAME is a file name in --audit-dir: 1-128 of A-Z a-z 0-9 . _ - and no leading '.'	tools/snc_server.cpp:300	none	none	yes	3		
-reply.snc_server.no-audit-name-needs-audit-dir-2300	NO AUDIT NAME needs --audit-dir on this node	tools/snc_server.cpp:298	none	none	partial	3		
+reply.snc_server.no-audit-name-needs-audit-dir-2300	NO AUDIT NAME needs --audit-dir on this node	tools/snc_server.cpp:298	none	none	yes	3		
 reply.snc_server.no-cannot-write-b34b	NO cannot write …: (2 places)	tools/snc_server.cpp:343	none	none	partial	3		
-reply.snc_server.no-cannot-write-not-a-regular-7d9f	NO cannot write …: not a regular file	tools/snc_server.cpp:328	none	none	partial	3		
+reply.snc_server.no-cannot-write-not-a-regular-7d9f	NO cannot write …: not a regular file	tools/snc_server.cpp:328	none	none	yes	3		
 reply.snc_server.no-debug-accept-hold-ms-f446	NO DEBUG ACCEPT-HOLD <ms>	tools/snc_server.cpp:1999	none	none	no	none		
 reply.snc_server.no-debug-ckpt-hold-commit-sync-dac9	NO DEBUG CKPT-HOLD commit|sync 1|0, or ?	tools/snc_server.cpp:2059	CORE_CONTRACTS 13A	none	no	none		
 reply.snc_server.no-debug-move-stop-admit-check-1d8e	NO DEBUG MOVE-STOP <admit|check|put|scan|drop|stage|reply> <unit> hold:MS|crash	tools/snc_server.cpp:2082	MIGRATION_FAIL_CLOSED	none	no	none		
 reply.snc_server.no-debug-stall-shard-ms-935e	NO DEBUG STALL <shard> <ms>	tools/snc_server.cpp:1973	none	none	no	none		
-reply.snc_server.no-gauges-shard-needed-above-8-0cde	NO GAUGES <shard> needed above 8 shards, shard <	tools/snc_server.cpp:198	none	none	partial	3		
+reply.snc_server.no-gauges-shard-needed-above-8-0cde	NO GAUGES <shard> needed above 8 shards, shard <	tools/snc_server.cpp:198	none	none	yes	3		
 reply.snc_server.no-gauges-shard-shard-d136	NO GAUGES [shard], shard <	tools/snc_server.cpp:202	none	none	yes	3		
 reply.snc_server.no-held-debug-promote-hold-e846	NO held (DEBUG PROMOTE-HOLD)	tools/snc_server.cpp:2189	REPLICATION	none	no	none		
 reply.snc_server.no-not-a-standby-5046	NO not a standby	tools/snc_server.cpp:2168	REPLICATION	none	partial	4		
