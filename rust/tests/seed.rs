@@ -50,8 +50,7 @@ fn ckpt(e: &fs::DirEntry) -> u64 {
 
 /// Both hold the same. A primary lets go of settled transfers without a record, so a standby may still list them.
 fn same(p: &std::path::Path, s: &std::path::Path) {
-    // A checkpoint of one that runs may take away what is being read.
-    let of = |dir| (0..200).find_map(|_| recover(dir).ok()).unwrap();
+    let of = |dir| recover(dir).unwrap();
     let ((of_p, ends_p, _), (of_s, ends_s, _)) = (of(p), of(s));
     let (of_p, of_s): (BTreeMap<_, _>, BTreeMap<_, _>) = (of_p.into_iter().collect(), of_s.into_iter().collect());
     assert!(of_p.keys().eq(of_s.keys()));
@@ -158,7 +157,9 @@ fn killed_at_any_step_it_is_seeded_again() {
             level(&p, &s);
             drop(s);
             println!("{n}: {point}");
+            signal(&p, "-STOP"); // on a slow disk no copy is read before the next checkpoint takes it away
             same(&p.dir, &dir);
+            signal(&p, "-CONT");
         }
         assert!(refused > 3, "{refused}");
         points

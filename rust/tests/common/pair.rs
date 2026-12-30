@@ -86,6 +86,16 @@ impl Node {
     }
 }
 
+pub fn signal(n: &Node, how: &str) {
+    let pid = n.child.id();
+    assert!(Command::new("kill").args([how, &pid.to_string()]).status().unwrap().success());
+    // On a busy machine some threads run on for a moment.
+    let runs = |t: fs::DirEntry| !fs::read_to_string(t.path().join("stat")).unwrap().contains(") T ");
+    while how == "-STOP" && fs::read_dir(format!("/proc/{pid}/task")).unwrap().any(|t| runs(t.unwrap())) {
+        sleep(Duration::from_millis(1));
+    }
+}
+
 /// What its threads have used, in hundredths of a second.
 pub fn cpu(n: &Node) -> u64 {
     let stat = fs::read_to_string(format!("/proc/{}/stat", n.child.id())).unwrap();
