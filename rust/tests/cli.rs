@@ -55,9 +55,12 @@ const BUILT: [(&str, Option<&str>); 35] = [
 ];
 
 /// Variables read here, and what a wrong one is told.
-const BUILT_VARS: [(&str, &str); 2] = [
+const BUILT_VARS: [(&str, &str); 5] = [
     ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
     ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
+    ("SNC_FOLLOWUP_INTAKE", "SNC_FOLLOWUP_INTAKE must be on or off"),
+    ("SNC_FOLLOWUP_WINDOW", "SNC_FOLLOWUP_WINDOW must be a number 0..1048576"),
+    ("SNC_EXCHANGE_BUDGET", "SNC_EXCHANGE_BUDGET must be a number 0..16777216"),
 ];
 
 /// Every `"PREFIX..."` in the C++ sources that `before` precedes.
@@ -75,7 +78,7 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
     c.current_dir(dir.path()).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(name) = env {
-        c.env(name, "1000");
+        c.env(name, if name == "SNC_TRACE" { "1" } else { "x" });
     }
     let mut c = c.spawn().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
