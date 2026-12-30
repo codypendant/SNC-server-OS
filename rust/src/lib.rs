@@ -38,7 +38,7 @@ pub mod testdir;
 
 pub use ckpt::{Checkpointer, Done, Place, Progress};
 #[doc(hidden)]
-pub use ckpt::{Manifest, Part};
+pub use ckpt::{HELD, Manifest, Part};
 pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;

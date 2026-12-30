@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, balance};
-use snc_core::{Order, PAUSED, Progress, READS, STALLED, trace};
+use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
 use crate::control::{Desks, Timed};
@@ -46,7 +46,7 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -818,6 +818,15 @@ impl Node {
                 }
                 return "OK".into();
             }
+        }
+        if let Some(what) = what.strip_prefix("CKPT-HOLD ") {
+            match what {
+                "commit 1" | "commit 0" => HELD.commit.store(what.ends_with('1'), Relaxed),
+                "sync 1" | "sync 0" => HELD.sync.store(what.ends_with('1'), Relaxed),
+                "?" => {}
+                _ => return "NO DEBUG CKPT-HOLD commit|sync 1|0, or ?".into(),
+            }
+            return format!("OK at_commit={}", u8::from(HELD.reached.load(Relaxed)));
         }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
