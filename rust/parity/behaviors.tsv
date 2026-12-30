@@ -121,7 +121,7 @@ const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_co
 const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	partial	1		
 const.control.kLeaseBlock	kLeaseBlock = u64{1} << 16	tools/control.h:150	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:42	CORE_CONTRACTS 13A	none	yes	2		
-const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	no	3		
+const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	partial	3		
 const.ha.kDefaultListenHost	kDefaultListenHost = "127.0.0.1"	tools/ha.h:113	REPLICATION	none	yes	4		
 const.ha.kHandshakeMs	kHandshakeMs = 1000	tools/ha.h:471	none	none	no	4		
 const.ha.kIdleMs	kIdleMs = 20000	tools/ha.h:469	none	none	no	4		
@@ -455,7 +455,7 @@ contract.shard.followup.resume-paged	After a restart or promotion unsettled work
 contract.shard.followup.stale-epoch	A follow-up sent under a map from before its source or target moved is dropped; the resumed one replaces it	src/core/shard.cpp:3818	MIGRATION	test_migrate.cpp	no	5		if (e.epoch < moved_at_[slot_of(e.target)]) return true;
 contract.shard.followup.window	Follow-ups sent to another shard and not yet taken are bounded per pair of shards	src/core/shard.cpp:3296	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	yes	3		if (sent_to_[dst] - taken_cache_[dst] < w) return true; board_->wait(id_, dst).store(1, std::memory_order_relaxed);
 contract.shard.followups-after-durable	A follow-up leaves its shard only after the change that made it is durable	src/core/shard.cpp:933	TRANSFERS	test_transfer.cpp	yes	3		while (!emit_wait_.empty() && durable(emit_wait_.front().lsn)) {
-contract.shard.gauges.publish-interval	Gauges are published at most every 50 us and use at most a fifth of the loop	src/core/shard.cpp:999	none	test_gauges.cpp	no	3		const u64 gap = std::max<u64>(ShardGauges::kPublishNs, 4 * gauges_cost_ns_);
+contract.shard.gauges.publish-interval	Gauges are published at most every 50 us and use at most a fifth of the loop	src/core/shard.cpp:999	none	test_gauges.cpp	partial	3		const u64 gap = std::max<u64>(ShardGauges::kPublishNs, 4 * gauges_cost_ns_);
 contract.shard.index.gather-budget	Lookups in progress are bounded by a budget; beyond it E_OVERLOADED	src/core/shard.cpp:1480	S1_ADMISSION	test_s1_admission.cpp	yes	3		if (slots_.n_shards > 1 && !gather_charge(g, sizeof(Gather))) {
 contract.shard.index.rebuilt-at-start	Indexes are not stored: they are rebuilt from the objects before the node serves	src/core/shard.cpp:1444	AFR_R36_INDEX_DESIGN	test_persistence.cpp	yes	3		if (len) index_insert(t->index_id, key, len, o->id); });
 contract.shard.index.served-slots-only	An index answer lists only objects in slots this node serves	src/core/shard.cpp:1429	AFR_R36_INDEX_DESIGN	test_migrate.cpp	no	5		out.push_back(id); wait = std::max(wait, o->last_lsn);
@@ -2022,13 +2022,13 @@ reply.snc_server.audit-da1d	AUDIT … … … … …	tools/snc_server.cpp:359	n
 reply.snc_server.no-another-space-5606	NO another space	tools/snc_server.cpp:2188	none	none	no	4		
 reply.snc_server.no-audit-name-is-a-file-286e	NO AUDIT NAME is a file name in --audit-dir: 1-128 of A-Z a-z 0-9 . _ - and no leading '.'	tools/snc_server.cpp:300	none	none	yes	3		
 reply.snc_server.no-audit-name-needs-audit-dir-2300	NO AUDIT NAME needs --audit-dir on this node	tools/snc_server.cpp:298	none	none	partial	3		
-reply.snc_server.no-cannot-write-b34b	NO cannot write …: (2 places)	tools/snc_server.cpp:343	none	none	no	3		
-reply.snc_server.no-cannot-write-not-a-regular-7d9f	NO cannot write …: not a regular file	tools/snc_server.cpp:328	none	none	no	3		
+reply.snc_server.no-cannot-write-b34b	NO cannot write …: (2 places)	tools/snc_server.cpp:343	none	none	partial	3		
+reply.snc_server.no-cannot-write-not-a-regular-7d9f	NO cannot write …: not a regular file	tools/snc_server.cpp:328	none	none	partial	3		
 reply.snc_server.no-debug-accept-hold-ms-f446	NO DEBUG ACCEPT-HOLD <ms>	tools/snc_server.cpp:1999	none	none	no	none		
 reply.snc_server.no-debug-ckpt-hold-commit-sync-dac9	NO DEBUG CKPT-HOLD commit|sync 1|0, or ?	tools/snc_server.cpp:2059	CORE_CONTRACTS 13A	none	no	none		
 reply.snc_server.no-debug-move-stop-admit-check-1d8e	NO DEBUG MOVE-STOP <admit|check|put|scan|drop|stage|reply> <unit> hold:MS|crash	tools/snc_server.cpp:2082	MIGRATION_FAIL_CLOSED	none	no	none		
 reply.snc_server.no-debug-stall-shard-ms-935e	NO DEBUG STALL <shard> <ms>	tools/snc_server.cpp:1973	none	none	no	none		
-reply.snc_server.no-gauges-shard-needed-above-8-0cde	NO GAUGES <shard> needed above 8 shards, shard <	tools/snc_server.cpp:198	none	none	no	3		
+reply.snc_server.no-gauges-shard-needed-above-8-0cde	NO GAUGES <shard> needed above 8 shards, shard <	tools/snc_server.cpp:198	none	none	partial	3		
 reply.snc_server.no-gauges-shard-shard-d136	NO GAUGES [shard], shard <	tools/snc_server.cpp:202	none	none	yes	3		
 reply.snc_server.no-held-debug-promote-hold-e846	NO held (DEBUG PROMOTE-HOLD)	tools/snc_server.cpp:2189	REPLICATION	none	no	none		
 reply.snc_server.no-not-a-standby-5046	NO not a standby	tools/snc_server.cpp:2168	REPLICATION	none	partial	4		
@@ -2461,10 +2461,10 @@ text.snc_server.cluster-the-placement-map-5a5b	--cluster…the placement map	too
 text.snc_server.conflict-with-the-standby-4fba	conflict with the standby: …	tools/snc_server.cpp:1451	CONTROL_PLANE	none	no	4		
 text.snc_server.crash-2fc7	crash (2 places)	tools/snc_server.cpp:769	none	none	no	none		
 text.snc_server.debug-ckpt-hold-ee5c	DEBUG CKPT-HOLD ?	tools/snc_server.cpp:2058	none	test_ckpt_failover.py	no	none		
-text.snc_server.degraded-6dc2	degraded	tools/snc_server.cpp:1872	none	none	no	3		
+text.snc_server.degraded-6dc2	degraded	tools/snc_server.cpp:1872	none	none	partial	3		
 text.snc_server.drop-aa20	drop	tools/snc_server.cpp:2075	none	none	no	none		
 text.snc_server.dsync-8476	dsync	tools/snc_server.cpp:720	none	none	no	exempt		
-text.snc_server.dsync-legacy-776d	dsync…legacy	tools/snc_server.cpp:1881	none	none	no	3		
+text.snc_server.dsync-legacy-776d	dsync…legacy	tools/snc_server.cpp:1881	none	none	partial	3		
 text.snc_server.fail-a602	fail	tools/snc_server.cpp:1360	none	none	no	none		
 text.snc_server.force-cc06	FORCE	tools/snc_server.cpp:2180	CONTROL_PLANE	test_promote_guard.py	no	4		
 text.snc_server.ha-hold-2439	/ha-hold	tools/snc_server.cpp:1206	none	test_restart_yield.py	no	none		
@@ -2490,7 +2490,7 @@ text.snc_server.ok-v-ab2e	OK v= (3 places)	tools/snc_server.cpp:1493	CONTROL_PLA
 text.snc_server.on-off-0da7	on…off (2 places)	tools/snc_server.cpp:626	MIGRATION	none	no	5		
 text.snc_server.p-n-m-cff5	p…n…m	tools/snc_server.cpp:1575	MIGRATION_FAIL_CLOSED	none	no	5		
 text.snc_server.primary-e3b7	primary	tools/snc_server.cpp:748	LEGACY_ROLE	none	no	4		
-text.snc_server.proc-self-status-3d71	/proc/self/status	tools/snc_server.cpp:2141	none	none	no	3		
+text.snc_server.proc-self-status-3d71	/proc/self/status	tools/snc_server.cpp:2141	none	none	partial	3		
 text.snc_server.promote-aa87	promote	tools/snc_server.cpp:2401	CONTROL_PLANE	none	no	4		
 text.snc_server.promote-e566	PROMOTE	tools/snc_server.cpp:2170	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +8	no	4		
 text.snc_server.put-132a	put	tools/snc_server.cpp:2075	none	none	no	none		
@@ -2513,17 +2513,17 @@ text.snc_server.stage-ac5d	stage	tools/snc_server.cpp:2075	none	none	no	none
 text.snc_server.standby-863a	standby	tools/snc_server.cpp:749	LEGACY_ROLE	none	no	4		
 text.snc_server.status-7168	STATUS (2 places)	tools/snc_server.cpp:1292	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	no	4		
 text.snc_server.sync-tokens-k-sync-tokens-requests-a79e	sync_tokens_k=%u sync_tokens_requests=%llu sync_tokens_grants=%llu sync_tokens_releases=%llu sync_tokens_active=%llu sync_tokens_waiting=%llu sync_tokens_active_peak=%llu sync_tokens_waiting_peak=%llu sync_tokens_wait_max_us=%llu syncs_inflight=%llu syncs_inflight_peak=%llu	tools/snc_server.cpp:223	CORE_CONTRACTS 13A	none	partial	3		
-text.snc_server.syncing-72df	syncing	tools/snc_server.cpp:1895	none	none	no	3		
+text.snc_server.syncing-72df	syncing	tools/snc_server.cpp:1895	none	none	partial	3		
 text.snc_server.term-d2a5	term= (2 places)	tools/snc_server.cpp:1301	CONTROL_PLANE	test_backup_restore.py test_baseline_retry.py +7	no	4		
 text.snc_server.thp-d329	thp	tools/snc_server.cpp:845	none	none	no	none		
-text.snc_server.token-ee97	token	tools/snc_server.cpp:1895	none	none	no	3		
+text.snc_server.token-ee97	token	tools/snc_server.cpp:1895	none	none	partial	3		
 text.snc_server.unchecked-cee4	unchecked	tools/snc_server.cpp:756	AFR_D02_SB_PLACEMENT_DESIGN	none	yes	0		
 text.snc_server.unknown-s-a-standby-primary-at-739d	unknown…s…a standby…primary at term …not primary	tools/snc_server.cpp:1311	CONTROL_PLANE	test_primary_lease.py test_promote_guard.py	no	4		
 text.snc_server.unreachable-408e	unreachable	tools/snc_server.cpp:1313	CONTROL_PLANE	none	no	4		
 text.snc_server.uuid-094a	uuid= (2 places)	tools/snc_server.cpp:1300	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +7	no	4		
-text.snc_server.vmhwm-4702	VmHWM:	tools/snc_server.cpp:2145	none	none	no	3		
-text.snc_server.vmrss-4cc1	VmRSS:	tools/snc_server.cpp:2144	none	none	no	3		
-text.snc_server.warn-4c8e	warn	tools/snc_server.cpp:1872	none	none	no	3		
+text.snc_server.vmhwm-4702	VmHWM:	tools/snc_server.cpp:2145	none	none	partial	3		
+text.snc_server.vmrss-4cc1	VmRSS:	tools/snc_server.cpp:2144	none	none	partial	3		
+text.snc_server.warn-4c8e	warn	tools/snc_server.cpp:1872	none	none	partial	3		
 text.snc_witness.127-0-0-1-0-0-d6be	127.0.0.1…0.0.0.0	tools/snc_witness.cpp:825	none	none	partial	4		
 text.snc_witness.127-0-0-1-4b84	127.0.0.1	tools/snc_witness.cpp:831	none	none	yes	4		
 text.snc_witness.after-78dd	after=	tools/snc_witness.cpp:487	CONTROL_PLANE	test_fail_closed.py test_health.py +5	yes	4		
@@ -2636,7 +2636,7 @@ time.engine.stop	stop waits or counts, in order: seconds(5), milliseconds(1)	src
 time.engine.wait_emits	wait_emits waits or counts, in order: milliseconds(1)	src/core/engine.cpp:891	none	none	no	none		
 time.engine.wait_lsn	wait_lsn waits or counts, in order: milliseconds(1)	src/core/engine.cpp:2178	ENGINE_LIFECYCLE	none	no	1		
 time.engine.watch_placement	watch_placement waits or counts, in order: hours(1), milliseconds(10), milliseconds(50)	src/core/engine.cpp:2158	CONTROL_PLANE	none	no	5		
-time.gauges.read	read waits or counts, in order: microseconds(100)	include/snc/gauges.h:414	CORE_CONTRACTS 13A	none	no	3		
+time.gauges.read	read waits or counts, in order: microseconds(100)	include/snc/gauges.h:414	CORE_CONTRACTS 13A	none	partial	3		
 time.ha.keep_until	keep_until waits or counts, in order: hours(1)	tools/ha.h:404	none	none	no	4		
 time.migrate.pause	pause waits or counts, in order: milliseconds(50)	tools/migrate.h:739	MIGRATION_FAIL_CLOSED	none	no	none		
 time.replication.start_disk	start_disk waits or counts, in order: milliseconds(1)	src/core/replication.cpp:168	REPLICATION	none	no	4		
