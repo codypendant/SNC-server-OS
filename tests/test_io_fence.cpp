@@ -213,8 +213,8 @@ void t2_summed() {
   u64 released = 0;
   std::thread release([&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
-    ::close(seg);
     released = now_ms();
+    ::close(seg);
   });
   auto [code, err] = in_child(dir, [&] {
     ::close(seg);  // the child's copies would keep the locks
