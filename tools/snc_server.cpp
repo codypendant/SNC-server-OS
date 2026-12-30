@@ -909,6 +909,11 @@ int main(int argc, char** argv) {
                          "--lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)\n");
     return 2;
   }
+  if (cfg.standby && cfg.data_dir.empty()) {
+    std::fprintf(stderr, "snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, "
+                         "and serve\n");
+    return 2;
+  }
   if (!witnesses.empty() && cfg.replica_host.empty()) {
     std::fprintf(stderr, "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a "
                          "standby: without it the node would acknowledge writes that no other node holds (TC-4)\n");

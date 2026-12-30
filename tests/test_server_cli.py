@@ -114,6 +114,15 @@ def c1(work, lease):
     for some in ([], lease[:2], lease[2:]):
         se.refused(base + some, "needs a lease authority")
         assert not os.path.exists(d), some
+    # A standby without a directory, before it wants its port or a lease; a server in memory that is none still starts.
+    port, link = free_ports(2)
+    with socket.create_server(("127.0.0.1", port)):
+        for none in ([], ["--data-dir", ""]):
+            se.refused(["--shards", "1", "--port", str(port), "--standby", str(link), *none, *lease],
+                       "snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve")
+    n = Node(["--shards", "1", "--port", str(port), *lease], last="ckpt_pacing")
+    assert fc.request(port, 1, fc.OP_GET_BALANCE, bytes(16))[0] == fc.E_NOT_FOUND
+    n.kill()
     se.refused(["--data-dir", d, "--cpus", ",".join(["0"] * 257), *lease],
                "snc_server: 257 CPUs would give 257 shards; at most 256, so pass --shards")
     os.makedirs(f"{work}/node/sub")
