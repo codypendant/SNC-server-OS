@@ -152,7 +152,8 @@ impl Talk {
             _ => None,
         };
         if let Some(why) = why {
-            self.settled = false; // it may be chosen although the answer is lost
+            // It may be chosen although the answer is lost, and later than a READY that names an older one.
+            (self.settled, self.base) = (false, 0);
             return Some(Ask::NotReady { why, after: self.known });
         }
         let ready = !self.settled && !self.waits && seen.healthy && seen.ready && !seen.blocked && !seen.regressed;
@@ -194,3 +195,6 @@ impl Talk {
         }
     }
 }
+
+#[cfg(test)]
+mod model;

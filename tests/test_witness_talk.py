@@ -20,6 +20,7 @@ import witness_state
 from ports import free_ports
 
 BUILD = sys.argv[1]
+RUST = os.path.basename(os.path.realpath(f"{BUILD}/snc_server")) == "snc_rs_server"
 OK, BAD_ARGS, STANDBY, STALE, NOT_OWNER, FENCED = 0, 4, 11, 12, 14, 17
 EXEC, CREATE, DELETE, OPEN, INDEX = pl.EXEC, pl.CREATE, pl.DELETE, pl.OPEN, 6
 LOOKUP = struct.pack("<Q", 8) + b"e"
@@ -83,6 +84,8 @@ class Record:
             if int(rest[0]) != self.term:
                 return f"NO term {rest[0]} was replaced by {self.term}"
             after = int(rest[1].removeprefix("after="))
+            if verb == "NOTREADY" and not self.not_ready and after < self.version:
+                return f"NO ready since v={self.version}"
             if verb == "NOTREADY":
                 self.version, self.not_ready = self.version + 1, True
             elif self.not_ready and after == self.version:
@@ -245,6 +248,29 @@ def case_answers(work, auth):
     r.instead = {"NOTREADY": "NO ready since v=77"}
     fc.wait(lambda: p.w.lines()[-1].endswith("after=77"), "it names that one")
     prints(p, re.escape("refused (NO ready since v=77); durable writes wait"))
+    return p
+
+
+def case_late(work, auth):
+    """A NOT READY that nobody waits for any more is chosen last: the group is READY all the same."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    stop = keeps(p, n)
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    r.instead, asked = {"NOTREADY": None}, len(p.w.asked)
+    stop()
+    n.s.close()
+    fc.wait(lambda: any(l.startswith("NOTREADY") for l in p.w.lines()[asked:]), "it asks")
+    late = next(l for l in p.w.lines()[asked:] if l.startswith("NOTREADY"))
+    stop = keeps(p, p.fresh(next_lsn=n.log[-1][0] + 1 if n.log else 1, crc=n.log[-1][1] if n.log else 0))
+    p.shows(live="1")
+    r.instead = {}
+    prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
+    r(late)
+    time.sleep(1)
+    assert r.not_ready != RUST  # C++ believes in READY until the standby is away again (D-20)
+    stop()
     return p
 
 
