@@ -54,13 +54,11 @@ def files(s, n):
 
 
 def checkpoints(d):
-    while not (all := sorted(int(n) for n in os.listdir(f"{d}/ckpt") if n.isdigit())):
-        pass  # one went and the next one came while it was read
-    return all
+    return sorted(int(n, 16) for n in os.listdir(f"{d}/ckpt") if len(n) == 16)
 
 
 def held(p, seq):
-    d = f"{p.dir}/ckpt/{seq:016d}"
+    d = f"{p.dir}/ckpt/{seq:016x}"
     return {n.encode(): open(f"{d}/{n}", "rb").read() for n in os.listdir(d)}
 
 
@@ -83,7 +81,7 @@ def case_serve(work, auth):
     assert [h.seq] == checkpoints(p.dir)[-1:]
     sent = files(s, h.files)
     s.sendall(b"\1")
-    part = f"{p.dir}/ckpt/{h.seq:016d}/s000.tmp"  # what an attempt that failed left
+    part = f"{p.dir}/ckpt/{h.seq:016x}/s000.tmp"  # what an attempt that failed left
     open(part, "w").close()
     s, h = request(p.seeds, p.uuid, p.authority)
     assert h.files == len(sent)
@@ -152,7 +150,8 @@ def case_kept(work, auth):
     n = p.fresh(next_lsn=last + 1, crc=pl.crc_of(p, last))  # and that standby has it
     p.shows(live="1")
     n.s.close()
-    while checkpoints(p.dir)[-1] < h.seq + 3:
+    seq = checkpoints(p.dir)[-1]
+    while checkpoints(p.dir)[-1] < max(seq, h.seq) + 3:
         assert pl.answered(p.ask(OPEN))[0] == pl.OK
     assert h.seq in checkpoints(p.dir) and len(checkpoints(p.dir)) < 4, (h.seq, checkpoints(p.dir))
     sent = files(s, h.files)
@@ -184,11 +183,14 @@ def case_kept(work, auth):
     # It comes back with less than it had: the log stays from there while it is linked and goes on.
     pl.fill(p, 70)
     now = pl.end_of_log(p)
+    crcs = [pl.crc_of(p, lsn) for lsn in (last, now)]
     n.s.close()
-    n = p.fresh(next_lsn=now + 1, crc=pl.crc_of(p, now))
+    seq = checkpoints(p.dir)[-1]
+    fc.wait(lambda: checkpoints(p.dir)[-1] > seq, "one more")  # the next one is far off
+    n = p.fresh(next_lsn=now + 1, crc=crcs[1])
     p.shows(live="1")
     n.s.close()
-    n = p.fresh(next_lsn=last + 1, crc=pl.crc_of(p, last))
+    n = p.fresh(next_lsn=last + 1, crc=crcs[0])
     seq = checkpoints(p.dir)[-1]
     at = got = last
     while checkpoints(p.dir)[-1] < seq + 2:
