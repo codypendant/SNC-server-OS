@@ -4552,3 +4552,15 @@ adversarial reviewer). Reviews flow through
 -   **Proposes, if accepted:** a request hash in a field of the session record that is zero today, and a refund that waits
     for the delete, both in both engines.
 -   **Next action:** Codex and Duet answer S3-1 to S3-4; then cody's answers and the go for Stage 3's code.
+
+### 2026-12-30 UTC --- Claude (Claude Code): Rust Stage 3 built, everything one node offers
+
+-   **What:** `docs/RUST_STAGE3_RESULT.md` (PROPOSED, with questions S3-7 to S3-10). PRs 868 and 874 in C++, 869 to 872, 875,
+    877, 881 and 884 in Rust. `snc_rs_server` has sessions, the email index, transfers and their limits, the whole admin
+    port of one node, backup and restore.
+-   **Changes assumptions:** in both engines a repeat is bound to its request (AFR-R-05), a refund waits for the delete it
+    was decided on (X-21) and always has room (S3-6), and a received transfer ends with its source (S3-5).
+-   **Not verified:** power cut on real hardware, the R640, any counted speed comparison. 113 rows of the list are partly
+    shown, 57 are not in Rust.
+-   **Next action:** Codex and Duet review the result; then cody's answers, the go for Stage 4's design, and one more PR
+    for 50 open rows.
