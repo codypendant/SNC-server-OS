@@ -423,10 +423,7 @@ fn close(p: &mut Vec<u8>, at: usize, refund: bool) -> bool {
     if refund {
         let amount = i64_at(p, at + 8);
         if i64_at(p, BALANCE).checked_add(amount).is_none() {
-            let to = id_at(p, at + 16);
-            eprintln!(
-                "snc: a refund of {amount} (transfer to {to:?}) waits: the balance is too full; tried again at the next start"
-            );
+            eprintln!("snc: a refund of {amount} waits: the balance is too full; tried again at the next start");
             return false;
         }
         add(p, amount);
