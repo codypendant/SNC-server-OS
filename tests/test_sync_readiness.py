@@ -75,7 +75,7 @@ SCENARIOS = ARGS[1:]
 sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
-from witness_state import GRANTED, only_grants  # noqa: E402
+from witness_state import GRANTED, only_grants, since_ready  # noqa: E402
 
 WINDOW = 2 * 64 * 2  # the client's requests in flight, as records per shard pair
 # Catch-up from WAL files: little kept in memory, and slowly, so that the
@@ -186,21 +186,6 @@ def no_promotion(pr, k, seconds):
             return False, seen
         time.sleep(0.1)
     return True, seen
-
-
-def since_ready(node, v, timeout=30):
-    """The node's witness lines between its READY before NOT READY v and its
-    first READY after it; None if no such READY in time."""
-    t_end = time.time() + timeout
-    while time.time() < t_end:
-        said = [l for l in list(node.lines) if l.startswith("witness: ")]
-        syncs = [(i, int(m[1])) for i, l in enumerate(said) if (m := re.search(r"back in sync \(READY after v=(\d+)", l))]
-        later = [i for i, after in syncs if after >= v]
-        if later:
-            prev = max((i for i, _ in syncs if i < later[0]), default=-1)
-            return said[prev + 1:later[0]]
-        time.sleep(0.05)
-    return None
 
 
 def stop_ready_primary(pr, res, k=0, term=0, at_ready=None, client=None):

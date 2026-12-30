@@ -8,7 +8,8 @@
              (DEBUG STALL-PROMISE): rounds finish on the two remote promises
   quorum     two remote acceptors held after their promises are durable: the
              first round fails, the promise files show its ballot while held,
-             and a retry on a higher ballot succeeds within the deadline
+             and a retry on a higher ballot succeeds within the deadline (one
+             remote promise is enough, so the slower one may come later)
   rotation   a witness restarts with a renewed certificate while a client holds
              all of its kept slots ("NO keep full"): marked SYNCs succeed over
              one-shot dials"""
@@ -139,7 +140,7 @@ def quorum(lab):
     assert got == [want], got
     assert elapsed < 3.0, f"retry took {elapsed:.2f} s"
     after = [promised(lab.state(i)) for i in (1, 2)]
-    assert all(a > h for a, h in zip(after, held)), f"no retry on a higher ballot: {held} -> {after}"
+    assert any(a > h for a, h in zip(after, held)), f"no retry on a higher ballot: {held} -> {after}"
 
 
 def rotation(lab):
