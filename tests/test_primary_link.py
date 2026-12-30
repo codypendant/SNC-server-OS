@@ -152,11 +152,12 @@ class Link:
         assert kind == RECORDS, frame[:3]
         at = 0
         while at < len(data):
-            crc, size, lsn = struct.unpack_from("<IIQ", data, at)
+            crc, size, lsn, _, more = struct.unpack_from("<IIQHH", data, at)
             assert not check or crc == fc.crc32c(data[at + 4:at + size]), lsn
             assert not self.log or lsn == self.log[-1][0] + 1, (lsn, self.log[-1])
             self.log.append((lsn, crc))
             at += size
+        assert not more, "a frame ends inside a group"
         assert (first, last) == (self.log[-1][0] - (last - first), self.log[-1][0])
 
     def until(self, lsn, ack=True):
@@ -397,6 +398,27 @@ def case_regressed(work, auth):
     return p
 
 
+def case_leave(work, auth):
+    """Two copies need a standby that let it serve in the last 0.9 s, by its answer to a ping."""
+    p = Primary(work, auth, *WAITS)
+    n = p.linked()
+    s = p.ask(OPEN)
+    n.until(end_of_log(p), ack=False)
+    while (f := n.frame())[0] != PING:
+        pass
+    n.ack(0, f[1])
+    time.sleep(1.2)
+    n.ack(n.log[-1][0])
+    assert answered(s)[0] == OK
+    for _ in range(20):
+        assert p.status()["achievable"] == "wait"
+    while waits(n.s, 0.1) or (f := n.frame())[1] < time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 5 * 10**7:
+        pass
+    n.ack(0, f[1])
+    p.shows(achievable="ha")
+    return p
+
+
 def case_silent(work, auth):
     """A standby that does not take the dial, does not answer the Hello, or owes something for too long, is away."""
     p = Primary(work, auth, *ALONE)
@@ -467,11 +489,24 @@ def fill(p, mib):
             exactly(s, 48)
 
 
+def transfers(p, n):
+    """Groups of two records."""
+    a, b = (answered(p.ask(CREATE, fc.ACCOUNT, args=NEW))[1] for _ in range(2))
+    s = socket.create_connection(("127.0.0.1", p.port), 5)
+    s.settimeout(20)
+    there, back = (struct.pack("<IBBHIIQ16sQ16sqQ", 80, EXEC, 0, 0, fc.OP_TRANSFER, 0, 1, x, 0, y, 1, 0) * 50
+                   for x, y in ((a, b), (b, a)))
+    for _ in range(n // 1000):
+        s.sendall((there + back) * 10)
+        assert all(answered(s)[0] == OK for _ in range(1000))
+
+
 def case_disk(work, auth):
     """What is no longer in memory comes from the disk, whole and in order, at the rate asked for and with its pings."""
     p = Primary(work, auth, *ALONE)
     p.says("shard 0: standby unreachable, continuing without it")
-    fill(p, 6)
+    fill(p, 3)
+    transfers(p, 8000)
     last = end_of_log(p)
     for flags, least, most in [(["--catchup-mib-s", "3"], 1.8, 20), ([], 0, 5)]:
         p.kill()
@@ -649,7 +684,9 @@ def case_stop(work, auth):
     assert p.proc.poll() is None, "it left a standby without its last write"
     n.ack(n.log[-1][0])
     assert p.proc.wait(20) == 0
+    since = time.monotonic()
     p.start(*WAITS)
+    assert time.monotonic() - since > 0.95, "its last run let this standby serve for 1 s"
     return p
 
 
