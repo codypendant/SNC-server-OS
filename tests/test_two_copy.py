@@ -10,7 +10,7 @@ A write waits, another object's reads go on, and each write counts once when it 
 t1   standby killed, then back;
 t2   failover, until the old primary rejoins;
 t3   both nodes down, the primary back alone (--resume-single-copy);
-t4   standby stopped (SIGSTOP), and its link cut;
+t4   standby stopped (SIGSTOP), its link cut, and its disk standing still while it reads no more (AFR-R-15);
 t5   --witness without --replica-of is refused, primary and standby;
 t6   witness majority lost: a before NOT READY is on record, reads stop; b after, reads go on;
 t7   the primary dies with a write waiting: a after NOT READY, no promotion; b before, with the link cut: the promoted
@@ -242,29 +242,49 @@ def t3():
         pr.stop()
 
 
+def stall_writes(work):
+    so = f"{work}/stall.so"
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", so,
+                    os.path.join(os.path.dirname(os.path.abspath(__file__)), "stall_writes.c")], check=True)
+    return so
+
+
 def t4():
-    for how in ("stopped", "cut"):
+    for how in ("stopped", "cut", "without a disk"):
         pr = th.Pair(proxied=how == "cut")
+        stall = f"{pr.work}/STALL"
         try:
+            if how == "without a disk":
+                kill(pr.nodes[1])
+                os.environ.update(LD_PRELOAD=stall_writes(pr.work), STALL=stall)
+                try:
+                    standby(pr, "--wal-buffer-budget-bytes", "1")
+                finally:
+                    del os.environ["LD_PRELOAD"], os.environ["STALL"]
+                until(pr.adm[0], ("2", "ha", "0", "0"), "the standby is back")
             oid, other = accounts(pr.cli[0])
             if how == "stopped":
                 pr.nodes[1].signal(signal.SIGSTOP)
-            else:
+            elif how == "cut":
                 for p in pr.proxies[3:5]:
                     p.cut()
+            else:
+                open(stall, "w").close()
             writes = [Deposit(pr.cli[0], oid)]
             recorded(pr)
             waiting(pr.cli[0], pr.adm[0], oid, writes, other)
             if how == "stopped":
                 pr.nodes[1].signal(signal.SIGCONT)
-            else:
+            elif how == "cut":
                 for p in pr.proxies[3:5]:
                     p.heal()
+            else:
+                os.remove(stall)
             answered(writes, pr.cli[0], oid, START + 1)
             until(pr.adm[0], ("2", "ha", "0", "0"), f"standby {how}, back")
         finally:
             pr.stop()
-    print("t4: standby hung with its socket open, and link cut: declared down, the write waits, then OK")
+    print("t4: standby hung with its socket open, link cut, and its disk standing still: declared down, the write waits, then OK")
 
 
 def t5():

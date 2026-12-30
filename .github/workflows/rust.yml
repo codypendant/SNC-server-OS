@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench xengine test_afr_r33 ring_script
+          cmake --build build -j "$(nproc)" --target snc_server snc_bench snc_witness snc_ctl net_bench xengine test_afr_r33 ring_script
       - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
         run: |
           cargo build --release

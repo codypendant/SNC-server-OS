@@ -1118,10 +1118,19 @@ def main():
             raise AssertionError(health)
         # snc_server counts after a round, when HEALTH's own may have left.
         fc.wait(lambda: re.search(" adm_half=0 adm_half_hw=25[56] ", fc.ask(admin, "HEALTH")), "none left")
-        silent = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(3)]
-        fc.wait(lambda: " adm_half=3 " in fc.ask(admin, "HEALTH"), "three counted")
-        for s in silent:
-            s.close()
+
+        def three_counted():  # each may stay for 0.5 s only, and HEALTH's own may be counted with them
+            silent = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(3)]
+            try:
+                for _ in range(8):
+                    if " adm_half=3 " in fc.ask(admin, "HEALTH"):
+                        return True
+                    time.sleep(0.05)
+            finally:
+                for s in silent:
+                    s.close()
+
+        fc.wait(three_counted, "three counted")
         print("c5 admin port: half a line, a long line, bytes after the line, 300 silent connections")
 
         good = struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1, 0, 1, bytes(16), 0)  # no such object: answered at once
