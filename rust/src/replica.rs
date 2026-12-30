@@ -6,13 +6,17 @@ use std::mem::take;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Acquire;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::id::le64;
 use crate::node::{write_authority, write_history};
+use crate::promote::Order;
+use crate::sender::LEASE as LEASE_NS;
 use crate::shard::Shard;
-use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, set_backlog};
+use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, boot_ns, set_backlog};
 use crate::wal::{MAX_PAYLOAD, RECORD_HEADER, claimed, fatal, record_size};
 
 pub(crate) const MAGIC: &[u8; 8] = b"SNCREPL6";
@@ -46,6 +50,8 @@ pub(crate) struct Line {
     pub dir: PathBuf,
     pub authority: u64,
     pub known: Mutex<Known>,
+    /// To whoever may write the superblock.
+    pub orders: Sender<Order>,
 }
 
 pub(crate) struct Known {
@@ -85,8 +91,12 @@ pub(crate) struct Receiver {
     link: Option<Link>,
     buf: Vec<u8>,
     stats: LinkStats,
-    /// A primary's newer term that was named in the log.
+    /// The newest term that was asked for.
     newer: u64,
+    /// It follows no primary any more, and stays to tell the old one.
+    fencing: bool,
+    /// Until when it lets its primary serve.
+    granted: u64,
 }
 
 struct Pending {
@@ -145,6 +155,8 @@ type Ended = Option<String>;
 enum Verdict {
     Admit,
     Refuse(u32),
+    /// Once this node has the primary's term.
+    Later,
     Close,
 }
 
@@ -157,9 +169,15 @@ pub(crate) fn waits(e: &io::Error) -> bool {
 }
 
 impl Line {
-    pub fn new(dir: &Path, authority: u64, history: Option<[u8; 16]>, verified: bool) -> Line {
+    pub fn new(
+        dir: &Path,
+        authority: u64,
+        history: Option<[u8; 16]>,
+        verified: bool,
+        orders: Sender<Order>,
+    ) -> Line {
         let known = Mutex::new(Known { history, verified });
-        Line { dir: dir.to_owned(), authority, known }
+        Line { dir: dir.to_owned(), authority, known, orders }
     }
 
     /// Another node has named the same authority: that is on disk before this returns.
@@ -200,7 +218,7 @@ impl About {
         true
     }
 
-    fn judge(&self, h: &[u8; HELLO], newer: &mut u64) -> Verdict {
+    fn judge(&self, h: &[u8; HELLO], newer: &mut u64, fencing: bool, shard: &Shard) -> Verdict {
         let u16_at = |at: usize| u16::from_le_bytes([h[at], h[at + 1]]);
         let same = h[8..24] == self.uuid
             && u16_at(24) == self.shard
@@ -217,18 +235,21 @@ impl About {
             self.say(format_args!("the primary's term is not a valid one"));
             return Verdict::Refuse(SPACE);
         }
+        if fencing {
+            return Verdict::Refuse(SPACE);
+        }
         if !self.same_authority(le64(&h[56..])) {
             return Verdict::Refuse(AUTHORITY);
         }
         if !self.same_history(h[40..56].try_into().unwrap()) {
             return Verdict::Refuse(HISTORY);
         }
-        if term > self.term {
+        if term > shard.progress().term.load(Acquire) {
             if *newer != term {
-                self.say(format_args!("the primary's term {term} is newer: taking on a term is not built yet"));
                 *newer = term;
+                let _ = self.line.orders.send(Order::Adopt(term)); // nobody is there once it stops
             }
-            return Verdict::Close;
+            return Verdict::Later;
         }
         self.line.verify();
         Verdict::Admit
@@ -278,7 +299,14 @@ impl Link {
     }
 
     /// Takes the control frames and the whole groups that are here, while the log has room.
-    fn take(&mut self, buf: &[u8], shard: &mut Shard, term: u64, stats: &mut LinkStats) -> Result<bool, Ended> {
+    fn take(
+        &mut self,
+        buf: &[u8],
+        shard: &mut Shard,
+        term: u64,
+        stats: &mut LinkStats,
+        granted: &mut u64,
+    ) -> Result<bool, Ended> {
         let mut did = false;
         loop {
             let b = &buf[self.start..self.end];
@@ -287,7 +315,10 @@ impl Link {
                 let (len, first, last) = (u32_at(h, 0), le64(&h[8..]), le64(&h[16..]));
                 match u32_at(h, 4) {
                     RECORDS => self.left = len as usize,
-                    PING if len == 0 => self.owed.ping = self.owed.ping.max(first),
+                    PING if len == 0 => {
+                        *granted = boot_ns() + LEASE_NS;
+                        self.owed.ping = self.owed.ping.max(first);
+                    }
                     PROVEN if len == 0 => stats.proven |= last == term && first <= shard.durable_lsn(),
                     LEASE if len == 0 => {}
                     _ => return Err(Some("a frame of an unknown kind from the primary".into())),
@@ -313,6 +344,7 @@ impl Link {
         shard: &mut Shard,
         about: &About,
         stats: &mut LinkStats,
+        granted: &mut u64,
         epoll: &Epoll,
     ) -> Result<bool, Ended> {
         let (next, _) = shard.log_end();
@@ -324,7 +356,7 @@ impl Link {
         let mut did = false;
         let mut turn = 0;
         while self.greeted {
-            did |= self.take(buf, shard, about.term, stats)?;
+            did |= self.take(buf, shard, about.term, stats, granted)?;
             if shard.log_full() || turn >= TURN {
                 break;
             }
@@ -371,7 +403,26 @@ impl Receiver {
             buf: vec![0; BUFFER],
             stats: LinkStats::default(),
             newer: 0,
+            fencing: false,
+            granted: boot_ns() + LEASE_NS,
         })
+    }
+
+    /// Leaves its primary: no term but this one, or a newer one, is that of a primary now.
+    pub fn adopt(&mut self, term: u64) {
+        self.link = None;
+        self.about.term = term;
+        self.stats.proven = false;
+    }
+
+    /// `adopt`, and from now on it follows nobody.
+    pub fn fence(&mut self, term: u64) {
+        self.adopt(term);
+        self.fencing = true;
+    }
+
+    pub fn granted(&self) -> u64 {
+        self.granted
     }
 
     pub fn stats(&self) -> LinkStats {
@@ -405,7 +456,7 @@ impl Receiver {
         if !ready && l.greeted && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.owed.acked {
             return did;
         }
-        match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &self.epoll) {
+        match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &mut self.granted, &self.epoll) {
             Ok(more) => did | more,
             Err(why) => {
                 if let Some(why) = why {
@@ -455,6 +506,7 @@ impl Receiver {
         let mut i = 0;
         while let Some(p) = self.pending.get_mut(i) {
             let gone = match (&p.s).read(&mut p.hello[p.len..]) {
+                Ok(_) if p.len == HELLO => false,
                 Ok(n) => {
                     p.len += n;
                     n == 0
@@ -467,16 +519,20 @@ impl Receiver {
                 i += 1;
                 continue;
             }
-            did = true;
-            let p = self.pending.remove(i);
             let verdict = if foreign && !gone {
                 self.about.say(format_args!("refused another replication version: a mixed pair does not run"));
                 Verdict::Refuse(SPACE)
             } else if p.len < HELLO || gone {
                 Verdict::Close
             } else {
-                self.about.judge(&p.hello, &mut self.newer)
+                self.about.judge(&p.hello, &mut self.newer, self.fencing, shard)
             };
+            if matches!(verdict, Verdict::Later) && Instant::now() < p.end {
+                i += 1;
+                continue;
+            }
+            did = true;
+            let p = self.pending.remove(i);
             match verdict {
                 Verdict::Admit => {
                     self.about.say(format_args!("replication link from {}", p.from));
@@ -484,7 +540,7 @@ impl Receiver {
                     self.stats.connects += 1;
                 }
                 Verdict::Refuse(why) => drop((&p.s).write(&self.about.answer(why, shard))),
-                Verdict::Close => {}
+                Verdict::Later | Verdict::Close => {}
             }
         }
         did

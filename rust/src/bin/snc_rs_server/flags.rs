@@ -314,9 +314,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)"
             ));
         }
-        if f.standby.is_some() {
-            not_built("--standby with --replica-of", "promotion");
-        }
         f.replica = f.data_dir.is_some().then_some(replica);
     }
     if shards == 0 {

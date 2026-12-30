@@ -6,16 +6,20 @@ use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Acquire, Relaxed},
+};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, balance};
-use snc_core::{PAUSED, Progress, READS, STALLED, trace};
+use snc_core::{Order, PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
-use crate::checkpoints::Timed;
+use crate::control::Timed;
 use crate::gauges::{self, Snapshot};
 use crate::worker::{Desk, State};
 
@@ -162,18 +166,17 @@ impl Kept {
 pub struct Role {
     /// Durable copies wanted under an OK. 0: in memory.
     pub copies: u8,
-    pub standby: bool,
-    /// It has a standby.
+    /// It has a standby, or will once it is promoted.
     pub primary: bool,
 }
 
 pub struct Node {
     uuid: String,
-    term: u64,
-    leases: String,
     desks: Arc<[Desk]>,
     timed: Arc<Timed>,
     progress: Arc<Progress>,
+    /// None in memory.
+    orders: Option<Sender<Order>>,
     is: Role,
     audit_dir: Option<AuditDir>,
     debug: bool,
@@ -196,9 +199,9 @@ pub struct Node {
 
 impl Node {
     pub fn new(
-        (uuid, term): (String, u64),
-        (lo, hi): (u64, u64),
+        uuid: String,
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
+        orders: Option<Sender<Order>>,
         is: Role,
         audit_dir: Option<AuditDir>,
         debug: bool,
@@ -207,11 +210,10 @@ impl Node {
         let zero = AtomicU64::default;
         Node {
             uuid,
-            term,
-            leases: format!("{lo}-{hi}"),
             desks,
             timed,
             progress,
+            orders,
             is,
             audit_dir,
             debug,
@@ -498,8 +500,11 @@ impl Node {
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
-                ("PROMOTE", _) if !self.is.standby => "NO not a standby".into(),
-                ("PROMOTE", None) => "NO PROMOTE is not built yet".into(),
+                ("PROMOTE", _) if !self.progress.standby.load(Relaxed) => "NO not a standby".into(),
+                ("PROMOTE", None) => {
+                    let _ = self.orders.as_ref().map(|to| to.send(Order::Promote)); // nobody is there once it stops
+                    "OK".into()
+                }
                 _ => "NO unknown request".into(),
             };
             if since.elapsed() >= SLOW {
@@ -541,9 +546,9 @@ impl Node {
              ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
              adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
             self.role(),
-            self.term,
+            at(&p.term),
             self.uuid,
-            self.leases,
+            self.leases(),
             self.desks.len(),
             stall.0 / 1_000_000,
             stall.1,
@@ -627,9 +632,14 @@ impl Node {
         out
     }
 
+    fn leases(&self) -> String {
+        let (lo, hi) = *self.progress.block.lock().unwrap();
+        format!("{lo}-{hi}")
+    }
+
     fn role(&self) -> char {
         match self.is {
-            Role { standby: true, .. } => 's',
+            _ if self.progress.standby.load(Relaxed) => 's',
             _ if self.progress.fenced.load(Relaxed) => 'f',
             Role { primary: true, .. } => 'p',
             _ => 'n',
@@ -637,6 +647,7 @@ impl Node {
     }
 
     fn status(&self) -> String {
+        let term = self.progress.term.load(Acquire);
         let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits) = (0, 0, 0, 0, 0, 0);
         for d in self.desks.iter() {
             let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
@@ -650,22 +661,26 @@ impl Node {
             waits += usize::from(pair.waits);
         }
         let (n, role) = (self.desks.len(), self.role());
+        if self.progress.term.load(Acquire) != term {
+            proven = 0; // of which term is not known
+        }
+        let both = if role == 's' { proven == n && live == n } else { role != 'f' && both == n };
         let achievable = match role {
             _ if self.is.copies == 0 => "none",
             's' | 'f' => "wait",
             _ if waits != 0 => "wait",
-            _ if both == n => "ha",
+            _ if both => "ha",
             _ => "local",
         };
         format!(
             "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked=0 epoch=1 leases={} unproven=0 \
              proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
-            self.term,
+            term,
             self.uuid,
-            self.leases,
+            self.leases(),
             u8::from(proven == n),
             self.is.copies,
-            u8::from(self.is.copies == 2 && (role != 'p' || both != n)),
+            u8::from(self.is.copies == 2 && !both),
         )
     }
 
@@ -721,13 +736,13 @@ impl Node {
             }
             (dir, _) => dir.as_ref(),
         };
-        let (list, standby) = (to.is_some(), self.is.standby);
+        let list = to.is_some();
         let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
             let (n, sum, pending, some) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 // A standby serves none of its accounts.
-                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !standby);
+                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby());
                 for (id, o) in served {
                     let cents = balance(&o.payload).0;
                     n += 1;

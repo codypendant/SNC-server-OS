@@ -260,9 +260,7 @@ impl Worker<'_> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
         board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
-        if let Some(fd) = s.shard.link_fd() {
-            conns.watch(fd)?;
-        }
+        let mut watched = [None; 2];
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -279,6 +277,12 @@ impl Worker<'_> {
                 board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
                 published = Instant::now();
                 cost = published - now;
+            }
+            if sleep && s.shard.link_fds() != watched {
+                for (fd, was) in s.shard.link_fds().into_iter().zip(&mut watched).filter(|(fd, was)| fd != *was) {
+                    fd.map_or(Ok(()), |fd| conns.watch(fd))?;
+                    *was = fd;
+                }
             }
             let wait = if sleep {
                 board.asleep();

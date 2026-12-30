@@ -47,17 +47,18 @@ fn signals(sigs: &[i32]) -> SigSet {
     set
 }
 
-/// Blocks SIGINT, SIGTERM and SIGUSR1 (snc_server's promotion request, nothing to a primary) in this
+/// Blocks SIGINT, SIGTERM and SIGUSR1 (a promotion) in this
 /// thread and the threads it starts from now on.
 pub fn block_stop_signals() {
     let set = signals(&[SIGINT, SIGTERM, SIGUSR1]);
     assert_eq!(unsafe { pthread_sigmask(SIG_BLOCK, &set, std::ptr::null_mut()) }, 0);
 }
 
-/// Returns once the process is sent SIGINT or SIGTERM, blocked by `block_stop_signals`.
-pub fn wait_stop_signal() {
+/// Waits for one of the signals that `block_stop_signals` blocks. Whether it asks for a promotion, else for a stop.
+pub fn wait_signal() -> bool {
     let mut sig = 0;
-    assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM]), &mut sig) }, 0);
+    assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM, SIGUSR1]), &mut sig) }, 0);
+    sig == SIGUSR1
 }
 
 pub const EPOLLIN: u32 = 0x1;
