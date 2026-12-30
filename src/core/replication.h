@@ -155,8 +155,8 @@ class Sender {
     // limit), so a joining standby costs this shard's clients less.
     u64 catchup_bytes_per_s = 0;
     // A live link whose standby acks nothing new for this long while
-    // records wait, or a Hello it leaves unanswered this long, is treated
-    // as down (a hung or stopped standby keeps its socket open). 0: never.
+    // records wait, or a dial or Hello it leaves unanswered this long, is
+    // treated as down (a hung or stopped standby keeps its socket open). 0: never.
     u64 ack_timeout_ns = 0;
     // CPUs a catch-up-from-disk reader thread runs on: the CPUs the process
     // was allowed before its shards pinned themselves (Engine::start_ captures them,
@@ -268,7 +268,7 @@ class Sender {
   u32 ip_ = 0;                     // the standby's address, for refusal logs
   u64 retry_at_ = 0;
   u64 down_since_ = 0;
-  u64 progress_ns_ = 0;    // HELLO: when the Hello went out; live: last time acks advanced, bytes went out, or nothing was owed
+  u64 progress_ns_ = 0;    // dialing: when the dial began; HELLO: when the Hello went out; live: last time acks advanced, bytes went out, or nothing was owed
   u64 owed_ = 0;           // last LSN of any frame begun on this link
   // Read leases: the latest lease_ts to echo, and the echo frame being sent.
   bool in_sync_ = false;

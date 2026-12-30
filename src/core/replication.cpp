@@ -480,6 +480,7 @@ void Sender::start_connect(u64 now_ns) {
     watch(cfg_.epoll_fd, fd_);
   }
   hello_off_ = 0;
+  progress_ns_ = now_ns;
   ++stats_.connects;
 }
 
@@ -657,6 +658,7 @@ bool Sender::poll(u64 now_ns) {
       job_.reset();
       watch(cfg_.epoll_fd, fd_);
       state_ = State::CONNECTING;
+      progress_ns_ = now_ns;
       return false;
     case State::CONNECTING: {
       // Connected once the Hello can be written.
@@ -667,10 +669,15 @@ bool Sender::poll(u64 now_ns) {
         return false;
       }
       hello_off_ += static_cast<std::size_t>(w);
-      if (hello_off_ == sizeof(hello_)) {
-        state_ = State::HELLO;
-        progress_ns_ = now_ns;
+      if (hello_off_ < sizeof(hello_)) {
+        if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
+          std::fprintf(stderr, "snc: standby shard %u did not answer the dial: treating it as down\n", cfg_.shard);
+          close_link(now_ns);
+        }
+        return false;
       }
+      state_ = State::HELLO;
+      progress_ns_ = now_ns;
       return false;
     }
     case State::HELLO:
