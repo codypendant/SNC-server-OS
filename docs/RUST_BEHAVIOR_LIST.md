@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `f453af10`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `61775955`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -83,12 +83,12 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 0 | 134 | 63 | 57 | 14 |
 | 1 | 249 | 160 | 64 | 25 |
 | 2 | 148 | 98 | 39 | 11 |
-| 3 | 473 | 303 | 113 | 57 |
-| 4 | 790 | 205 | 52 | 533 |
-| 5 | 482 | 4 | 3 | 475 |
+| 3 | 411 | 327 | 69 | 15 |
+| 4 | 793 | 205 | 55 | 533 |
+| 5 | 488 | 4 | 8 | 476 |
 | No slice in the plan | 436 | 26 | 8 | 402 |
-| Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,728** | **859** | **336** | **1,533** |
+| Exempt | 69 | 0 | 12 | 57 |
+| **Total** | **2,728** | **883** | **312** | **1,533** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -102,8 +102,12 @@ The stage of each row was assigned by rule and by eye.
 | `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 101 |
 | The C++ client libraries | 47 |
 
-The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their
+16 of the exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their
 settings, value texts and refusals. Seastar has no rows.
+
+The other 53 are rows of Stage 3 that cody exempted on 2026-12-30, by name: 41 of the 42 in section 3.2 of
+[`RUST_STAGE3_RESULT.md`](RUST_STAGE3_RESULT.md) (`layout.account.SeqArgs` is open in Stage 5), and the 12 of its section
+3.4 that wait for no later stage.
 
 These could be exempted, but **nothing here is exempt until cody names it**: `snc_ctl` and its move driver (the C++
 program could keep serving a Rust node, since the admin text is the same), the in-process C++ API, the C++ client
