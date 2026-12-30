@@ -2095,8 +2095,8 @@ impl Shard {
         (2 * clients).max(clients + Self::follow_up_need())
     }
 
-    /// Whether one more follow-up may run: this node serves, and the log has room. They come after clients' requests in the queue for the log but
-    /// may fill it further, so those never keep them out.
+    /// Whether one more follow-up may run: this node serves, and the log has room. They come after clients' requests in
+    /// the queue for the log but may fill it further, so those never keep them out.
     fn takes_follow_ups(&self) -> bool {
         let active = self.wal.as_ref().map_or(0, |w| w.active_bytes() as u64);
         self.authorized() && (!self.intake.on || active + Self::follow_up_need() <= self.follow_up_cap())
