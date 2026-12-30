@@ -437,6 +437,15 @@ def case_takeover(work, auth):
     try:
         base = [dict(zip(auth.args, other.args)).get(a, a) for a in n.base]
         n.leaves(1, "the lease authority is not the one this directory took blocks from", args=base)
+        # Nor one that a primary proved since this directory took blocks.
+        n.serves(args=n.base)
+        n.kill()
+        shutil.copy(f"{kept}/role", role)
+        with open(f"{n.dir}/lease_authority", "r+b") as f:
+            proof = f.read(8) + struct.pack("<Q", int(other.args[-1], 16))
+            f.seek(0)
+            f.write(proof + struct.pack("<I", fc.crc32c(proof)))
+        n.leaves(1, "the lease authority is not the one this directory took blocks from", args=base)
     finally:
         other.stop()
 
