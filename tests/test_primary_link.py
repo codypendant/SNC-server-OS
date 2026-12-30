@@ -720,32 +720,43 @@ def case_replaced(work, auth):
     both[0].until(end_of_log(p))
     target = answered(made)[1]
     one = struct.pack("<IBBHIIQ16sQqQ", 64, EXEC, 0, 0, fc.OP_DEPOSIT, 0, 1, target, 0, 1, 0)
-    s = socket.create_connection(("127.0.0.1", p.port + 1), 5)
-    s.settimeout(2)
-    sent, stop, said = [0], threading.Event(), []
+    stop, lost, said = threading.Event(), [], set()
 
-    def writes():
+    def writes(s, sent):
         while not stop.is_set():
             s.sendall(one * 4)
-            sent[0] += 4
+            sent.append(4)
             time.sleep(1e-5)
 
-    def reads():
+    def client():
+        s, sent, n = socket.create_connection(("127.0.0.1", p.port + 1), 5), [], 0
+        s.settimeout(2)
+        writer = threading.Thread(target=writes, args=(s, sent))
+        writer.start()
         try:
             while True:
-                said.append(answered(s)[0])
+                said.add(answered(s)[0])
+                n += 1
         except TimeoutError:
-            pass  # there is no more
+            writer.join()
+            lost.append(sum(sent) - n)
 
-    threads = [threading.Thread(target=t) for t in (writes, reads)]
-    [t.start() for t in threads]
-    time.sleep(0.1)
-    both[0].s.close()
-    p.dialed(0).answer(status=3)
-    fc.wait(lambda: said and said[-1] == STANDBY, "replaced")
-    stop.set()
-    [t.join(20) for t in threads]
-    assert len(said) == sent[0] and {FENCED, STANDBY} <= set(said) <= {FENCED, STANDBY, OVERLOADED}, (len(said), sent, set(said))
+    for again in range(3):  # what is on its way to the other shard just then is little
+        if again:
+            p.kill()
+            p.start(*WAITS)
+            both = [p.linked(0), p.linked(1)]
+        stop.clear(), lost.clear(), said.clear()
+        clients = [threading.Thread(target=client) for _ in range(4)]
+        [t.start() for t in clients]
+        time.sleep(0.1)
+        both[0].s.close()
+        p.dialed(0).answer(status=3)
+        fc.wait(lambda: STANDBY in said, "replaced")
+        time.sleep(0.1)
+        stop.set()
+        [t.join(20) for t in clients]
+        assert lost == [0] * 4 and {FENCED, STANDBY} <= said <= {FENCED, STANDBY, OVERLOADED}, (lost, said)
     return p
 
 
