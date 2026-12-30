@@ -1580,7 +1580,8 @@ impl Shard {
     pub fn link_quiet(&self) -> Option<Duration> {
         let here = self.receiver.as_ref().and_then(Receiver::quiet);
         let Some(p) = &self.pair else { return here };
-        let away = p.link.down_since().filter(|_| p.holds() && p.patience != 0);
+        let overdue = p.blocked && p.witnessed;
+        let away = p.link.down_since().filter(|_| p.holds() && !p.link.live() && !overdue && p.patience != 0);
         let left =
             away.map(|t| Duration::from_nanos((t + p.patience).max(p.link.lent_until()).saturating_sub(boot_ns())));
         [here, left, p.link.quiet()].into_iter().flatten().min()
