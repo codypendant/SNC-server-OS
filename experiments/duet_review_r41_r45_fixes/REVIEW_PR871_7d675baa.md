@@ -6,3 +6,7 @@ transfer is open but not yet durable.
 S3-6 YES (deposit, credit or incoming transfer that would leave no room for open refunds answers overflow; C++ corrected
 the same way). Behaviour change only at balances within 2^63 of the open amount.
 No Codex verdict at review time. The random crash test (348 crashes, every change once) reported, not rerun.
+
+## Correction (2026-12-30 ~00:55 UTC)
+Codex HELD 7d675baa at 22:10:29 UTC (a C++ directory can hold an account whose refund no longer fits, so S3-6's reserve
+does not cover pre-fix directories); Duet's report at ~22:20 said "no Codex verdict" (its API check returned none). Missed.
