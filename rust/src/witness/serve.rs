@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use super::ha::{Holds, Watching};
 use super::net::{read_line, write_line};
 use super::paxos::{Node, SAVE_STEPS, Value};
-use super::trace::{self, Caller};
 use super::{Line, random_u64};
+use crate::trace::{self, Caller};
 
 const PLACEMENT: &[u8] = b"placement";
 const LEASES: &[u8] = b"leases";

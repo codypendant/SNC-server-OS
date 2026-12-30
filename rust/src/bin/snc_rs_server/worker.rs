@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use snc_core::clock;
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Ran, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
+use snc_core::trace;
 use snc_core::{
     Durability, ExecOptions, Item, MAX_KEY, ObjectId, Parcel, Pending, SLOTS, Seq, Shard, Status, is_index,
     is_mutation, is_read, owner,
@@ -277,7 +278,12 @@ impl Worker<'_> {
                 Some(Duration::ZERO)
             };
             let asked = stop.asked.load(Acquire);
+            let mut turn = Turn::begin();
             let mut did = conns.poll(wait, &mut s)?;
+            if sleep {
+                turn = Turn::begin();
+            }
+            turn.lap(POLL);
             if asked {
                 stopping = STOP_TURNS.min(stopping + 1);
                 if !closed && (!did || stopping == STOP_TURNS) {
@@ -291,8 +297,10 @@ impl Worker<'_> {
             }
             while let Ok(task) = tasks.try_recv() {
                 task(&mut s);
+                turn.injected += 1;
                 did = true;
             }
+            turn.lap(INJECT);
             did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(mut all) => {
                     let from = usize::from(all[0].0.shard);
@@ -320,9 +328,11 @@ impl Worker<'_> {
                     s.shard.arrive(from, p);
                 }
             });
+            turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
             s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
+            turn.lap(IO);
             for dst in (0..s.shards).filter(|&d| d != s.id) {
                 let p = s.shard.parcel(dst);
                 if !p.is_empty() {
@@ -354,6 +364,8 @@ impl Worker<'_> {
             queued = s.requests.outbox.flush(|dst| wakers[dst].wake());
             // After the rings: the other shards work while this one is in the kernel.
             did |= conns.flush(&mut s);
+            turn.lap(PUBLISH);
+            turn.trace(s.id);
             if closed {
                 if !settled && s.pending == 0 && s.free.len() == s.lookups.len() {
                     settled = true;
@@ -374,6 +386,49 @@ impl Worker<'_> {
                 idle.get_or_insert_with(Instant::now);
                 std::hint::spin_loop();
             }
+        }
+    }
+}
+
+const DRAIN: usize = 0;
+const INJECT: usize = 1;
+const IO: usize = 2;
+const POLL: usize = 3;
+const PUBLISH: usize = 4;
+
+/// How long the parts of a turn took, for `SNC_TRACE`: what the other shards sent, tasks, the log with follow-ups and
+/// checkpoint, the clients' requests, and what goes out.
+#[derive(Default)]
+struct Turn {
+    at: u64,
+    took: [u64; 5],
+    injected: u32,
+}
+
+impl Turn {
+    fn begin() -> Turn {
+        Turn { at: if trace::on() { clock::now_ns() } else { 0 }, ..Turn::default() }
+    }
+
+    fn lap(&mut self, part: usize) {
+        if trace::on() {
+            let now = clock::now_ns();
+            self.took[part] = now - self.at;
+            self.at = now;
+        }
+    }
+
+    /// One long enough to delay an admin request.
+    fn trace(&self, shard: u16) {
+        let total: u64 = self.took.iter().sum();
+        if total >= 20_000_000 {
+            let ms = |ns: u64| ns as f64 / 1e6;
+            let (total, [drain, inject, io, poll, publish]) = (ms(total), self.took.map(ms));
+            trace::emit(format_args!(
+                "shard_long_iter shard={shard} total_ms={total:.1} drain_ms={drain:.1} inject_ms={inject:.1} injected={} \
+                 io_ms={io:.1} poll_ms={poll:.1} publish_ms={publish:.1}",
+                self.injected
+            ));
         }
     }
 }

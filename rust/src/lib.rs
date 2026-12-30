@@ -21,6 +21,8 @@ mod session;
 mod shard;
 mod space;
 mod sys;
+#[doc(hidden)]
+pub mod trace;
 mod types;
 pub mod wal;
 pub mod witness;
@@ -42,8 +44,8 @@ pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
-    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
-    init, init_with, owner, recover, replay,
+    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Rebind, Reply,
+    Shard, Stats, init, init_with, owner, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]
