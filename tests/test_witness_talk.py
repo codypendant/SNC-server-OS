@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -475,6 +476,24 @@ def case_older(work, auth):
     return p
 
 
+def case_flags(work, auth):
+    """What cannot work with witnesses is refused, and makes nothing."""
+    d = f"{work}/none"
+    base = ["--shards", "1", "--port", "1", "--data-dir", d, *auth.args]
+    w, pair = ["--witness", "127.0.0.1:9"], ["--replica-of", "127.0.0.1:9"]
+    for args, why in [
+            (w, "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without "
+                "it the node would acknowledge writes that no other node holds (TC-4)"),
+            (w + pair + ["--async-replica"], "snc_server: --async-replica with --witness: the witnesses would promote a "
+                                             "standby that lacks acknowledged writes (AFR-R-10)"),
+            (w + pair + ["--host", "0.0.0.0"], "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, "
+                                               "the address the witnesses dial this node's admin port at"),
+            *((["--witness", x] + pair, "--witness takes [NAME@]HOST:PORT[,...]") for x in ("", "127.0.0.1", "127.0.0.1:x")),
+    ]:
+        e = subprocess.run([f"{BUILD}/snc_server", *base, *args], capture_output=True, text=True, timeout=20)
+        assert e.returncode == 2 and why in e.stderr + e.stdout and not os.path.exists(d), (args, e)
+
+
 def main():
     for name in sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]:
         case = globals()[f"case_{name}"]
@@ -482,7 +501,7 @@ def main():
         auth = witness_state.Authority(BUILD, work)
         try:
             p = case(work, auth)
-            assert p.proc.poll() is None, p.text()
+            assert p is None or p.proc.poll() is None, p.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             while pl.nodes:
