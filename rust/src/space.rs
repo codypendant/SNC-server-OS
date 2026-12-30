@@ -409,9 +409,9 @@ pub fn restore(dir: &Path) -> io::Result<()> {
 
 /// Whether the newest generation is in both files.
 pub fn both_copies(dir: &Path) -> io::Result<bool> {
-    let (slots, bad) = read_slots(dir).map_err(io::Error::other)?;
+    let (slots, _) = read_slots(dir).map_err(io::Error::other)?;
     let newest = |f: &[Option<(Superblock, Vec<u8>)>; 2]| f.iter().flatten().map(|c| c.0.generation).max();
-    Ok(bad.is_none() && newest(&slots[0]) == newest(&slots[1]))
+    Ok(newest(&slots[0]) == newest(&slots[1]))
 }
 
 pub fn random_uuid() -> io::Result<[u8; 16]> {
