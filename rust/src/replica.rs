@@ -137,12 +137,17 @@ struct Owed {
 }
 
 impl Owed {
+    /// When it asks again to serve reads for `reads`.
+    fn asks(&self, reads: u64) -> u64 {
+        self.asked + reads / 4
+    }
+
     /// `durable`: the last record that this disk holds. `reads`: how long it asks to serve reads each time; 0: it does not.
     fn send(&mut self, durable: u64, reads: u64, mut to: impl Write) -> io::Result<()> {
         loop {
             if self.out.is_empty() {
                 let now = if reads == 0 { 0 } else { boot_ns() };
-                let asks = reads != 0 && now >= self.asked + reads / 4;
+                let asks = reads != 0 && now >= self.asks(reads);
                 if durable <= self.acked && self.ping == 0 && !asks {
                     return Ok(());
                 }
@@ -464,7 +469,7 @@ impl Receiver {
         let ends = self.pending.iter().map(|p| p.end).chain(self.resting.map(|t| t + ACCEPT_REST));
         let end = ends.min().map(|t| t.saturating_duration_since(Instant::now()));
         let ask = self.link.as_ref().filter(|l| l.reads != 0 && l.greeted && l.owed.out.is_empty());
-        let ask = ask.map(|l| Duration::from_nanos((l.owed.asked + l.reads / 4).saturating_sub(boot_ns())));
+        let ask = ask.map(|l| Duration::from_nanos(l.owed.asks(l.reads).saturating_sub(boot_ns())));
         end.into_iter().chain(ask).min()
     }
 
@@ -481,7 +486,8 @@ impl Receiver {
         }
         let Some(l) = &mut self.link else { return did };
         // Not watched, it may have been held back.
-        if !ready && l.greeted && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.owed.acked {
+        let rests = l.greeted && (l.reads == 0 || boot_ns() < l.owed.asks(l.reads));
+        if !ready && rests && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.owed.acked {
             return did;
         }
         match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &mut self.granted, &self.epoll) {
