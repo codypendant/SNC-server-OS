@@ -5,6 +5,7 @@ every answer, and what its clients are told meanwhile.
 Usage: test_primary_link.py BUILD [CASE...]
 """
 import os
+import re
 import select
 import shutil
 import signal
@@ -534,6 +535,26 @@ def case_disk(work, auth):
     r = dict(f.split("=") for f in fc.ask(p.admin, "RESOURCES").split())
     assert (r["disk_readers"], r["disk_queued"]) == ("0", "0") and int(r["disk_started"]) >= 1, r
     assert int(r["disk_queued_hwm"]) > 0, r
+    return p
+
+
+def case_given_up(work, auth):
+    """The disk is read no further for a standby that is gone."""
+    p = Primary(work, auth, *ALONE)
+    p.says("shard 0: standby unreachable, continuing without it")
+    assert all(answered(p.ask(OPEN))[0] == OK for _ in range(3))
+    p.kill()
+    p.start(*ALONE, "--debug-admin")
+    fc.ask(p.admin, "DEBUG CATCHUP-STALL 1")
+    n = p.linked()
+    disk = lambda: re.findall(r"disk_(?:readers|started|stopped_on_cancel)=(\d+)", fc.ask(p.admin, "RESOURCES"))
+    fc.wait(lambda: disk() == ["1", "1", "0"], disk())
+    n.s.close()
+    p.dialed()
+    fc.ask(p.admin, "DEBUG CATCHUP-STALL 0")
+    fc.wait(lambda: disk() == ["0", "1", "1"], disk())
+    n = p.fresh()
+    n.until(end_of_log(p))
     return p
 
 
