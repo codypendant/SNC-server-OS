@@ -524,7 +524,7 @@ impl Receiver {
                         continue;
                     }
                     let s = if tls::on() {
-                        Shaking::new(s, Chan::Repl, tls::MEMBER, &self.bell).map(Err)
+                        Ok(Err(Shaking::new(s, Chan::Repl, tls::MEMBER, &self.bell)))
                     } else {
                         self.epoll.add(s.as_raw_fd(), EPOLLIN, 0).map(|_| Ok(s.into())).map_err(|e| strerror(&e))
                     };

@@ -712,13 +712,13 @@ struct Job {
 
 impl Shaking {
     /// `bell` rings once it ended.
-    pub fn new(s: TcpStream, chan: Chan, roles: u8, bell: &Waker) -> Result<Shaking, String> {
-        let shake = Shake::new(s, Check::new(chan, roles, ""))?;
+    pub fn new(s: TcpStream, chan: Chan, roles: u8, bell: &Waker) -> Shaking {
         let (heard, dropped, ended) = (AtomicBool::new(false), AtomicBool::new(false), Mutex::new(None));
         let job = Arc::new(Job { heard, dropped, ended, bell: bell.clone() });
-        let _ = tls().hands.send(Hand { job: job.clone(), shake, by: Instant::now() + SHAKE });
+        let what = Hands::New(s, Check::new(chan, roles, ""));
+        let _ = tls().hands.send(Hand { job: job.clone(), what, by: Instant::now() + SHAKE });
         tls().wake.wake();
-        Ok(Shaking(job))
+        Shaking(job)
     }
 
     pub fn heard(&self) -> bool {
@@ -740,8 +740,43 @@ impl Drop for Shaking {
 
 struct Hand {
     job: Arc<Job>,
-    shake: Shake,
+    what: Hands,
     by: Instant,
+}
+
+enum Hands {
+    /// It has sent nothing yet, and costs nothing until it does.
+    New(TcpStream, Arc<Check>),
+    Shaking(Shake),
+}
+
+impl Hand {
+    fn fd(&self) -> RawFd {
+        match &self.what {
+            Hands::New(s, _) => s.as_raw_fd(),
+            Hands::Shaking(h) => h.s.as_raw_fd(),
+        }
+    }
+
+    /// What it waits for, or how it ended.
+    fn step(mut self) -> Result<(Hand, u32), (Arc<Job>, Result<Shake, String>)> {
+        self.job.heard.store(true, Relaxed);
+        let mut shake = match self.what {
+            Hands::Shaking(shake) => shake,
+            Hands::New(s, check) => match Shake::new(s, check) {
+                Ok(shake) => shake,
+                Err(why) => return Err((self.job, Err(why))),
+            },
+        };
+        match shake.step() {
+            Ok(None) => Err((self.job, Ok(shake))),
+            Ok(Some(want)) => {
+                self.what = Hands::Shaking(shake);
+                Ok((self, want))
+            }
+            Err(why) => Err((self.job, Err(why))),
+        }
+    }
 }
 
 /// The thread that makes every port's handshakes, so that no shard waits for a stranger's.
@@ -753,33 +788,27 @@ fn shake_all(given: Receiver<Hand>, wake: Waker) {
     loop {
         let first = all.values().map(|h: &Hand| h.by).min();
         let events = epoll.wait(first.map(|t| t.saturating_duration_since(Instant::now()))).expect("epoll_wait");
-        let mut ready: Vec<u64> = events.iter().map(|e| e.0).filter(|&k| k != WAKE).collect();
         wake.clear();
         for h in given.try_iter() {
             // Its descriptor goes with it, and that takes it out of the poll.
-            if epoll.add(h.shake.s.as_raw_fd(), 0, next).is_ok() {
+            if !h.job.dropped.load(Relaxed) && epoll.add(h.fd(), EPOLLIN | EPOLLONESHOT, next).is_ok() {
                 all.insert(next, h);
-                ready.push(next);
                 next += 1;
             }
         }
-        for key in ready {
-            let Some(mut h) = all.remove(&key) else { continue };
-            let fd = h.shake.s.as_raw_fd();
-            let step = h.shake.step();
-            let layer = h.shake.s.layer.as_ref().expect("a handshake");
-            h.job.heard.store(layer.have > 0 || !layer.c.wants_read() || layer.record[0] != 0, Relaxed);
-            let ended = match step {
-                Ok(Some(want)) => {
-                    epoll.modify(fd, want | EPOLLONESHOT, key).expect("epoll_ctl");
+        for (key, _) in events {
+            let Some(h) = all.remove(&key) else { continue };
+            let (job, ended) = match h.step() {
+                Ok((h, want)) => {
+                    epoll.modify(h.fd(), want | EPOLLONESHOT, key).expect("epoll_ctl");
                     all.insert(key, h);
                     continue;
                 }
-                Ok(None) => epoll.delete(fd).map(|()| h.shake.done()).map_err(|e| strerror(&e)),
-                Err(why) => Err(why),
+                Err(ended) => ended,
             };
-            *h.job.ended.lock().unwrap() = Some(ended);
-            h.job.bell.wake();
+            let gone = |h: Shake| epoll.delete(h.s.as_raw_fd()).map(|()| h.done()).map_err(|e| strerror(&e));
+            *job.ended.lock().unwrap() = Some(ended.and_then(gone));
+            job.bell.wake();
         }
         let now = Instant::now();
         all.retain(|_, h| {
@@ -858,10 +887,8 @@ impl Acceptor {
             let gone = self.pending.remove(at[victim(&of, from)]);
             refused(self.port, gone.from, "handshake pool full, evicted", true);
         }
-        match Shaking::new(s, self.chan, self.roles, &self.bell) {
-            Ok(shaking) => self.pending.push(Pending { shaking, from, known }),
-            Err(why) => refused(self.port, from, &why, false),
-        }
+        let shaking = Shaking::new(s, self.chan, self.roles, &self.bell);
+        self.pending.push(Pending { shaking, from, known });
     }
 
     /// The next whose handshake ended well. The others are closed, and a line says why.
