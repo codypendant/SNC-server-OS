@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, CkptConfig, Intake, Rebind, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -22,9 +22,6 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
-    ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
-    ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
-    ("--replica-retain-mib", true, "replication"), ("--catchup-mib-s", true, "replication"),
     ("--report-ms", true, "replication"), ("--standby-reads", true, "replication"),
     ("--seed-port", true, "replication"), ("--seed-from", true, "replication"), ("--rejoin", true, "replication"),
     ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
@@ -67,6 +64,8 @@ pub struct Flags {
     pub standby: Option<u16>,
     pub standby_host: Ipv4Addr,
     pub standby_host_given: bool,
+    /// Its standby, with --replica-of. The CPUs are to be filled in.
+    pub replica: Option<Replica>,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
     /// How long a record waits for others before its flush.
@@ -115,6 +114,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         standby: None,
         standby_host: Ipv4Addr::LOCALHOST,
         standby_host_given: false,
+        replica: None,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
@@ -130,6 +130,16 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     };
     let mut shards = 0;
     let mut standby_host = None;
+    let mut replica = Replica {
+        host: String::new(),
+        port: 0,
+        sync: true,
+        timeout: Duration::from_millis(2000),
+        retain: 1 << 30,
+        catchup: 0,
+        cpus: Vec::new(),
+    };
+    let mut accept_loss = false;
     let mut leases = Vec::new();
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
@@ -221,6 +231,19 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--standby" => f.standby = Some(leading_number(&val()) as u16),
             "--standby-host" => standby_host = Some(val()),
+            "--replica-of" => {
+                let at = val();
+                let at = at.split_once('@').map_or(at.as_str(), |(_, at)| at);
+                let (host, port) = at.rsplit_once(':').unwrap_or_else(|| refuse("--replica-of takes [NAME@]HOST:PORT"));
+                (replica.host, replica.port) = (host.into(), leading_number(port) as u16);
+            }
+            "--async-replica" => replica.sync = false,
+            "--accept-acked-write-loss" => accept_loss = true,
+            "--replica-timeout-ms" => {
+                replica.timeout = Duration::from_millis((leading_number(&val()) as u32).into());
+            }
+            "--replica-retain-mib" => replica.retain = (leading_number(&val()) as u64) << 20,
+            "--catchup-mib-s" => replica.catchup = (leading_float(&val()) * f64::from(1 << 20)) as u64,
             "--leases" => {
                 leases = members(&val()).unwrap_or_else(|| refuse("--leases takes [NAME@]HOST:PORT[,...]"));
             }
@@ -262,6 +285,24 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
+    }
+    if !replica.host.is_empty() {
+        if !replica.sync || !replica.timeout.is_zero() {
+            if !accept_loss {
+                refuse(
+                    "snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, \
+                     R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or \
+                     --accept-acked-write-loss",
+                );
+            }
+            crate::say(format_args!(
+                "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)"
+            ));
+        }
+        if f.standby.is_some() {
+            not_built("--standby with --replica-of", "promotion");
+        }
+        f.replica = f.data_dir.is_some().then_some(replica);
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };

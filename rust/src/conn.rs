@@ -111,6 +111,15 @@ impl Waker {
     pub fn wake(&self) {
         let _ = (&*self.0).write(&1u64.to_ne_bytes());
     }
+
+    /// Readable once it was woken, until `clear`.
+    pub(crate) fn fd(&self) -> i32 {
+        self.0.as_raw_fd()
+    }
+
+    pub(crate) fn clear(&self) {
+        let _ = (&*self.0).read(&mut [0; 8]);
+    }
 }
 
 /// The system call that failed, as snc_server names it, and why.

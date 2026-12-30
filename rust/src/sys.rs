@@ -1,6 +1,6 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
 //! superblock placement check, getifaddrs, clock_gettime, getrandom, close and _exit for the witness, the signal mask and
-//! sigwait for the server's clean stop, epoll, the listen backlog and CPU affinity for the shard loop. The
+//! sigwait for the server's clean stop, epoll, the listen backlog, CPU affinity and priority for the shard loop and its helpers. The
 //! crate's only direct system calls.
 #![allow(unsafe_code)]
 
@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn eventfd(init: u32, flags: i32) -> i32;
     fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+    fn setpriority(which: u32, who: u32, nice: i32) -> i32;
 }
 
 /// glibc's sigset_t: 1,024 bits.
@@ -140,9 +141,21 @@ pub fn allowed_cpus() -> io::Result<Vec<usize>> {
 
 /// Keeps this thread, and those it starts from now on, on one CPU.
 pub fn pin_to_cpu(cpu: usize) -> io::Result<()> {
+    pin_to(&[cpu])
+}
+
+pub fn pin_to(cpus: &[usize]) -> io::Result<()> {
     let mut set: CpuSet = [0; 16];
-    *set.get_mut(cpu / 64).ok_or(io::ErrorKind::InvalidInput)? |= 1 << (cpu % 64);
+    for cpu in cpus {
+        *set.get_mut(cpu / 64).ok_or(io::ErrorKind::InvalidInput)? |= 1 << (cpu % 64);
+    }
     check(unsafe { sched_setaffinity(0, size_of::<CpuSet>(), set.as_ptr()) }).map(drop)
+}
+
+/// Of this thread alone. Not being able to is no error.
+pub fn set_nice(nice: i32) {
+    const PRIO_PROCESS: u32 = 0;
+    unsafe { setpriority(PRIO_PROCESS, 0, nice) };
 }
 
 const FS_IOC_FIEMAP: u64 = 0xC020_660B;

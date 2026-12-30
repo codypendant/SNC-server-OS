@@ -1,4 +1,4 @@
-//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection, or, after
+//! The admin port of one node (tools/admin_loop.h): one request line per connection, or, after
 //! "KEEP 1", one "K <seq> <line>" after another. HEALTH and GAUGES read what the shards publish, so they answer while a
 //! shard is stuck; the others ask the shards, one request at a time.
 
@@ -12,12 +12,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, balance};
-use snc_core::{Progress, trace};
+use snc_core::{PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
 use crate::checkpoints::Timed;
 use crate::gauges::{self, Snapshot};
-use crate::worker::Desk;
+use crate::worker::{Desk, State};
 
 const READ: Duration = Duration::from_millis(500);
 const WRITE: Duration = Duration::from_secs(5);
@@ -39,8 +39,7 @@ const SLOW: Duration = Duration::from_millis(20);
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] =
-    &["ACCEPT-HOLD", "REPL-PAUSE", "PROMOTE-HOLD", "CATCHUP-STALL", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "PROMOTE-HOLD", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -159,6 +158,15 @@ impl Kept {
     }
 }
 
+/// What a node was started as.
+pub struct Role {
+    /// Durable copies wanted under an OK. 0: in memory.
+    pub copies: u8,
+    pub standby: bool,
+    /// It has a standby.
+    pub primary: bool,
+}
+
 pub struct Node {
     uuid: String,
     term: u64,
@@ -166,8 +174,7 @@ pub struct Node {
     desks: Arc<[Desk]>,
     timed: Arc<Timed>,
     progress: Arc<Progress>,
-    durable: bool,
-    standby: bool,
+    is: Role,
     audit_dir: Option<AuditDir>,
     debug: bool,
     half: Crowd,
@@ -192,7 +199,7 @@ impl Node {
         (uuid, term): (String, u64),
         (lo, hi): (u64, u64),
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
-        (durable, standby): (bool, bool),
+        is: Role,
         audit_dir: Option<AuditDir>,
         debug: bool,
         keep: bool,
@@ -205,8 +212,7 @@ impl Node {
             desks,
             timed,
             progress,
-            durable,
-            standby,
+            is,
             audit_dir,
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
@@ -492,7 +498,7 @@ impl Node {
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
-                ("PROMOTE", _) if !self.standby => "NO not a standby".into(),
+                ("PROMOTE", _) if !self.is.standby => "NO not a standby".into(),
                 ("PROMOTE", None) => "NO PROMOTE is not built yet".into(),
                 _ => "NO unknown request".into(),
             };
@@ -622,41 +628,60 @@ impl Node {
     }
 
     fn role(&self) -> char {
-        if self.standby { 's' } else { 'n' }
+        match self.is {
+            Role { standby: true, .. } => 's',
+            _ if self.progress.fenced.load(Relaxed) => 'f',
+            Role { primary: true, .. } => 'p',
+            _ => 'n',
+        }
     }
 
     fn status(&self) -> String {
-        let (mut waiting, mut live, mut proven) = (0, 0, 0);
+        let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits) = (0, 0, 0, 0, 0, 0);
         for d in self.desks.iter() {
-            let (waiters, link) = d.ask(|s| (s.shard.stats().waiters, s.shard.link().unwrap_or_default()));
+            let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
+            let (waiters, link, pair) = d.ask(ask);
+            let pair = pair.unwrap_or_default();
             waiting += waiters;
-            live += usize::from(link.live);
+            live += usize::from(link.live || pair.live);
             proven += usize::from(link.proven);
+            alone += usize::from(pair.alone);
+            both += usize::from(pair.both);
+            waits += usize::from(pair.waits);
         }
-        let (copies, achievable) = match (self.durable, self.standby) {
-            (false, _) => (0, "none"),
-            (true, true) => (1, "wait"),
-            (true, false) => (1, "local"),
+        let (n, role) = (self.desks.len(), self.role());
+        let achievable = match role {
+            _ if self.is.copies == 0 => "none",
+            's' | 'f' => "wait",
+            _ if waits != 0 => "wait",
+            _ if both == n => "ha",
+            _ => "local",
         };
         format!(
-            "role={} term={} uuid={} shards={} live={live} degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven={} \
-             min_copies={copies} achievable={achievable} writes_waiting={waiting} reduced=0",
-            self.role(),
+            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked=0 epoch=1 leases={} unproven=0 \
+             proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
             self.term,
             self.uuid,
-            self.desks.len(),
             self.leases,
-            u8::from(proven == self.desks.len()),
+            u8::from(proven == n),
+            self.is.copies,
+            u8::from(self.is.copies == 2 && (role != 'p' || both != n)),
         )
     }
 
     fn resources(&self) -> String {
         let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
+        let (mut kept, mut unacked, mut alone) = (0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, s.shard.intake_gauges().emits_now)
+                let emits = s.shard.intake_gauges().emits_now;
+                let pair = s.shard.pair().unwrap_or_default();
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, emits, pair)
             });
+            kept += one.5.kept_bytes;
+            unacked += one.5.unacked;
+            alone += u8::from(one.5.alone);
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
@@ -670,10 +695,16 @@ impl Node {
         };
         format!(
             "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
-             repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
-             disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
+             repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked=0 degraded={alone} \
+             disk_readers={} disk_queued={} disk_queued_hwm={} disk_started={} disk_stopped_on_cancel={} \
+             ckpt_running={} ckpts={}",
             kb("VmRSS:"),
             kb("VmHWM:"),
+            READS.now.load(Relaxed),
+            READS.queued.load(Relaxed),
+            READS.queued_peak.load(Relaxed),
+            READS.started.load(Relaxed),
+            READS.cancelled.load(Relaxed),
             u8::from(self.timed.running.load(Relaxed)),
             self.timed.done.load(Relaxed),
         )
@@ -690,7 +721,7 @@ impl Node {
             }
             (dir, _) => dir.as_ref(),
         };
-        let (list, standby) = (to.is_some(), self.standby);
+        let (list, standby) = (to.is_some(), self.is.standby);
         let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
         for d in self.desks.iter() {
             let (n, sum, pending, some) = d.ask(move |s| {
@@ -720,6 +751,18 @@ impl Node {
     }
 
     fn debug(&self, what: &str) -> String {
+        for (verb, to, said) in
+            [("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])), ("CATCHUP-STALL", &STALLED, None)]
+        {
+            let on = what.strip_prefix(verb).and_then(|on| [" 0", " 1"].iter().position(|o| *o == on));
+            if let Some(on) = on {
+                to.store(on == 1, Relaxed);
+                if let Some(said) = said {
+                    crate::say(format_args!("debug: replication {}", said[on]));
+                }
+                return "OK".into();
+            }
+        }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
             return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };
