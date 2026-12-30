@@ -573,6 +573,27 @@ def case_little(work, auth):
     return p
 
 
+def case_within(work, auth):
+    """A standby that comes back with part of what was written at once gets the rest, and nothing twice."""
+    p = Primary(work, auth, *WAITS)
+    n = p.linked()
+    s = socket.create_connection(("127.0.0.1", p.port), 5)
+    s.settimeout(20)
+    s.sendall(struct.pack("<IBBHIIQ16sQ", 48, OPEN, 0, 0, 0, 0, 1, bytes(16), 0) * 20)
+    n.until(end_of_log(p), ack=False)
+    log = n.log
+    assert len(log) >= 20
+    for lsn, crc in log[2:-1:3]:
+        n.s.close()
+        n = p.linked(next_lsn=lsn + 1, crc=crc)
+        n.log = [(lsn, crc)]
+        n.until(log[-1][0], ack=False)
+        assert n.log == log[log.index((lsn, crc)):]
+    n.ack(log[-1][0])
+    assert all(answered(s)[0] == OK for _ in range(20))
+    return p
+
+
 def case_gone(work, auth):
     """Records that a checkpoint has removed cannot be sent, and it says so."""
     p = Primary(work, auth, *ALONE)
