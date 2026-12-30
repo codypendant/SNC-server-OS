@@ -262,17 +262,17 @@ pub fn ends(dir: &Path) -> Vec<u64> {
     recover(dir).unwrap().1.iter().map(|e| e.next_lsn).collect()
 }
 
+/// The same by what they say: a checkpoint can take away what is being read.
 pub fn settled_ends(p: &Node, s: &Node) -> Vec<u64> {
     let start = Instant::now();
     let mut before = Vec::new();
     loop {
-        let of = |n: &Node| recover(&n.dir).map(|r| r.1.iter().map(|e| e.next_lsn).collect::<Vec<_>>()).ok();
-        let (of_p, of_s) = (of(p), of(s));
-        if of_p.is_some() && of_p == of_s && of_p.as_ref() == Some(&before) {
-            return before;
+        let of = on_disk(p);
+        if !of.is_empty() && of == before && of == on_disk(s) && p.status("live=2") {
+            return of.iter().map(|g| g.rsplit('=').next().unwrap().parse::<u64>().unwrap() + 1).collect();
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "never the same: {of_p:?} {of_s:?} {}", s.log());
-        before = of_p.unwrap_or_default();
+        assert!(start.elapsed() < Duration::from_secs(60), "never the same: {of:?} {:?} {}", on_disk(s), s.log());
+        before = of;
         sleep(Duration::from_millis(50));
     }
 }
