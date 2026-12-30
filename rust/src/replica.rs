@@ -2,6 +2,7 @@
 //! stream one atomic group at a time and reads no more while its own log is full (S4-2, docs/RUST_STAGE4_DESIGN.md).
 
 use std::io::{self, ErrorKind, Read, Write};
+use std::mem::take;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -103,11 +104,38 @@ struct Link {
     /// Of the frame of records under way, the bytes to come.
     left: usize,
     greeted: bool,
+    owed: Owed,
+    watched: u32,
+}
+
+/// What a standby owes its primary.
+#[derive(Default)]
+struct Owed {
+    /// On its way, and never more than one answer: while the primary does not read, the later ones become one.
+    out: Vec<u8>,
     acked: u64,
     /// The time in a ping that is not answered yet.
     ping: u64,
-    out: Vec<u8>,
-    watched: u32,
+}
+
+impl Owed {
+    /// `durable`: the last record that this disk holds.
+    fn send(&mut self, durable: u64, mut to: impl Write) -> io::Result<()> {
+        loop {
+            if self.out.is_empty() {
+                if durable <= self.acked && self.ping == 0 {
+                    return Ok(());
+                }
+                self.acked = self.acked.max(durable);
+                self.out = [self.acked, 0, 0, take(&mut self.ping)].iter().flat_map(|v| v.to_le_bytes()).collect();
+            }
+            match to.write(&self.out) {
+                Ok(n) => drop(self.out.drain(..n)),
+                Err(e) if waits(&e) => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
+    }
 }
 
 /// Why a link ends. None: it is gone.
@@ -240,7 +268,7 @@ fn bad() -> Ended {
 
 impl Link {
     fn new(s: TcpStream) -> Link {
-        Link { s, start: 0, end: 0, left: 0, greeted: false, acked: 0, ping: 0, out: Vec::new(), watched: EPOLLIN }
+        Link { s, start: 0, end: 0, left: 0, greeted: false, owed: Owed::default(), watched: EPOLLIN }
     }
 
     /// Takes the control frames and the whole groups that are here, while the log has room.
@@ -253,7 +281,7 @@ impl Link {
                 let (len, first, last) = (u32_at(h, 0), le64(&h[8..]), le64(&h[16..]));
                 match u32_at(h, 4) {
                     RECORDS => self.left = len as usize,
-                    PING if len == 0 => self.ping = self.ping.max(first),
+                    PING if len == 0 => self.owed.ping = self.owed.ping.max(first),
                     PROVEN if len == 0 => stats.proven |= last == term && first <= shard.durable_lsn(),
                     LEASE if len == 0 => {}
                     _ => return Err(Some("a frame of an unknown kind from the primary".into())),
@@ -284,8 +312,8 @@ impl Link {
         let (next, _) = shard.log_end();
         if !self.greeted && shard.durable_lsn() + 1 >= next {
             // The primary counts what the answer names as acknowledged, so all of it is durable.
-            self.out.extend(about.answer(0, shard));
-            (self.greeted, self.acked) = (true, next - 1);
+            self.owed = Owed { out: about.answer(0, shard), acked: next - 1, ping: 0 };
+            self.greeted = true;
         }
         let mut did = false;
         let mut turn = 0;
@@ -307,23 +335,12 @@ impl Link {
                 Err(_) => return Err(None),
             }
         }
-        let durable = shard.durable_lsn().max(self.acked);
-        if self.greeted && (durable > self.acked || self.ping != 0) {
-            for v in [durable, 0, 0, self.ping] {
-                self.out.extend(v.to_le_bytes());
-            }
-            (self.acked, self.ping) = (durable, 0);
-        }
-        if !self.out.is_empty() {
-            match (&self.s).write(&self.out) {
-                Ok(n) => drop(self.out.drain(..n)),
-                Err(e) if waits(&e) => {}
-                Err(_) => return Err(None),
-            }
+        if self.greeted {
+            self.owed.send(shard.durable_lsn(), &self.s).map_err(|_| None)?;
         }
         // The poll is level-triggered, so what will not be read must leave it.
         let read = if self.greeted && !shard.log_full() { EPOLLIN } else { 0 };
-        let want = read | if self.out.is_empty() { 0 } else { EPOLLOUT };
+        let want = read | if self.owed.out.is_empty() { 0 } else { EPOLLOUT };
         if want != self.watched {
             epoll.modify(self.s.as_raw_fd(), want, 0).map_err(|_| None)?;
             self.watched = want;
@@ -379,7 +396,7 @@ impl Receiver {
         }
         let Some(l) = &mut self.link else { return did };
         // Not watched, it may have been held back.
-        if !ready && l.greeted && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.acked {
+        if !ready && l.greeted && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.owed.acked {
             return did;
         }
         match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &self.epoll) {
@@ -489,6 +506,45 @@ mod tests {
             ([(b, false), (a, true), (b, false), (a, false)], a, 3),
         ] {
             assert_eq!(victim(&pending, new), goes, "{pending:?} {new}");
+        }
+    }
+
+    /// A connection that takes this many bytes more.
+    struct Room(usize, Vec<u8>);
+
+    impl Write for &mut Room {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            let n = b.len().min(self.0).min(5);
+            if n == 0 {
+                return Err(ErrorKind::WouldBlock.into());
+            }
+            self.0 -= n;
+            self.1.extend(&b[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn while_the_primary_does_not_read_the_answers_become_one() {
+        for room in 0..100 {
+            let mut to = Room(room, Vec::new());
+            let mut owed = Owed { out: vec![9; 32], acked: 4, ping: 0 };
+            for i in 1..=1000 {
+                owed.ping = 100 + i;
+                owed.send(4 + i / 2, &mut to).unwrap();
+                assert!(owed.out.len() <= 32, "{i} answers later {} bytes wait", owed.out.len());
+            }
+            to.0 = usize::MAX;
+            owed.send(504, &mut to).unwrap();
+            let (first, all) = to.1.split_at(32);
+            assert_eq!((first, all.len() % 32, owed.out.len()), (&[9; 32][..], 0, 0));
+            let answers: Vec<_> = all.chunks(32).map(|a| (le64(a), le64(&a[24..]))).collect();
+            assert!(answers.is_sorted() && answers.len() <= room / 32 + 2, "{answers:?}");
+            assert_eq!(answers.last(), Some(&(504, 1100)));
         }
     }
 

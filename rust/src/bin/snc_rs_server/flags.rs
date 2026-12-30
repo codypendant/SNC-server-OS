@@ -263,6 +263,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
     }
+    if f.standby.is_some() && f.data_dir.is_none() {
+        refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
+    }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
         if shards > i64::from(MAX_SHARDS) {
