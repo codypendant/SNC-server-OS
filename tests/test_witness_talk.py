@@ -249,6 +249,28 @@ def case_short(work, auth):
     return p
 
 
+def case_proves(work, auth):
+    """It tells its standby once that this one lacks nothing, up to which record and in which term, and not before."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000")
+    n, s = p.linked(), p.ask(OPEN)
+    last = pl.end_of_log(p)
+    n.until(last, ack=False)
+    said, end, held = [], time.monotonic() + 3, False
+    while time.monotonic() < end:
+        if pl.waits(n.s, 0.1):
+            continue
+        kind, *what, _ = n.frame()
+        if kind != pl.PING:
+            assert held, "what it is told before its acknowledgement"
+            said.append((kind, *what))
+            continue
+        held = held or time.monotonic() > end - 2
+        n.ack(last if held else 0, what[0])
+    assert pl.answered(s)[0] == OK and said == [(3, last, 0)], (said, last)
+    return p
+
+
 def case_answers(work, auth):
     """Each answer that the witnesses can give, the lost ones too, and what it asks next."""
     r = Record()
