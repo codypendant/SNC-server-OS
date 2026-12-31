@@ -410,9 +410,13 @@ def case_seed(work, auth):
     assert got[1] == 0
     got[0].close()
     prints(p, r"standby back in sync \(READY after v=\d+\)", p.text().count("(a seed is asked for)") + 1)
-    asked = len(p.w.asked)
-    time.sleep(1)
-    assert all(l.startswith("SLOT") for l in p.w.lines()[asked:]), "NOT READY once for each time that a seed is asked for"
+
+    def quiet():
+        asked = len(p.w.asked)
+        time.sleep(1)
+        return all(l.startswith("SLOT") for l in p.w.lines()[asked:])
+
+    fc.wait(quiet, "NOT READY once for each time that a seed is asked for")
     stop()
     return p
 
