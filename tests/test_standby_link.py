@@ -714,6 +714,31 @@ def case_promote(work, auth):
     return n
 
 
+def case_witnessed(work, auth):
+    """With witnesses: only with the proof of every shard, and only when they name this node."""
+    from test_witness_talk import Record, Witness
+
+    record = Record()
+    record.space, w = UUID.hex(), Witness(record)
+    n = Standby(work, auth, "--replica-of", f"127.0.0.1:{free_ports(2)[0]}", "--replica-timeout-ms", "0", "--witness",
+                f"127.0.0.1:{w.at}", shards=2)
+    links = [n.connect(shard)[0] for shard in (0, 1)]
+    ask = lambda: n.ask(f"PROMOTE 1 {UUID.hex()}")
+    for shard, s in enumerate(links):
+        assert n.status()["proven"] == "0" and ask().startswith("NO unproven"), shard
+        s.sendall(frame(kind=PROVEN))
+        assert pinged(s, 9)
+    assert n.status()["proven"] == "1"
+    record.term, record.primary = 1, 1  # the other node
+    assert ask() == "OK"
+    fc.wait(lambda: "promote refused: the witnesses do not name this node primary at term 1\n" in n.text(), n.text())
+    assert n.status()["role"] == "s"
+    record.primary = 0
+    assert ask() == "OK"
+    fc.wait(lambda: n.status().get("role") == "p", n.text())
+    return n
+
+
 def case_signal(work, auth):
     """SIGUSR1 asks for the same. It waits for what its last run may have let its primary do, and not without a reason."""
     n = Standby(work, auth)
