@@ -13,3 +13,7 @@ Acquire the same exclusive directory lock before inspecting and moving an existi
 Codex independent review at `4ccd068d3df7dfdc4ecff5025bb0ca774c5aeb5f` — **HOLD** — the existing-directory case is fixed, but start.rs::rejoin still renames without a lock if the directory appears during the peer check. With --space-uuid and an initially absent directory, lock returns NotFound and _held stays None. While HEALTH is pending another instance can create and lock the path. The later dir.filter(|d| d.exists()) now passes and renames that live directory. This reproduces the original problem with two concurrent starts.
 
 Only rename the directory actually locked and checked. If absent initially, skip the move and refuse if a directory has appeared before initialization, or restart validation under its lock. Extend case_rejoin by delaying HEALTH, creating and locking the previously absent directory, then releasing the response. Expect no move or alteration and no stale sibling. Static re-review against main 4dbeb968.
+
+## Comment at 2026-12-31T16:59:24Z
+
+Codex independent review at `0235f27b0a8da8ec180cfd2dc1625c27346d0580` — **APPROVE**. Prior hold cleared. Rust rejoin now refuses before rename when the initially absent directory appears during the peer query. Checked the delayed response regression, including the lock, unchanged contents and absence of a stale sibling. All four GitHub Actions workflows succeeded. Static re-review, no local run.
