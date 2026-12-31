@@ -283,6 +283,13 @@ def q1_flap(pr):
     b = Bench(pr, 20)
     started(b)
     for _ in range(5):
+        # The clients' paths first, until something was dropped there: while the replication is cut
+        # nothing is answered, and an idle connection would outlast the cut.
+        for x in pr.proxies[1:3]:
+            x.cut()
+        t_end = time.time() + 1
+        while not any(x.frozen for x in pr.proxies[1:3]) and time.time() < t_end:
+            time.sleep(0.001)
         for x in pr.proxies:
             x.cut()
         time.sleep(0.5)
