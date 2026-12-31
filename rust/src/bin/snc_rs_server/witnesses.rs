@@ -103,14 +103,17 @@ pub struct Duty {
     talk: Talk,
     /// The term that `talk` is about; `u64::MAX`: none yet.
     term: u64,
+    /// The term that this process started with.
+    first: u64,
     refused: bool,
     unnamed: bool,
 }
 
 impl Duty {
     pub fn new(who: Witnesses, desks: Desks, progress: Arc<Progress>, talk: Talk) -> Duty {
-        let term = if progress.standby.load(Relaxed) { u64::MAX } else { progress.term.load(Relaxed) };
-        Duty { who, desks, progress, talk, term, refused: false, unnamed: false }
+        let first = progress.term.load(Relaxed);
+        let term = if progress.standby.load(Relaxed) { u64::MAX } else { first };
+        Duty { who, desks, progress, talk, term, first, refused: false, unnamed: false }
     }
 
     /// Until `stop` is closed.
@@ -176,7 +179,8 @@ impl Duty {
                         let why = match why {
                             Why::Regressed => "the standby lost acknowledged records",
                             Why::Seed => "a seed is asked for",
-                            _ => "this primary started",
+                            _ if term == self.first => "this primary started",
+                            _ => "this primary was promoted",
                         };
                         say(format_args!("witness: recorded NOT READY ({why}) at v={v}"));
                     }

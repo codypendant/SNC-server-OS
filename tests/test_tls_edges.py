@@ -105,9 +105,44 @@ def case_elsewhere(work):
              f"--rejoin {away} dials this node")]:
         rc, out = lx.run_exit([pa.SERVER, "--shards", 1, "--data-dir", "/proc/none", "--leases", f"w@{witness}:3",
                                "--lease-authority", 1, "--tls-dir", d, "--cluster-name", "lab"] + args)
-        assert rc == 2 and f"snc_server: {why} on another machine, but every listener binds 127.0.0.1" in out, (why, rc, out)
+        assert rc == 2 and out.endswith(
+            f"snc_server: {why} on another machine, but every listener binds 127.0.0.1: it could not reach this node. Pass "
+            "--host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)\n"), (rc, out)
         said = "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)\n"
         assert (said in out) == ("--accept-acked-write-loss" in args), out
+
+
+def case_flags(work):
+    """What a server and a witness refuse about their hosts, names and peers, word for word."""
+    d, at = pa.CA(work).issue("member", "node-a"), "127.0.0.1"
+    tls, plain = ["--tls-dir", d, "--cluster-name", "lab"], ["--leases", f"{at}:3", "--lease-authority", 1]
+    named = ["--leases", f"w@{at}:3", "--lease-authority", 1, *tls]
+    server = [pa.SERVER, "--shards", 1, "--data-dir", "/proc/none"]
+    witness = [pa.WITNESS, "--port", 7, "--state", "/proc/none", "--new-state", 1]
+    together = "--tls-dir and --cluster-name go together"
+    names = "in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT"
+    for args, why in [
+            (server + plain + tls[:2], together), (server + plain + tls[2:], together),
+            (server + plain + ["--standby", 9, "--standby-host", "localhost"], "--standby-host localhost is not an IPv4 address"),
+            *((server + plain + ["--standby", 9, flag, "0.0.0.0"],
+               "binding 0.0.0.0 needs --tls-dir: without it every listener is loopback only "
+               "(docs/PORT_AUTHENTICATION_DESIGN.md 5.1)") for flag in ("--host", "--standby-host")),
+            (server + plain + ["--replica-of", f"{at}:9"],
+             "--replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, "
+             "--replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss"),
+            (server + named + ["--replica-of", f"{at}:9", "--replica-timeout-ms", 0], names),
+            (server + named + ["--standby", 9, "--seed-from", f"{at}:9"], names),
+            *((server + named + ["--replica-of", f"node-b@{at}:5", "--replica-timeout-ms", 0, "--rejoin", f"5,{a}{at}:9,{s}{at}:8"],
+               names) for a, s in (("", "node-b@"), ("node-b@", ""))),
+            (server + named + ["--replica-of", f"node-b@{at}:5", "--replica-timeout-ms", 0, "--rejoin",
+                               f"5,node-b@{at}:9,node-c@{at}:9"], f"--rejoin: {at}:9 is configured as both node-b and node-c"),
+            (witness + tls[:2], together), (witness + tls[2:], together),
+            (witness + tls + ["--peers", f"node-a@{at}:7,{at}:8"],
+             f"in TLS mode every --peers entry is NAME@HOST:PORT ({at}:8 has no name)"),
+            (witness + tls + ["--peers", f"node-b@{at}:7"],
+             "--peers names this witness (--id 0) node-b, but its certificate is node-a")]:
+        rc, out = lx.run_exit(args)
+        assert rc == 2 and out.endswith(f"snc_{'witness' if args[0] == pa.WITNESS else 'server'}: {why}\n"), (args[3:], rc, out)
 
 
 class Fake(pa.FakeServer):

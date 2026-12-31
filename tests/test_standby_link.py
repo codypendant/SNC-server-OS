@@ -5,6 +5,7 @@ records, and how much of a stream it keeps in memory (AFR-R-15, docs/RUST_STAGE4
 Usage: test_standby_link.py BUILD [CASE...]
 """
 import contextlib
+import ctypes
 import os
 import re
 import shutil
@@ -380,12 +381,24 @@ def case_records(work, auth):
     return n
 
 
-def case_disk(work, auth):
-    """While the disk stands still, no answer names more than what is on it."""
+def stallable(work):
+    """The environment of a server whose disk stands still while the file work/STALL exists."""
     subprocess.run(["cc", "-shared", "-fPIC", "-o", f"{work}/stall.so",
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "stall_writes.c")], check=True)
+    return dict(os.environ, LD_PRELOAD=f"{work}/stall.so", STALL=f"{work}/STALL")
+
+
+def stall(work, where):
+    """From now on the disk stands still for the files with that in their path."""
+    with open(f"{work}/word", "w") as f:
+        f.write(where)
+    os.rename(f"{work}/word", f"{work}/STALL")
+
+
+def case_disk(work, auth):
+    """While the disk stands still, no answer names more than what is on it."""
     stall = f"{work}/STALL"
-    n = Standby(work, auth, env=dict(os.environ, LD_PRELOAD=f"{work}/stall.so", STALL=stall))
+    n = Standby(work, auth, env=stallable(work))
     s, _ = n.connect()
     s.sendall(frame(record(1, CREATE), record(2, version=2)))
     acked(s, 2)
@@ -720,6 +733,141 @@ def case_promote(work, auth):
     return n
 
 
+def case_settles(work, auth):
+    """It takes the new term only once its disk has all that it was sent, and serves only once its disk has that term."""
+    n, mine = Standby(work, auth, env=stallable(work)), oid(1, 9)
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE, target=mine), record(2, version=2, target=mine), first=1, last=2))
+    acked(s, 2)
+    stall(work, "/wal/")
+    s.sendall(frame(record(3, version=3, target=mine), first=3, last=3))
+    time.sleep(0.2)
+    n.proc.send_signal(signal.SIGUSR1)
+    for where in ("/wal/", "/superblock."):
+        stall(work, where)
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            assert stored_term(f"{work}/d") == 0 and "promoted" not in n.text(), (where, n.text())
+            if where != "/wal/":  # there a shard may stand still with its disk
+                assert balance(n.port, mine)[0] == E_STANDBY
+    os.remove(f"{work}/STALL")
+    fc.wait(lambda: n.status()["role"] == "n", n.text())
+    assert stored_term(f"{work}/d") == 1 and balance(n.port, mine) == (fc.OK, 3)
+    return n
+
+
+def case_turns(work, auth):
+    """A promotion, a new term of its primary and a checkpoint run one at a time: the first of them decides."""
+    from test_witness_talk import Record, Witness
+
+    for first in ("promotion", "term"):
+        d, says = f"{work}/{first}", Record()
+        os.mkdir(d)
+        says.space, says.term, w = UUID.hex(), 1, Witness(says)
+        n = Standby(d, auth, "--replica-of", f"127.0.0.1:{free_ports(2)[0]}", "--replica-timeout-ms", "0", "--witness",
+                    f"127.0.0.1:{w.at}", "--checkpoint-s", "0.05", env=stallable(d))
+        s, _ = n.connect()
+        s.sendall(frame(kind=PROVEN))
+        fc.wait(lambda: n.status()["proven"] == "1", "proven")
+        checkpoints = lambda: n.text().count("\ncheckpoint: ")
+        auth.proc.send_signal(signal.SIGSTOP)  # a promotion waits there, and still answers Hellos
+        stall(d, "/superblock.")
+        asked = [lambda: n.ask(f"PROMOTE 1 {UUID.hex()}"), lambda: n.dial().sendall(n.hello(term=5)) or "OK"]
+        taken = None
+        for step in asked if first == "promotion" else asked[::-1]:
+            assert step() == "OK"
+            time.sleep(0.5)
+            taken = checkpoints() if taken is None else taken
+        auth.proc.send_signal(signal.SIGCONT)
+        time.sleep(0.5)
+        assert checkpoints() == taken and stored_term(f"{d}/d") == 0, n.text()
+        os.remove(f"{d}/STALL")
+        fc.wait(lambda: checkpoints() > taken + 3, n.text())
+        adopted = "adopted its primary's term 5 (was 0)\n"
+        if first == "promotion":
+            want = ("p", "1", 1, 0)
+            fc.wait(lambda: re.search(r"^witness: recorded NOT READY \(this primary was promoted\) at v=\d+$", n.text(), re.M),
+                    n.text())
+        else:
+            fc.wait(lambda: re.search(r"^promote refused: (promote: )?term 1 is not ", n.text(), re.M), n.text())
+            want = ("s", "5", 0, 1)
+        text = n.text()
+        assert (*map(n.status().get, ("role", "term")), text.count("\npromoted to"), text.count(adopted)) == want, text
+        assert stored_term(f"{d}/d") == int(want[1])
+    return n
+
+
+def case_late(work, auth):
+    """A term that the disk is slow to take is not answered in the meantime, and a stop waits for it."""
+    n = Standby(work, auth, env=stallable(work))
+    for k in ({"uuid": HISTORY}, {"shards": 2}, {"crc": 0}, {"authority": 1}, {"magic": b"SNCREPL5"}):
+        s = n.dial()
+        s.sendall(n.hello(term=9, **k))
+        s.settimeout(3)
+        assert (n.answer(s) or [1])[0] != 0, k
+    stall(work, "/superblock.")
+    s = n.dial()
+    s.sendall(n.hello(term=5))
+    since = time.monotonic()
+    assert n.answer(s) is None and 0.9 < time.monotonic() - since < 3, time.monotonic() - since
+    assert n.status()["term"] == "0" and stored_term(f"{work}/d") == 0
+    n.proc.send_signal(signal.SIGTERM)
+    time.sleep(1)
+    assert n.proc.poll() is None
+    os.remove(f"{work}/STALL")
+    assert n.proc.wait(10) == 0 and stored_term(f"{work}/d") == 5, n.text()
+    n.start()
+    assert n.status()["term"] == "5"
+    return n
+
+
+def case_one_term(work, auth):
+    """STATUS never shows the proof of one term beside another, not even if the term changes while it asks the shards."""
+    n = Standby(work, auth, shards=2)
+    if "snc_rs_server" not in os.path.realpath(n.args[0]):
+        return n  # test_standby_term.cpp holds a shard there
+
+    def proved(term):
+        links = [n.connect(i, term=term)[0] for i in (0, 1)]
+        for s in links:
+            s.sendall(frame(last=term, kind=PROVEN))
+            assert pinged(s, 9)
+        return links
+
+    tasks = f"/proc/{n.proc.pid}/task"
+    threads = lambda: {int(t): open(f"{tasks}/{t}/comm").read() for t in os.listdir(tasks)}
+    ptrace = ctypes.CDLL(None, use_errno=True).ptrace
+
+    def trace(what, thread):
+        assert ptrace(what, thread, None, None) == 0, os.strerror(ctypes.get_errno())
+
+    def stop(thread):
+        trace(0x4206, thread)  # PTRACE_SEIZE
+        trace(0x4207, thread)  # PTRACE_INTERRUPT
+        os.waitpid(thread, 0x40000000)  # __WALL
+
+    go = lambda thread: trace(17, thread)  # PTRACE_DETACH
+    older = proved(0)
+    fc.wait(lambda: n.status()["proven"] == "1", "proven")
+    time.sleep(0.1)
+    before = threads()
+    (shard,) = (t for t, name in before.items() if name == "shard-0\n")
+    stop(shard)
+    with socket.create_connection(("127.0.0.1", n.admin), 10) as c:
+        c.sendall(b"STATUS\n")
+        time.sleep(0.3)  # it waits for shard 0
+        (asks,) = threads().keys() - before.keys()
+        stop(asks)
+        go(shard)
+        newer = proved(4)
+        go(asks)
+        st = dict(f.split("=") for f in c.makefile().readline().split())
+    assert (st["term"], st["proven"]) == ("0", "0"), st
+    st = n.status()
+    assert (st["term"], st["proven"], st["live"]) == ("4", "1", "2"), (st, older, newer)
+    return n
+
+
 def case_witnessed(work, auth):
     """With witnesses: only with the proof of every shard, and only when they name this node."""
     from test_witness_talk import Record, Witness
@@ -730,8 +878,9 @@ def case_witnessed(work, auth):
                 f"127.0.0.1:{w.at}", shards=2)
     links = [n.connect(shard)[0] for shard in (0, 1)]
     ask = lambda: n.ask(f"PROMOTE 1 {UUID.hex()}")
+    unproven = "NO unproven: no primary of this term proved this standby in this process"
     for shard, s in enumerate(links):
-        assert n.status()["proven"] == "0" and ask().startswith("NO unproven"), shard
+        assert n.status()["proven"] == "0" and ask() == unproven, shard
         s.sendall(frame(kind=PROVEN))
         assert pinged(s, 9)
     assert n.status()["proven"] == "1"
