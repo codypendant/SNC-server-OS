@@ -1,6 +1,6 @@
 # Rust Stage 4 result: two nodes as a pair
 
-Status: **PROPOSED**, for Codex, Duet and then cody.
+Status: **ACCEPTED** by cody on 2026-12-31, after both reviewers (`handoff/RUST_Build_Owner_Decision.md`).
 Plan: `RUST_BUILD_PLAN.md` section 4. Design: `RUST_STAGE4_DESIGN.md`. Labels: RUN, READ, INF.
 
 ## 1. What a Rust pair does now

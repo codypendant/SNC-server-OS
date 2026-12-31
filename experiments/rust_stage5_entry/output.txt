@@ -1,0 +1,32 @@
+C++ of main a0120fab, release build, one machine, plain connections, 2026-12-31.
+
+$ missed_epoch.py BUILD 5
+(balances of X and S, time from the transfer to its arrival, epochs C adopted)
+stepwise (1000101, 999899) 227 ms ['2', '3']
+stepwise (1000101, 999899) 225 ms ['2', '3']
+stepwise (1000101, 999899) 224 ms ['2', '3']
+stepwise (1000101, 999899) 209 ms ['2', '3']
+stepwise (1000101, 999899) 210 ms ['2', '3']
+jumped (1000201, 999899) 218 ms ['3']
+jumped (1000201, 999899) 199 ms ['3']
+jumped (1000201, 999899) 211 ms ['3']
+jumped (1000201, 999899) 194 ms ['3']
+jumped (1000201, 999899) 206 ms ['3']
+
+$ missed_epoch.py BUILD_WITH_THE_RULE_OF_SECTION_3 4
+stepwise (1000101, 999899) 220 ms ['2', '3']
+stepwise (1000101, 999899) 214 ms ['2', '3']
+stepwise (1000101, 999899) 219 ms ['2', '3']
+stepwise (1000101, 999899) 224 ms ['2', '3']
+jumped (1000101, 999899) 225 ms ['3']
+jumped (1000101, 999899) 220 ms ['3']
+jumped (1000101, 999899) 225 ms ['3']
+jumped (1000101, 999899) 205 ms ['3']
+
+$ session_after_move.py BUILD   (20 is E_SESSION_EXPIRED)
+the deposit, request 1, answer lost:        OK
+request 1 again, at the old owner:          OK (repeated answer), deposits held 1
+request 2 (never seen), at the old owner:   E_MOVED, deposits held 1
+request 1 again, at the new owner:          20, deposits held 1
+as request 1 of a session at the new owner: OK, deposits held 2
+moved back, request 1 again:                OK (repeated answer), deposits held 2

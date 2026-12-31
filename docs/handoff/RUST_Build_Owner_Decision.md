@@ -218,3 +218,12 @@ tap.
 - 17:01:50 UTC: cody chose "Yes, correct and merge PR 921" on a card that asked "Correct the last three small C++ defects
   and merge PR 921?". These are D-26, D-27 and D-28; both reviewers had said yes to each. The card said: "PR 921 goes to
   main right after 911 and 913. Both servers then treat a returning standby, and a restart by mistake, the same way."
+
+## Stage 4 accepted (2026-12-31)
+
+20:53:24 UTC: cody chose "Accept all, start Stage 5 design" on a card that asked "Accept Rust Stage 4, merge PR 927, and
+start the Stage 5 design?". The card said: "Stage 4 is accepted with its named open points, PR 927 merges, and I write
+the design for clusters and moving data. No Stage 5 code yet." So, as `docs/RUST_STAGE4_RESULT.md` recommends them:
+
+- S4-6: Stage 4 is accepted with the open rows of its section 3.
+- S4-7: the go for the design of Stage 5, and only for that.
