@@ -1174,7 +1174,8 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                  HEALTH.ckpt_state=degraded HEALTH.ckpt_past_target=1 HEALTH.ckpt_catchup=1",
             ),
             // Two buffers of 1 MiB (3,972 accounts) and a short one, of which one may be on its way. Each turn walks until the window stops it.
-            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1"),
+            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1 \
+                 GAUGES.s1.ckpt_walk_budget_ns=20000000"),
         ]
         .into_iter()
         .enumerate()
@@ -1212,6 +1213,9 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
             // 2 once both asked before either was given it.
             assert!((1..=2).contains(&of("sync_tokens_waiting_peak")), "{name}");
             let done = of("ckpt_done");
+            // One that is late catches up, in some of its steps.
+            let [steps, hasty] = ["s1.ckpt_walk_steps", "s1.ckpt_catchup_steps"].map(of);
+            assert!(hasty <= steps && (hasty > 0 || !late), "{name}: {hasty} of {steps}");
             for (n, times) in [("sync_tokens_releases", 2), ("s0.ckpt_token_acquired", 1), ("ckpt_seq", 1)] {
                 assert!((times * done..=times * (done + 2)).contains(&of(n)), "{name}: {n} {} of {done}", of(n));
             }
