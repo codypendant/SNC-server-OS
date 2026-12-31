@@ -29,7 +29,7 @@ Still refused by name with exit 3: clusters and slot moves (Stage 5). C++ stays 
 | Never two nodes that serve | the witness talk in every order against a model: 11 million states, each of eight rules shown to be needed (PR 910) |
 | Seeding cut at any step | the new node killed at every step, both engines as source and target (PR 905) |
 | `dm-log-writes` repeated | green in CI at each head |
-| Broken builds are caught | 407 planted, 356 caught, section 2.1 |
+| Broken builds are caught | 408 planted, 357 caught, section 2.1 |
 | No open ledger row | AFR-R-15 is closed in both engines. AFR-R-10 to 13, 19, 31 and 55 stay as decided. The defects of C++ that this stage found (D-19, D-20, D-22, D-23, D-25 to D-28) are corrected, section 4 |
 | Codex and Duet at each exact head | yes. They held 904, 905, 908, 910, 911 and 921 at least once; each finding was real, is corrected and has a test. Where main was taken in after an approval, the unchanged difference is shown on the pull request |
 
@@ -45,7 +45,7 @@ Still refused by name with exit 3: clusters and slot moves (Stage 5). C++ stays 
 | 910 | 43 of 53 | time only, or which of two refusals a request gets in one moment |
 | 911 | 88 of 100 | time only; a flush that only a power cut shows; a change between two looks at the same thing |
 | 913 | 47 of 54 | 4 are second checks of what another check refuses; a kept connection whose peer's certificate has expired, which is never kept in its last 30 days; 2 cost a moment only |
-| this one | 11 of 11 | |
+| this one | 12 of 12 | |
 
 Each is named in its pull request.
 
@@ -53,11 +53,12 @@ Each is named in its pull request.
 
 `rust/parity/behaviors.tsv` as judged in PR 926: of 805 rows tagged Stage 4, **598 `yes`, 170 `partial`, 37 `no`**. This
 pull request adds tests for **37** of the open rows (3.1). **21** belong to Stage 5 (3.2). The other **149** are in 3.3.
-The list itself changes when its owner has judged the new tests.
+With them the list has 635 `yes`, 133 `partial` and 37 `no`; it is changed after this pull request is merged.
 
 ### 3.1 37 rows that get their test here
 
-Each runs on both servers. The first seven are about safety: a promotion waits for the log and for its new term on the disk, a
+Each runs on both servers. The first seven are about safety: a promotion waits for the log and for its new term and lease
+block on the disk, a
 new term, a promotion, a checkpoint and a stop take turns, a refused Hello changes no term, STATUS shows no proof beside
 another term, and a primary counts its leave from when it asked (`test_standby_link.py` settles, turns, late, one_term, for
 C++ also `test_standby_term.cpp`; `test_witness_talk.py` lapsed). The others are refusals and

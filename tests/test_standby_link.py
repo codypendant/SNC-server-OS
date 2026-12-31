@@ -214,15 +214,20 @@ def store_term(d, term):
                 f.write(b)
 
 
-def stored_term(d):
-    terms = []
+def stored(d):
+    """The term and the lease block of each slot on disk."""
+    all = []
     for at in (0, fc.SB_SPACING):
         with open(f"{d}/superblock.b", "rb") as f:
             f.seek(at)
             b = f.read(fc.SB_SLOT)
         if b[:8] == b"SNCSUPR1":
-            terms.append(struct.unpack_from("<Q", b, 56)[0])
-    return max(terms)
+            all.append(struct.unpack_from("<QQQ", b, 56))
+    return sorted(all)
+
+
+def stored_term(d):
+    return stored(d)[-1][0]
 
 
 def case_term(work, auth):
@@ -751,8 +756,9 @@ def case_settles(work, auth):
             if where != "/wal/":  # there a shard may stand still with its disk
                 assert balance(n.port, mine)[0] == E_STANDBY
     os.remove(f"{work}/STALL")
-    fc.wait(lambda: n.status()["role"] == "n", n.text())
-    assert stored_term(f"{work}/d") == 1 and balance(n.port, mine) == (fc.OK, 3)
+    fc.wait(lambda: balance(n.port, mine) == (fc.OK, 3), n.text())
+    (was, (term, lo, hi)), st = stored(f"{work}/d"), n.status()  # one write, with both
+    assert (was, term) == ((0, 0, 0), 1) and 0 < lo < hi and st["leases"] == f"{lo}-{hi}", (was, term, lo, hi, st)
     return n
 
 
