@@ -17,3 +17,7 @@ C++ decisions from rust/README.md at this head
 - D-25 YES — cover every authority refusal path so a skipped request cannot appear decided.
 
 Static review only. No local test run.
+
+## Comment at 2026-12-31T06:22:13Z
+
+Codex independent review at `208081958a78a516d5adb855a209a1e1adcd7a38` — **APPROVE** — prior D-25 hold cleared. Local numbered requests now use the admission decision that also fences later session requests on refusal. State::call no longer has a second stale-return path, and forwarded work checks on the receiving shard. Reviewed case_between’s clock jumps, old-connection closure and fresh retry assertions. Static re-review only.
