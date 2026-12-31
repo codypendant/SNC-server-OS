@@ -12,22 +12,23 @@ test_retry_refund.py gone : pass
 test_retry_refund.py own : pass
 test_transfer_room.py : pass
 test_standby_link.py : pass
+test_primary_link.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
 test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : pass
-test_startup_errors.py : needs clusters, replication, witnesses
+test_startup_errors.py : needs clusters, witnesses
 test_default_shards.py : pass
 test_ckpt_cli.py : pass
 test_ckpt_errors.py : pass
-test_listen_exposure.py l1_defaults : needs replication, clusters
-test_listen_exposure.py l2_explicit : needs TLS, replication
+test_listen_exposure.py l1_defaults : needs seeding, clusters
+test_listen_exposure.py l2_explicit : needs TLS
 test_listen_exposure.py l3_audit : pass
-test_listen_exposure.py l4_refusals : needs clusters, replication, witnesses
+test_listen_exposure.py l4_refusals : needs clusters, witnesses
 test_listen_exposure.py l5_control : needs clusters
-test_space_n1.py : needs clusters, replication
+test_space_n1.py : needs clusters
 test_system_objects.py session : pass
 test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
@@ -35,42 +36,42 @@ test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : pass
 test_net_bench_rate.py : pass
 test_net_bench_verify.py : pass
-test_index_wire.py : needs replication, debug hooks
+test_index_wire.py : needs promotion, debug hooks; seen "PROMOTE", 10) == "OK"
 
-test_snc_bench_cli.py : needs replication
-test_lease_witness.py : needs replication, clusters
-test_lease_growth.py : needs replication, witnesses, failover
-test_refound_state.py : needs replication, clusters
-test_backup_restore.py : needs replication, witnesses, failover
-test_afr_r33.py : needs replication, debug hooks
-test_async_failover.py : needs replication, witnesses, failover
-test_two_copy.py : needs replication, witnesses, failover, debug hooks
-test_primary_lease.py : needs replication, witnesses, failover, debug hooks
-test_proven.py : needs replication, witnesses, failover, debug hooks
-test_standby_term_pair.py : needs replication, witnesses, failover, debug hooks
-test_empty_primary.py : needs clusters, replication, witnesses, failover, debug hooks
-test_promote_guard.py : needs replication, witnesses, failover, debug hooks
-test_restart_yield.py : needs replication, witnesses, failover, debug hooks
-test_ready_order.py : needs replication, witnesses, failover, debug hooks
-test_sync_readiness.py : needs replication, witnesses, failover, debug hooks
-test_health.py : needs replication, witnesses, failover, debug hooks
-test_ckpt_failover.py : needs replication, witnesses, failover, debug hooks
-test_baseline_ha.py : needs replication, witnesses, failover
-test_baseline_retry.py : needs replication, witnesses, failover, debug hooks
+test_snc_bench_cli.py : pass
+test_lease_witness.py : needs promotion, clusters; seen "PROMOTE") == "OK"
+test_lease_growth.py : needs witnesses, failover
+test_refound_state.py : needs promotion, clusters; seen NO PROMOTE is not built yet
+test_backup_restore.py : needs promotion, witnesses, failover
+test_afr_r33.py : needs seeding, debug hooks
+test_async_failover.py : needs witnesses, failover
+test_two_copy.py : needs witnesses, failover, debug hooks
+test_primary_lease.py : needs witnesses, failover, debug hooks
+test_proven.py : needs witnesses, failover, debug hooks
+test_standby_term_pair.py : needs witnesses, failover, debug hooks
+test_empty_primary.py : needs clusters, witnesses, failover, debug hooks
+test_promote_guard.py : needs witnesses, failover, debug hooks
+test_restart_yield.py : needs witnesses, failover, debug hooks
+test_ready_order.py : needs witnesses, failover, debug hooks
+test_sync_readiness.py : needs witnesses, failover, debug hooks
+test_health.py : needs witnesses, failover, debug hooks
+test_ckpt_failover.py : needs witnesses, failover, debug hooks
+test_baseline_ha.py : needs witnesses, failover
+test_baseline_retry.py : needs witnesses, failover, debug hooks
 
-test_cluster_shards.py : needs clusters, replication
-test_control.py : needs clusters, replication, witnesses, failover
-test_health_baseline.py : needs clusters, replication, witnesses, failover, debug hooks, trace lines
-test_fail_closed.py : needs clusters, replication, debug hooks
-test_lineage_move.py : needs clusters, replication, debug hooks
-test_s1.py : needs clusters, replication, debug hooks
-test_xnode_proc.py : needs clusters, replication, debug hooks
+test_cluster_shards.py : needs clusters
+test_control.py : needs clusters, witnesses, failover
+test_health_baseline.py : needs clusters, witnesses, failover, debug hooks, trace lines
+test_fail_closed.py : needs clusters, debug hooks
+test_lineage_move.py : needs clusters, debug hooks
+test_s1.py : needs clusters, debug hooks
+test_xnode_proc.py : needs clusters, debug hooks
 
-test_port_auth.py : needs TLS, replication, witnesses
-test_port_auth_admin.py : needs TLS, replication, witnesses, failover
-test_port_auth_client.py : needs TLS, replication, witnesses
-test_baseline_move.py : needs clusters, replication, witnesses, failover
-test_lab_witness_guard.py : needs clusters, replication, witnesses
+test_port_auth.py : needs TLS, seeding, witnesses
+test_port_auth_admin.py : needs TLS, seeding, witnesses, failover
+test_port_auth_client.py : needs TLS, witnesses
+test_baseline_move.py : needs clusters, witnesses, failover
+test_lab_witness_guard.py : needs clusters, witnesses
 
 test_kept_move.py : starts no server
 test_witness.py : starts no server

@@ -17,6 +17,8 @@ pub enum Status {
     Standby = 11,
     ReplayedOld = 13,
     NotOwner = 14,
+    /// This primary was replaced while the answer waited for its standby: the request may have taken effect or not.
+    Fenced = 17,
     SessionExpired = 20,
 }
 

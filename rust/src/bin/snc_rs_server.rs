@@ -13,7 +13,8 @@ use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog, wait_stop_signal,
+    Config, OpenError, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog,
+    wait_stop_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -92,6 +93,7 @@ fn main() {
             let _ = pin_to_cpu(cpu);
         }
     };
+    let replica = flags.replica.map(|r| Replica { cpus: allowed.clone(), ..r });
     let cfg = Config {
         allow_unchecked: flags.placement_unchecked,
         io_fence_adopt: flags.io_fence_adopt,
@@ -100,6 +102,7 @@ fn main() {
         ckpt: flags.ckpt,
         rebind: flags.rebind,
         standby: standby.is_some(),
+        replica: replica.clone(),
         uuid: flags.space_uuid,
         ..Config::default()
     };
@@ -119,7 +122,7 @@ fn main() {
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shards.iter().map(|s| s.objects().count()).sum::<usize>(),
-        shards.iter().map(Shard::durable_lsn).max().unwrap(),
+        shards.iter().filter_map(Shard::wal).map(|w| w.durable_lsn()).max().unwrap_or(0),
         shards.iter().map(Shard::torn_tails).sum::<u64>(),
         shards.iter().all(Shard::direct_io)
     );
@@ -146,9 +149,13 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if dir.is_some() {
-        let role = standby.map_or(String::new(), |p| {
-            format!("  standby, listening on {p}-{}", u32::from(p) + u32::from(flags.shards) - 1)
-        });
+        let role = match (standby, &replica) {
+            (Some(p), _) => format!("  standby, listening on {p}-{}", u32::from(p) + u32::from(flags.shards) - 1),
+            (_, Some(r)) => {
+                format!("  replicating to {}:{} ({})", r.host, r.port, if r.sync { "sync" } else { "async" })
+            }
+            _ => String::new(),
+        };
         say(format_args!("space uuid {uuid}{role}"));
         for (s, l) in shards.iter_mut().zip(links) {
             s.listen(l).unwrap_or_else(|e| die("the replication listener", e));
@@ -172,7 +179,12 @@ fn main() {
                 eprintln!("cannot listen on admin port {host}:{at}: {}", strerror(&e));
                 exit(1)
             });
-        let what = (dir.is_some(), standby.is_some());
+        let copies = match &replica {
+            _ if dir.is_none() => 0,
+            Some(r) if r.sync && r.timeout.is_zero() => 2,
+            _ => 1,
+        };
+        let what = admin::Role { copies, standby: standby.is_some(), primary: replica.is_some() };
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress);
         admin::start(listener, admin::Node::new((uuid, term), leases, shared, what, audit, debug, flags.keep))

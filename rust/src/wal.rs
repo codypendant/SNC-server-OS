@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -404,14 +404,25 @@ fn is_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first: u64) -> io::Resul
     Ok(header_ok(MAGIC, &h, stream, uuid).is_some_and(|(f, _)| f == first))
 }
 
-/// Deletes the segments whose records are all below `start`, where the replay begins, and counts them. Only a real
-/// segment ends the one before it (AFR-R-48). Each removal is durable before the next, so what a power cut leaves has
-/// no gap that rule L would refuse; only a stray does, as in C++. One that cannot be removed waits for the next checkpoint,
-/// with those behind it. `all`: that is an error, and recovery has read the stream, so any file after it will do: the last
-/// may be all zero, which a start cut short leaves in place of the real one.
-pub(crate) fn reclaim(dir: &Path, stream: u16, uuid: &[u8; 16], start: u64, all: bool) -> io::Result<u64> {
+/// Deletes the segments whose records are all below `start`, where the replay begins, and counts them. Of those, the
+/// newest `most` stay that have a record from LSN `keep` on: a standby may want them. Only a real segment ends the one
+/// before it (AFR-R-48). Each removal is durable before the next, so what a power cut leaves has no gap that rule L would
+/// refuse; only a stray does, as in C++. One that cannot be removed waits for the next checkpoint, with those behind it.
+/// `all`: that is an error, and recovery has read the stream, so any file after it will do: the last may be all zero,
+/// which a start cut short leaves in place of the real one.
+pub(crate) fn reclaim(
+    dir: &Path,
+    stream: u16,
+    uuid: &[u8; 16],
+    start: u64,
+    (keep, most): (u64, usize),
+    all: bool,
+) -> io::Result<u64> {
+    let segs = segments(dir, stream)?;
+    let below = segs.windows(2).filter(|p| p[1] <= start);
+    let go = below.clone().count() - below.clone().filter(|p| p[1] > keep).count().min(most);
     let mut deleted = 0;
-    for pair in segments(dir, stream)?.windows(2).filter(|p| p[1] <= start) {
+    for pair in below.take(go) {
         if all || is_segment(dir, stream, uuid, pair[1])? {
             match fault("reclaim").and_then(|_| fs::remove_file(segment_path(dir, stream, pair[0]))) {
                 Err(_) if !all => break,
@@ -545,6 +556,82 @@ pub fn scan(
     Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole, last_crc })
 }
 
+/// Delivers every record from the segment that holds `from` on, up to `to`, with its LSN and whether its atomic group
+/// goes on, of a log that is being written: all of these are durable. False: they are not all there any more, or `f`
+/// wants no more.
+pub(crate) fn read_range(
+    dir: &Path,
+    stream: u16,
+    uuid: &[u8; 16],
+    from: u64,
+    to: u64,
+    mut f: impl FnMut(&[u8], u64, bool) -> bool,
+) -> bool {
+    if from >= to {
+        return true;
+    }
+    let Ok(segs) = segments(dir, stream) else { return false };
+    let at = segs.partition_point(|&first| first <= from);
+    let mut next = if at == 0 { return false } else { segs[at - 1] };
+    let mut open = false;
+    for &first in &segs[at - 1..] {
+        let Ok(file) = File::open(segment_path(dir, stream, first)) else { return false };
+        let mut w = Window { file, buf: Vec::new(), off: 0 };
+        let head = w.at(0, FILE_HEADER);
+        if first != next || open || header_ok(MAGIC, head, stream, uuid).is_none_or(|(l, _)| l != first) {
+            return false;
+        }
+        let mut off = BLOCK;
+        while next < to {
+            if frame(w.at(off, FRAME)).is_some() {
+                off += FRAME;
+                continue;
+            }
+            let h = w.at(off, RECORD_HEADER);
+            let size = if h.len() < RECORD_HEADER { None } else { claimed(h) }.map_or(0, |c| c.0);
+            let r = w.at(off, size);
+            if whole(r).is_some() && le64(&r[8..]) == next {
+                open = u16_at(r, 18) & GROUP_NEXT != 0;
+                if !f(r, next, open) {
+                    return false;
+                }
+                (next, off) = (next + 1, off + size);
+            } else if off.is_multiple_of(BLOCK) {
+                break;
+            } else {
+                off = off.next_multiple_of(BLOCK); // the padding after a flush
+            }
+        }
+        if next >= to {
+            return true;
+        }
+    }
+    false
+}
+
+/// A file, a part at a time.
+struct Window {
+    file: File,
+    buf: Vec<u8>,
+    /// Where `buf` begins in the file.
+    off: usize,
+}
+
+impl Window {
+    /// The `n` bytes at `at`, or fewer if the file ends or cannot be read. `at` never goes back.
+    fn at(&mut self, at: usize, n: usize) -> &[u8] {
+        if at + n > self.off + self.buf.len() {
+            self.buf.drain(..(at - self.off).min(self.buf.len()));
+            self.off = at;
+            let _ = (&self.file)
+                .seek(SeekFrom::Start((at + self.buf.len()) as u64))
+                .and_then(|_| (&self.file).take(n.max(1 << 20) as u64).read_to_end(&mut self.buf));
+        }
+        let b = &self.buf[at - self.off..];
+        &b[..n.min(b.len())]
+    }
+}
+
 /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
 /// LSN, and readers skip it.
 struct Frame {
@@ -658,6 +745,15 @@ impl Drop for Segments {
     }
 }
 
+/// The records of a flush, behind `CHUNK_HEAD` free bytes for whoever sends them on.
+pub(crate) struct Chunk {
+    pub first: u64,
+    pub last: u64,
+    pub frame: Vec<u8>,
+}
+
+pub(crate) const CHUNK_HEAD: usize = 24;
+
 /// Called on the sync thread after every flush.
 pub type Notify = Box<dyn Fn() + Send>;
 
@@ -690,6 +786,8 @@ pub struct Writer {
     durable_lsn: u64,
     /// The checksum of record `next_lsn - 1`, 0 if unknown.
     pub(crate) last_crc: u32,
+    /// A copy of each flush that began and was not asked for yet, for a standby. None: there is none.
+    pub(crate) begun: Option<Vec<Chunk>>,
     /// The last record of `active` announced more of its group.
     group_open: bool,
     /// The start of the flush in flight.
@@ -750,6 +848,7 @@ impl Writer {
             next_lsn,
             durable_lsn: next_lsn - 1,
             last_crc: 0,
+            begun: None,
             group_open: false,
             to_sync: Some(to_sync),
             synced,
@@ -856,6 +955,10 @@ impl Writer {
             assert!(!self.group_open, "a flush inside an atomic group");
             self.fresh()
         });
+        if let Some(all) = &mut self.begun {
+            let records = &b.raw[b.start + FRAME..][..b.len];
+            all.push(Chunk { first: b.first, last: b.last, frame: [&[0; CHUNK_HEAD][..], records].concat() });
+        }
         self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
     }
@@ -1050,13 +1153,86 @@ mod tests {
     fn a_segment_goes_once_the_next_one_begins_at_or_before_the_start() {
         let d = crate::testdir::TestDir::new("reclaim-edge");
         fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
-        for (start, left) in [(10, &[1, 11, 21][..]), (11, &[11, 21]), (20, &[11, 21]), (21, &[21]), (90, &[21])] {
+        const NONE: (u64, usize) = (u64::MAX, 9);
+        for (start, keep, left) in [
+            (10, NONE, &[1, 11, 21][..]),
+            (11, NONE, &[11, 21]),
+            (20, NONE, &[11, 21]),
+            (21, NONE, &[21]),
+            (90, NONE, &[21]),
+            (90, (21, 9), &[21]),
+            (90, (20, 9), &[11, 21]),
+            (90, (11, 9), &[11, 21]),
+            (90, (10, 9), &[1, 11, 21]),
+            (90, (10, 1), &[11, 21]),
+            (90, (10, 0), &[21]),
+            (11, (10, 1), &[1, 11, 21]),
+        ] {
             for first in [1, 11, 21] {
                 fs::write(segment_path(d.path(), 0, first), file_header(MAGIC, 0, first, &[7; 16], 1)).unwrap();
             }
-            let gone = reclaim(d.path(), 0, &[7; 16], start, false).unwrap();
-            assert_eq!((segments(d.path(), 0).unwrap(), gone), (left.to_vec(), 3 - left.len() as u64), "{start}");
+            let gone = reclaim(d.path(), 0, &[7; 16], start, keep, false).unwrap();
+            let want = (left.to_vec(), 3 - left.len() as u64);
+            assert_eq!((segments(d.path(), 0).unwrap(), gone), want, "{start} {keep:?}");
         }
+    }
+
+    #[test]
+    fn a_part_of_the_log_is_read_as_it_was_written() {
+        let d = crate::testdir::TestDir::new("read-range");
+        let (dir, uuid) = (d.path(), [7; 16]);
+        fs::create_dir_all(stream_dir(dir, 0)).unwrap();
+        let mut w = Writer::open(dir, 0, uuid, 1, (MAX_FLUSH + BLOCK) as u64, None).unwrap();
+        w.begun = Some(Vec::new());
+        const N: u64 = 300;
+        const BIG: usize = 200_000;
+        for lsn in 1..=N {
+            let group = lsn % 7 == 3;
+            let size = if lsn % 5 == 0 { BIG } else { (lsn * 37 % 300) as usize };
+            let rest = if group { record_size(BIG) } else { 0 };
+            w.append(RecType::Update, 256, ObjectId::new(1, lsn), lsn, 1, &vec![lsn as u8; size], rest);
+            if !group && (lsn % 11 == 0 || lsn == N) {
+                w.flush();
+            }
+        }
+        let sent: Vec<u8> = w.begun.take().unwrap().iter().flat_map(|c| &c.frame[CHUNK_HEAD..]).copied().collect();
+        let mut all = Vec::new();
+        while all.last().is_none_or(|&(_, end): &(usize, usize)| end < sent.len()) {
+            let at = all.last().map_or(0, |a| a.1);
+            all.push((at, at + claimed(&sent[at..]).unwrap().0));
+        }
+        let segs = segments(dir, 0).unwrap();
+        assert!(all.len() as u64 == N && segs.len() > 2, "{} {segs:?}", all.len());
+        let read = |from, to| {
+            let (mut got, mut next) = (Vec::new(), None);
+            let whole = read_range(dir, 0, &uuid, from, to, |r, lsn, more| {
+                assert!(next.is_none_or(|n| n == lsn) && more == (lsn % 7 == 3));
+                next = Some(lsn + 1);
+                if lsn >= from {
+                    got.extend_from_slice(r);
+                }
+                true
+            });
+            (whole, got)
+        };
+        for from in (1..=N).step_by(13).chain(segs.iter().flat_map(|&s| [s.max(2) - 1, s])) {
+            for to in [from, from + 1, (from + 100).min(N + 1), N + 1] {
+                let want = if from == to { &[][..] } else { &sent[all[from as usize - 1].0..all[to as usize - 2].1] };
+                assert!(read(from, to) == (true, want.to_vec()), "{from} {to}");
+            }
+        }
+        assert!(!read(N, N + 2).0);
+        let mut n = 0;
+        assert!(
+            !read_range(dir, 0, &uuid, 1, N, |_, _, _| {
+                n += 1;
+                n < 5
+            }) && n == 5
+        );
+        fs::remove_file(segment_path(dir, 0, segs[1])).unwrap();
+        assert!(!read(1, segs[2] + 1).0 && !read(segs[1], segs[2]).0 && read(segs[2], segs[2] + 1).0);
+        fs::remove_file(segment_path(dir, 0, 1)).unwrap();
+        assert!(!read(1, 2).0);
     }
 
     #[test]

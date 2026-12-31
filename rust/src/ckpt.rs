@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
 use crate::part::{PartFile, SyncTokens};
-use crate::shard::{OpenError, Shard, owner};
+use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
 use crate::wal::{self, BLOCK, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
@@ -226,6 +226,12 @@ pub struct Progress {
     pub completed: AtomicU64,
     /// Where a start now would begin to read each stream; 0 without a space on disk.
     pub start_lsn: Vec<AtomicU64>,
+    /// Of each stream, the first LSN that a standby may still want; `u64::MAX` for none.
+    pub(crate) keep: Vec<AtomicU64>,
+    /// This primary was replaced.
+    pub fenced: AtomicBool,
+    /// Shards whose standby has not yet shown to hold what this start recovered.
+    pub(crate) unproven: AtomicU16,
     pub tokens: Arc<SyncTokens>,
     /// Of a standby, the highest lease of an ID that it was sent.
     pub(crate) lease_seen: AtomicU64,
@@ -233,8 +239,9 @@ pub struct Progress {
 
 impl Progress {
     pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32) -> Progress {
+        let keep = start_lsn.iter().map(|_| u64::MAX.into()).collect();
         let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
-        Progress { start_lsn, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+        Progress { start_lsn, keep, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
     }
 
     fn began(&self, seq: u64, at: u64) {
@@ -289,8 +296,11 @@ fn commit(dir: &Path, sb: &mut Superblock, epoch: u32, at: &Place, parts: &mut [
     space::write(dir, sb)
 }
 
+/// Segments of a stream that stay for a standby: 16 GiB, as in C++.
+const KEPT: usize = ((16 << 30) / DEFAULT_SEGMENT_BYTES) as usize;
+
 /// Only then go the older one and the log segments below this one's start (C10), which are counted.
-fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
+fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done], keep: &[AtomicU64]) -> io::Result<u64> {
     let all = dir.join("ckpt");
     for e in fs::read_dir(&all)? {
         let name = e?.file_name();
@@ -301,7 +311,8 @@ fn reclaim(dir: &Path, sb: &Superblock, parts: &[Done]) -> io::Result<u64> {
         }
     }
     sync_dir(&all)?;
-    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, false)).sum()
+    let keep = |s: u16| (keep.get(usize::from(s)).map_or(u64::MAX, |k| k.load(Relaxed)), KEPT);
+    parts.iter().map(|d| wal::reclaim(dir, d.stream, &sb.uuid, d.start_lsn, keep(d.stream), false)).sum()
 }
 
 /// The first checkpoint of a new space: nothing in it, and every stream begins at LSN 1.
@@ -310,7 +321,7 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
     let files: Vec<PartFile> = (0..shards).map(|s| PartFile::new(&at, s)).collect();
     let mut parts: Vec<Done> = (0..).zip(files).map(|(s, f)| f.empty(&at, s)).collect();
     commit(dir, sb, 1, &at, &mut parts)?;
-    reclaim(dir, sb, &parts).map(drop)
+    reclaim(dir, sb, &parts, &[]).map(drop)
 }
 
 /// Takes the checkpoints of a space that is open: the one writer of its superblock.
@@ -360,7 +371,7 @@ impl Checkpointer {
         t[2] = now_ns();
         parts.iter().zip(&p.start_lsn).for_each(|(d, l)| l.store(d.start_lsn, Relaxed));
         p.phase.store(3, Relaxed);
-        let deleted = reclaim(&self.dir, &self.sb, &parts).unwrap_or_else(|e| fatal("checkpoint", e));
+        let deleted = reclaim(&self.dir, &self.sb, &parts, &p.keep).unwrap_or_else(|e| fatal("checkpoint", e));
         t[3] = now_ns();
         p.ended(t);
         (parts.iter().map(|d| d.part.objects).sum(), deleted)

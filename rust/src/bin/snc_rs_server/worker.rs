@@ -205,6 +205,8 @@ pub struct State {
     free: Vec<usize>,
     lookup_overloaded: u64,
     requests: Requests<Request, Msg>,
+    /// This primary was replaced, and what waited is answered.
+    withdrawn: bool,
     /// Answers waiting for the WAL, in log order; admission bounds them.
     waiting: VecDeque<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
@@ -237,6 +239,7 @@ pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Co
                 free: Vec::new(),
                 lookup_overloaded: 0,
                 requests: Requests::new(port.outbox),
+                withdrawn: false,
                 waiting: VecDeque::new(),
                 answers: (0..n).map(|_| Answers::default()).collect(),
                 spare: Vec::new(),
@@ -310,13 +313,16 @@ impl Worker<'_> {
             did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(mut all) => {
                     let from = usize::from(all[0].0.shard);
+                    let gone = s.shard.fenced();
                     s.shard.prefetch(all.iter().map(|(_, c)| c.id));
                     for (to, call) in all.drain(..) {
                         let op = (call.kind == EXEC).then_some(call.op);
                         let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
-                        s.collect(to, |s, out| match refused {
-                            true => s.overloaded(to, call.kind, call.id, out),
-                            false => s.call(to, &call, out),
+                        s.collect(to, |s, out| match (gone, refused) {
+                            (true, _) if call.kind == INDEX => s.refusal(to, Status::Fenced, call.id, out),
+                            (true, _) => s.refusal(to, Status::Standby, call.id, out),
+                            (_, true) => s.overloaded(to, call.kind, call.id, out),
+                            _ => s.call(to, &call, out),
                         });
                     }
                     s.requests.reuse(all);
@@ -337,7 +343,7 @@ impl Worker<'_> {
             turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
             did |= s.shard.poll_link();
-            s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
+            did |= s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
             turn.lap(IO);
             for dst in (0..s.shards).filter(|&d| d != s.id) {
@@ -347,9 +353,13 @@ impl Worker<'_> {
                     did = true;
                 }
             }
-            if s.shard.durable_lsn() != answered {
+            let withdraws = s.shard.fenced() && !s.withdrawn;
+            if withdraws || s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
+                if withdraws {
+                    s.withdraw();
+                }
                 while s.waiting.front().is_some_and(|(_, p)| p.wait_lsn() <= answered) {
                     let (to, p) = s.waiting.pop_front().unwrap();
                     s.collect(to, |s, out| s.settle(to, p, out));
@@ -379,7 +389,7 @@ impl Worker<'_> {
                     stop.settled.fetch_add(1, AcqRel);
                     wakers.iter().for_each(Waker::wake);
                 }
-                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() {
+                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() && s.shard.standby_has_all() {
                     s.shard.commit();
                     stop.over.wait();
                     loop {
@@ -391,7 +401,7 @@ impl Worker<'_> {
                 idle = None;
             } else {
                 idle.get_or_insert_with(Instant::now);
-                std::hint::spin_loop();
+                thread::yield_now();
             }
         }
     }
@@ -468,6 +478,16 @@ impl State {
         if !self.answers[dst].to.is_empty() {
             let next = self.spare.pop().unwrap_or_default();
             self.requests.outbox.deliver(dst, Msg::Answers(replace(&mut self.answers[dst], next)));
+        }
+    }
+
+    /// This primary was replaced: only the new one knows whether what waits here has happened.
+    fn withdraw(&mut self) {
+        self.withdrawn = true;
+        eprintln!("snc: shard {}: fenced (a newer primary exists), leaving the data plane", self.id);
+        while let Some((to, p)) = self.waiting.pop_front() {
+            let r = self.shard.fence_off(p);
+            self.collect(to, |s, out| s.refusal(to, r.status, r.id, out));
         }
     }
 
@@ -638,8 +658,10 @@ impl State {
         let l = self.lookups[i].as_mut().expect("a lookup under way");
         let (status, ids) = (u16::from_le_bytes([frame[6], frame[7]]), &frame[HEADER..]);
         l.left -= 1;
-        if status != Status::Ok as u16 {
-            l.status = Status::Overloaded; // the only refusal of a part
+        if status == Status::Fenced as u16 {
+            l.status = Status::Fenced;
+        } else if status != Status::Ok as u16 {
+            l.status = Status::Overloaded; // the only other refusal of a part
         } else if l.status == Status::Ok && !ids.is_empty() {
             if l.left == 0 || self.shard.keep(ids.len() as u64) {
                 l.kept += if l.left == 0 { 0 } else { ids.len() as u64 };

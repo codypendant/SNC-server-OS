@@ -18,6 +18,7 @@ pub mod pacer;
 mod part;
 mod replica;
 pub mod ring;
+mod sender;
 mod session;
 mod shard;
 mod space;
@@ -42,6 +43,9 @@ pub use index::MAX_KEY;
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use replica::LinkStats;
+pub use sender::Replica;
+#[doc(hidden)]
+pub use sender::{PAUSED, READS, STALLED};
 #[doc(hidden)]
 pub use session::request_hash;
 pub use session::{Seq, now_s};

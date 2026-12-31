@@ -5,7 +5,7 @@ use std::io;
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,8 +20,10 @@ use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::replica::{About, Line, LinkStats, Receiver};
+use crate::sender::{LEASE, Replica, Sender as Link};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
+use crate::sys::boot_ns;
 use crate::types::{
     Apply, CATALOG, FIRST_USER_TYPE, FollowUp, OpDesc, Pair, Reject, Status, TypeDesc, is_index, largest_record,
     op_desc, type_desc,
@@ -68,6 +70,7 @@ pub struct Pending {
     /// Counted among the shard's waiters.
     held: bool,
     away: bool,
+    create: bool,
 }
 
 impl Pending {
@@ -200,13 +203,85 @@ pub struct Shard {
     part: Option<PartWriter>,
     parts: PartGauges,
     progress: Arc<Progress>,
-    /// Of a standby: it only takes what its primary sends.
+    /// None in memory.
     line: Option<Arc<Line>>,
+    /// It only takes what its primary sends.
+    standby: bool,
+    /// The end of the log this start found.
+    recovered: u64,
+    pair: Option<Standby>,
     /// The highest lease of any ID here.
     max_lease: u64,
     receiver: Option<Receiver>,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
     _lock: Option<Arc<fs::File>>,
+}
+
+/// A primary's standby, and whether an OK stands for both copies.
+struct Standby {
+    link: Link,
+    /// An OK waits for the standby when `alone` is false.
+    sync: bool,
+    /// The standby was away for too long: this node's copy is enough until it is back.
+    alone: bool,
+    /// How long that is. 0: for ever.
+    patience: u64,
+    /// The standby has held everything on this link, or did when it last was asked.
+    paired: bool,
+    /// It has held everything since this start, so all that was recovered.
+    proven: bool,
+}
+
+/// What the admin port says of a primary's shard.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct PairStats {
+    pub live: bool,
+    /// It goes on without its standby.
+    pub alone: bool,
+    /// An OK now stands for both copies; or it waits.
+    pub both: bool,
+    pub waits: bool,
+    pub kept_bytes: u64,
+    /// Records on this disk that the standby has not acknowledged.
+    pub unacked: u64,
+}
+
+impl Standby {
+    fn holds(&self) -> bool {
+        self.sync && !self.alone
+    }
+
+    /// Goes on with the link, and with whether OKs wait for it. `here`: how far this node's disk is.
+    fn poll(&mut self, here: u64, node: &Progress, shard: u16) -> bool {
+        let did = self.link.poll();
+        if self.link.fenced() {
+            node.fenced.store(true, Release);
+            return true;
+        }
+        let holds_all = self.link.holds(here);
+        if self.link.regressed() && holds_all {
+            self.link.recovered();
+        }
+        if !self.sync {
+            return did;
+        }
+        let now = boot_ns();
+        let ready = self.holds() && holds_all && now < self.link.lease_until();
+        self.paired = ready || (self.paired && self.link.keeps_up());
+        if ready && !self.proven {
+            self.proven = true;
+            node.unproven.fetch_sub(1, Release);
+        }
+        let away = self.link.down_since().filter(|_| !self.link.live());
+        if !self.alone && self.patience != 0 && away.is_some_and(|t| now >= t + self.patience) {
+            eprintln!("snc: shard {shard}: standby unreachable, continuing without it");
+            self.alone = true;
+        } else if self.alone && holds_all {
+            eprintln!("snc: shard {shard}: standby caught up, replication is synchronous again");
+            self.alone = false;
+        }
+        did
+    }
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -224,6 +299,8 @@ pub struct Config {
     pub rebind: Option<Rebind>,
     /// Open it as a primary's copy.
     pub standby: bool,
+    /// Of a primary.
+    pub replica: Option<Replica>,
     /// The space a new directory joins; None: a new one.
     pub uuid: Option<[u8; 16]>,
 }
@@ -296,6 +373,7 @@ impl Default for Config {
             ckpt: CkptConfig::default(),
             rebind: None,
             standby: false,
+            replica: None,
             uuid: None,
         }
     }
@@ -727,6 +805,7 @@ impl Shard {
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Option<Notify>,
     ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
+        let began = Instant::now();
         let lock = Arc::new(lock);
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
@@ -859,7 +938,7 @@ impl Shard {
             }
             eprintln!("snc: lease authority rebound to {:016x}", r.new);
         }
-        let line = standby.then(|| Arc::new(Line::new(dir, leases.authority(), history, verified.is_some())));
+        let line = Arc::new(Line::new(dir, leases.authority(), history, verified.is_some()));
         let block = block.unwrap_or(Block { lo: sb.lease_lo, hi: sb.lease_hi, authority: sb.lease_authority });
         space::write(dir, &mut sb)?;
         // Only now is the superblock that names the checkpoint surely on disk.
@@ -870,8 +949,9 @@ impl Shard {
         if remapped {
             // An object may have come from a stream that goes, and its later records are elsewhere: rule L could not
             // tell a record from before that, should the removal be cut short.
-            (shards..was)
-                .try_for_each(|s| wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], true).map(drop))?;
+            (shards..was).try_for_each(|s| {
+                wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], (u64::MAX, 0), true).map(drop)
+            })?;
             recovered = redistribute(recovered, shards);
             start_lsn.resize(shards.into(), 1);
             (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
@@ -881,7 +961,13 @@ impl Shard {
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
-        let shard = |(s, (objects, end)): (u16, Recovered)| {
+        if cfg.replica.is_some() {
+            // What the last run of this primary let its standby serve may last that long.
+            thread::sleep(Duration::from_nanos(LEASE).saturating_sub(began.elapsed()));
+        }
+        let shard = |(s, (mut objects, end)): (u16, Recovered)| {
+            // What it recovered is durable, and a standby is not asked for it, as in C++.
+            objects.values_mut().for_each(|o| o.last_lsn = 0);
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             let mut index = Index::default();
             let mut unfinished = Vec::new();
@@ -896,7 +982,7 @@ impl Shard {
             let resumed = accounts.saturating_sub(unfinished.len()) as u64;
             let mut wal = Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?;
             wal.last_crc = end.last_crc;
-            Ok(Shard {
+            let mut shard = Shard {
                 id: s,
                 shards,
                 objects,
@@ -918,11 +1004,18 @@ impl Shard {
                 part: None,
                 parts: PartGauges::new(&cfg.ckpt, first.then_some(u64::from(s) + 1)),
                 progress: progress.clone(),
-                line: line.clone(),
+                line: Some(line.clone()),
+                standby,
+                recovered: end.next_lsn - 1,
+                pair: None,
                 max_lease: end.max_lease,
                 receiver: None,
                 _lock: Some(lock.clone()),
-            })
+            };
+            if let Some(to) = &cfg.replica {
+                shard.replicate(to.clone())?;
+            }
+            Ok(shard)
         };
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
         let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, progress);
@@ -965,6 +1058,9 @@ impl Shard {
             parts: PartGauges::new(&ckpt, None),
             progress: progress.clone(),
             line: None,
+            standby: false,
+            recovered: 0,
+            pair: None,
             max_lease: 0,
             receiver: None,
             _lock: None,
@@ -972,18 +1068,19 @@ impl Shard {
         Ok((0..shards).map(shard).collect())
     }
 
-    /// 0 in memory.
+    /// How far answers may go: on this disk, and on the standby's too if an OK stands for both. 0 in memory.
     pub fn durable_lsn(&self) -> u64 {
-        self.wal.as_ref().map_or(0, Writer::durable_lsn)
+        if self.wal.is_some() { self.safe() } else { 0 }
     }
 
     fn durable(&self, lsn: u64) -> bool {
-        lsn <= self.on_disk()
+        lsn <= self.safe()
     }
 
     /// What nothing need wait for: in memory, everything.
-    fn on_disk(&self) -> u64 {
-        self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn)
+    fn safe(&self) -> u64 {
+        let here = self.wal.as_ref().map_or(u64::MAX, Writer::durable_lsn);
+        self.pair.as_ref().filter(|p| p.holds()).map_or(here, |p| here.min(p.link.acked()))
     }
 
     pub fn term(&self) -> u64 {
@@ -1018,7 +1115,7 @@ impl Shard {
         self.objects.iter().filter(|(_, o)| !o.deleted)
     }
 
-    /// Every record logged so far becomes durable before this returns.
+    /// Every record logged so far is on this disk before this returns.
     pub fn commit(&mut self) -> u64 {
         if let Some(w) = &mut self.wal {
             w.flush();
@@ -1028,19 +1125,71 @@ impl Shard {
     }
 
     /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
-    /// oldest record is `group` old.
-    pub fn poll_commit(&mut self, group: Duration) {
+    /// oldest record is `group` old. A primary sends that to its standby at once. Whether the standby had anything.
+    pub fn poll_commit(&mut self, group: Duration) -> bool {
         if let Some(w) = &mut self.wal {
             w.poll(group);
         }
+        self.ship();
+        let mut did = false;
+        if let (Some(p), Some(w)) = (&mut self.pair, &self.wal) {
+            did = p.poll(w.durable_lsn(), &self.progress, self.id);
+            let keep = p.link.wants_from().unwrap_or(u64::MAX);
+            self.progress.keep[usize::from(self.id)].store(keep, Relaxed);
+        }
         self.drop_tombstones();
+        did
+    }
+
+    /// Gives the link the records of the flushes that began.
+    fn ship(&mut self) {
+        if let (Some(p), Some(all)) = (&mut self.pair, self.wal.as_mut().and_then(|w| w.begun.as_mut())) {
+            all.drain(..).for_each(|c| p.link.flushed(c));
+        }
+    }
+
+    /// Has a primary's shard keep a standby from now on.
+    fn replicate(&mut self, to: Replica) -> io::Result<()> {
+        let wal = self.wal.as_mut().expect("a space on disk");
+        wal.begun = Some(Vec::new());
+        let next = wal.next_lsn();
+        self.progress.unproven.fetch_add(1, Relaxed);
+        self.progress.keep[usize::from(self.id)].store(1, Relaxed);
+        let (sync, patience) = (to.sync, to.timeout.as_nanos() as u64);
+        let link = Link::new(self.about(), to, next)?;
+        self.pair = Some(Standby { link, sync, alone: false, patience, paired: false, proven: false });
+        Ok(())
+    }
+
+    /// None without a standby.
+    pub fn pair(&self) -> Option<PairStats> {
+        let (p, w) = (self.pair.as_ref()?, self.wal.as_ref()?);
+        let both = p.paired && p.link.keeps_up();
+        Some(PairStats {
+            live: p.link.live(),
+            alone: p.alone,
+            both: p.holds() && both,
+            waits: p.holds() && !both,
+            kept_bytes: p.link.kept_bytes(),
+            unacked: w.durable_lsn().saturating_sub(p.link.acked()),
+        })
+    }
+
+    /// Another primary has replaced this one, so nothing more is served.
+    pub fn fenced(&self) -> bool {
+        self.progress.fenced.load(Acquire)
+    }
+
+    /// A primary stops only once a standby that is there has everything.
+    pub fn standby_has_all(&self) -> bool {
+        self.pair.as_ref().is_none_or(|p| !p.link.live() || p.link.acked() + 1 >= self.log_end().0)
     }
 
     /// Begins this shard's part of a checkpoint; `step_checkpoint` writes it, and `done` gets it once it is on disk.
     pub fn begin_checkpoint(&mut self, at: &Place, done: Sender<Done>) {
         let began = now_ns();
         let log = self.wal.as_ref().expect("a space on disk");
-        if self.line.is_some() {
+        if self.standby {
             self.progress.lease_seen.fetch_max(self.max_lease, Relaxed);
         }
         let ids = self.objects.iter().filter(|(_, o)| !o.deleted).map(|(id, _)| *id).collect();
@@ -1069,22 +1218,26 @@ impl Shard {
         did
     }
 
+    /// It serves no one: it is a standby, or was replaced by one.
     pub fn is_standby(&self) -> bool {
-        self.line.is_some()
+        self.standby || self.fenced()
     }
 
-    /// Has a standby's shard take its primary's records on this socket, with `poll_link`.
-    pub fn listen(&mut self, on: TcpListener) -> io::Result<()> {
+    fn about(&self) -> About {
         let owners: Vec<u8> = (0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()).collect();
-        let about = About {
+        About {
             uuid: self.space_uuid(),
             shard: self.id,
             shards: self.shards,
             slot_crc: crc32c_from(u32::from(self.shards).wrapping_add(self.map_epoch - 1), &owners),
             term: self.term,
-            line: self.line.clone().expect("a standby"),
-        };
-        self.receiver = Some(Receiver::new(on, about)?);
+            line: self.line.clone().expect("a space on disk"),
+        }
+    }
+
+    /// Has a standby's shard take its primary's records on this socket, with `poll_link`.
+    pub fn listen(&mut self, on: TcpListener) -> io::Result<()> {
+        self.receiver = Some(Receiver::new(on, self.about())?);
         Ok(())
     }
 
@@ -1101,14 +1254,18 @@ impl Shard {
         self.receiver.as_ref().map(Receiver::stats)
     }
 
-    /// Readable once `poll_link` has something to do.
+    /// Readable once there is something to do for the other copy.
     pub fn link_fd(&self) -> Option<i32> {
-        self.receiver.as_ref().map(|r| r.epoll().fd())
+        let to = self.pair.as_ref().map(|p| p.link.epoll());
+        to.or(self.receiver.as_ref().map(Receiver::epoll)).map(|e| e.fd())
     }
 
-    /// The longest `poll_link` may wait although nothing arrives.
+    /// The longest that may wait although nothing arrives.
     pub fn link_quiet(&self) -> Option<Duration> {
-        self.receiver.as_ref().and_then(Receiver::quiet)
+        let Some(p) = &self.pair else { return self.receiver.as_ref().and_then(Receiver::quiet) };
+        let away = p.link.down_since().filter(|_| p.holds() && p.patience != 0);
+        let left = away.map(|t| Duration::from_nanos((t + p.patience).saturating_sub(boot_ns())));
+        [left, p.link.quiet()].into_iter().flatten().min()
     }
 
     /// The next LSN, and the checksum of the record before it.
@@ -1177,7 +1334,7 @@ impl Shard {
 
     pub fn intake_gauges(&self) -> IntakeGauges {
         let (c, s, on) = (self.follow_ups.counts(), &self.stats, u64::from(self.intake.on));
-        let starts = u64::from(!self.is_standby());
+        let starts = u64::from(!self.standby);
         IntakeGauges {
             emits_now: c.now,
             emits_peak: c.peak,
@@ -1232,7 +1389,7 @@ impl Shard {
             self.unhold(WAITER);
         }
         self.index.settle(self.durable_lsn());
-        self.follow_ups.settle(self.on_disk());
+        self.follow_ups.settle(self.safe());
     }
 
     /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
@@ -1253,6 +1410,16 @@ impl Shard {
         Ok(r)
     }
 
+    /// The answer to what waited for a standby that has replaced this primary: only that one knows.
+    pub fn fence_off(&mut self, p: Pending) -> Reply {
+        if p.held {
+            self.unhold(p.cost());
+        }
+        let id = if p.create { ObjectId::NULL } else { p.reply.id };
+        self.reply(Status::Fenced, id, 0, 0).reply
+    }
+
+    /// Without a standby.
     pub fn wait(&mut self, p: Pending) -> Reply {
         if !self.durable(p.wait_lsn) {
             self.commit();
@@ -1348,6 +1515,7 @@ impl Shard {
             wait_lsn,
             held: false,
             away: false,
+            create: false,
         }
     }
 
@@ -1423,7 +1591,12 @@ impl Shard {
         if seq.n > s.last {
             return None;
         }
-        let lsn = self.objects[&seq.session].last_lsn;
+        let mut lsn = self.objects[&seq.session].last_lsn;
+        if lsn == 0 {
+            lsn = self.recovered;
+        }
+        let nowhere =
+            lsn == 0 && self.pair.as_ref().is_some_and(Standby::holds) && self.progress.unproven.load(Acquire) != 0;
         let mut p = if seq.n < s.last {
             self.reply(Status::ReplayedOld, id, 0, lsn)
         } else if s.request.is_some_and(|r| r != request) {
@@ -1433,10 +1606,11 @@ impl Shard {
         };
         p.reply.replayed = seq.n < s.last || p.reply.status == Status::Ok;
         p.reply.durable = self.durable(lsn);
-        if !p.reply.durable && !self.admit(0, WAITER) {
+        // One from the log of another shard, before their number changed, has no place in this log to wait for.
+        if nowhere || (!p.reply.durable && !self.admit(0, WAITER)) {
             self.stats.refused_replay += u64::from(p.reply.replayed);
             p.reply.status = Status::Overloaded;
-            (p.reply.id, p.reply.version, p.wait_lsn) = (id, 0, 0);
+            (p.reply.id, p.reply.version, p.reply.durable, p.wait_lsn) = (id, 0, false, 0);
         }
         Some(p)
     }
@@ -1513,7 +1687,7 @@ impl Shard {
         // Also a create that is refused or a repeat leaves a gap.
         let mut id = self.mint(|s, id| !near.is_null() || fits(s, id));
         if let Some(p) = self.replay(seq, request, ObjectId::NULL) {
-            return p;
+            return Pending { create: true, ..p };
         }
         if !fits(self, id) {
             id = self.mint(fits);
@@ -1566,7 +1740,7 @@ impl Shard {
         let lsn = o.log(&mut self.wal, RecType::Create, id, 0);
         self.index.insert(o.key(), id);
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
-        self.reply(Status::Ok, id, 1, lsn)
+        Pending { create: true, ..self.reply(Status::Ok, id, 1, lsn) }
     }
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
@@ -1733,7 +1907,7 @@ impl Shard {
         }
         let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
         if let Some(what) = sends {
-            self.follow_ups.begin(id, second, what, lsn, self.on_disk());
+            self.follow_ups.begin(id, second, what, lsn, self.safe());
         }
         Ok((version, lsn))
     }
@@ -1779,14 +1953,14 @@ impl Shard {
         let answer = self.follow_up_answer(i);
         let Some((what, lsn)) = answer else { return self.follow_ups.end(&i) };
         let back = Item { source: i.target, target: i.source, what, origin: i.origin };
-        self.follow_ups.send(back, lsn, self.on_disk());
+        self.follow_ups.send(back, lsn, self.safe());
     }
 
     /// What goes back to its source, and the record that reflects.
     fn follow_up_answer(&mut self, i: Item) -> Option<(FollowUp, u64)> {
         let (t, op) = op_desc(i.what.op).expect("a follow-up to a known op");
         let found = self.objects.get_mut(&i.target);
-        let seen = found.as_ref().map_or(0, |o| o.last_lsn);
+        let seen = found.as_ref().map_or(0, |o| o.last_lsn).max(self.recovered);
         let Some(obj) = found.filter(|o| !o.deleted && o.type_id == t.type_id) else {
             // It waits until the delete is durable: undone by a crash, that would bring the target back (X-21).
             let what = FollowUp { op: i.what.fail_op, fail_op: 0, args: i.what.args };
@@ -1814,6 +1988,9 @@ impl Shard {
     /// Runs the follow-ups for this shard's own objects while the log has room, and has some of the recovered ones send
     /// again what they have unfinished. Whether there was anything to do.
     pub fn run_follow_ups(&mut self) -> bool {
+        if self.fenced() {
+            return false; // the new primary asks for them again
+        }
         let mut did = false;
         for _ in 0..PAGE {
             if self.exchanges_full() {
@@ -1826,7 +2003,7 @@ impl Shard {
             // What it shows now may be newer than its last record, so it waits for the log as it stands.
             let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
             for (target, what) in o.unfinished() {
-                self.follow_ups.begin(source, target, what, lsn, self.on_disk());
+                self.follow_ups.begin(source, target, what, lsn, self.safe());
             }
         }
         for _ in 0..self.follow_ups.counts().staged {

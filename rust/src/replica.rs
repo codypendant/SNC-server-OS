@@ -15,21 +15,21 @@ use crate::shard::Shard;
 use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, set_backlog};
 use crate::wal::{MAX_PAYLOAD, RECORD_HEADER, claimed, fatal, record_size};
 
-const MAGIC: &[u8; 8] = b"SNCREPL6";
-const HELLO: usize = 64;
-const HEADER: usize = 24;
+pub(crate) const MAGIC: &[u8; 8] = b"SNCREPL6";
+pub(crate) const HELLO: usize = 64;
+pub(crate) const HEADER: usize = 24;
 
 /// Kinds of frame.
-const RECORDS: u32 = 0;
+pub(crate) const RECORDS: u32 = 0;
 const LEASE: u32 = 1;
-const PING: u32 = 2;
+pub(crate) const PING: u32 = 2;
 const PROVEN: u32 = 3;
 
 /// Why a Hello is refused.
 const SPACE: u32 = 1;
-const TERM: u32 = 3;
-const HISTORY: u32 = 4;
-const AUTHORITY: u32 = 5;
+pub(crate) const TERM: u32 = 3;
+pub(crate) const HISTORY: u32 = 4;
+pub(crate) const AUTHORITY: u32 = 5;
 
 /// Connections that have not said a whole Hello, and how long each may take (AFR-R-42).
 const PENDING: usize = 4;
@@ -41,7 +41,7 @@ const BUFFER: usize = HEADER + GROUP * record_size(MAX_PAYLOAD);
 const TURN: usize = 1 << 20;
 const ACCEPT_REST: Duration = Duration::from_millis(100);
 
-/// What the shards of a standby share: the line of WAL it continues, and the lease authority it names.
+/// What the shards of a space on disk share: the line of WAL it continues, the lease authority it names.
 pub(crate) struct Line {
     pub dir: PathBuf,
     pub authority: u64,
@@ -49,13 +49,14 @@ pub(crate) struct Line {
 }
 
 pub(crate) struct Known {
-    /// None: it holds nothing yet, and takes its first primary's.
+    /// None: a standby that holds nothing yet, and takes its first primary's.
     pub history: Option<[u8; 16]>,
-    /// A primary has named the same authority here.
+    /// Another node has named the same authority.
     pub verified: bool,
 }
 
-/// Who a standby's shard is.
+/// Who a shard is to the other node's.
+#[derive(Clone)]
 pub(crate) struct About {
     pub uuid: [u8; 16],
     pub shard: u16,
@@ -147,17 +148,28 @@ enum Verdict {
     Close,
 }
 
-fn u32_at(b: &[u8], at: usize) -> u32 {
+pub(crate) fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
 
-fn waits(e: &io::Error) -> bool {
+pub(crate) fn waits(e: &io::Error) -> bool {
     matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 impl Line {
     pub fn new(dir: &Path, authority: u64, history: Option<[u8; 16]>, verified: bool) -> Line {
-        Line { dir: dir.to_owned(), authority, known: Mutex::new(Known { history, verified }) }
+        let known = Mutex::new(Known { history, verified });
+        Line { dir: dir.to_owned(), authority, known }
+    }
+
+    /// Another node has named the same authority: that is on disk before this returns.
+    pub fn verify(&self) {
+        let mut known = self.known.lock().unwrap();
+        if !known.verified {
+            write_authority(&self.dir, self.authority).unwrap_or_else(|e| fatal("the lease_authority file", e));
+            eprintln!("snc: lease authority verified with a peer");
+            known.verified = true;
+        }
     }
 }
 
@@ -218,13 +230,7 @@ impl About {
             }
             return Verdict::Close;
         }
-        let mut known = self.line.known.lock().unwrap();
-        if !known.verified {
-            let written = write_authority(&self.line.dir, self.line.authority);
-            written.unwrap_or_else(|e| fatal("the lease_authority file", e));
-            eprintln!("snc: lease authority verified with a peer");
-            known.verified = true;
-        }
+        self.line.verify();
         Verdict::Admit
     }
 
