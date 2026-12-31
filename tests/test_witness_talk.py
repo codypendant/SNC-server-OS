@@ -23,7 +23,7 @@ from ports import free_ports
 
 BUILD = sys.argv[1]
 RUST = os.path.basename(os.path.realpath(f"{BUILD}/snc_server")) == "snc_rs_server"
-OK, BAD_ARGS, STANDBY, STALE, NOT_OWNER, FENCED = 0, 4, 11, 12, 14, 17
+OK, BAD_ARGS, STANDBY, STALE, REPLAYED_OLD, NOT_OWNER, FENCED = 0, 4, 11, 12, 13, 14, 17
 EXEC, CREATE, DELETE, OPEN, INDEX = pl.EXEC, pl.CREATE, pl.DELETE, pl.OPEN, 6
 LOOKUP = struct.pack("<Q", 8) + b"e"
 
@@ -219,6 +219,35 @@ def case_lease(work, auth):
     assert pl.answered(waiting)[0] == OK
     prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
     assert once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK
+    stop()
+    return p
+
+
+def case_lapsed(work, auth):
+    """A numbered request that is refused while nobody lets it serve: a later one on that connection must not run, or the
+    first, sent again, reads as one that ran."""
+    r = Record()
+    p = primary(work, auth, r)
+    n = p.linked()
+    stop = keeps(p, n)
+    _, id, _ = once(p, CREATE, fc.ACCOUNT, args=pl.NEW)
+    session = once(p, OPEN)[1]
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    r.instead = {"NOTREADY": None}
+    stop()
+    fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == STALE, "its leave ends")
+    first, second = (session + struct.pack("<Q", i) + pl.DEPOSIT for i in (1, 2))
+    s = p.ask(EXEC, fc.OP_DEPOSIT, id, first, flags=4)
+    assert pl.answered(s)[0] == STALE
+    r.instead = {}
+    prints(p, "NOT READY recorded; writes wait for the standby")
+    n = p.fresh(next_lsn=n.log[-1][0] + 1, crc=n.log[-1][1])
+    stop = keeps(p, n)
+    fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK, "it serves again")
+    s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(second), EXEC, 4, 0, fc.OP_DEPOSIT, 0, 2, id, 0) + second)
+    ran = s.recv(1) != b""
+    again = pl.answered(p.ask(EXEC, fc.OP_DEPOSIT, id, first, flags=4))[0]
+    assert (ran, again) == ((False, OK) if RUST else (True, REPLAYED_OLD)), (ran, again)  # D-25
     stop()
     return p
 
