@@ -26,6 +26,17 @@ What the engine must do, found on the way:
 1. Read one TLS record at a time, or ask the library for what it holds: a second record read ahead is invisible to `epoll`.
 2. Send nothing to a client whose first byte is not 22. OpenSSL closes silently there; rustls would answer with an alert.
 
-Not tried: a mix on several machines, and the R640. The throughput line is repeated with the Rust engine itself once it
-has TLS. Over TCP the handshake program stopped now and then on this VM's kernel with sent bytes that never arrived, with
+Not tried: a mix on several machines, and the R640. Over TCP the handshake program stopped now and then on this VM's kernel with sent bytes that never arrived, with
 every library, so `handshake.cpp` uses socket pairs.
+
+## With the Rust engine itself (2026-12-31)
+
+Durable deposits on one node with 2 shards, 64 requests under way, the C++ `net_bench` with OpenSSL as the client on every
+line, arms in turns of 3 s on the same VM.
+
+| Engine | Deposits/s, plain | with TLS | Lost | p99, plain | with TLS |
+|---|---|---|---|---|---|
+| Rust (median of 14) | 96,008 | 91,391 | 4.8% | 3.9 ms | 3.6 ms |
+| C++ (median of 5) | 79,235 | 75,593 | 4.6% | 5.6 ms | 5.5 ms |
+
+Both stay within the limit of 10%. The rounds of one arm differ by up to 25%.
