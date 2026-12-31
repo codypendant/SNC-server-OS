@@ -548,6 +548,9 @@ impl State {
         if let Some(why) =
             refused.filter(|&why| matches!(kind, EXEC | CREATE | DELETE | OPEN) && (mine || why == Status::Standby))
         {
+            if let Some(s) = session {
+                self.shard.refuse_later(s.session, conn.0);
+            }
             to.forwarded = !here && kind != OPEN && (kind != CREATE || !target.is_null());
             let id = if matches!(kind, EXEC | DELETE) { target } else { ObjectId::NULL };
             return Some(self.refusal(to, why, id, out));
