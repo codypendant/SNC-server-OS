@@ -390,7 +390,12 @@ def stallable(work):
     """The environment of a server whose disk stands still while the file work/STALL exists."""
     subprocess.run(["cc", "-shared", "-fPIC", "-o", f"{work}/stall.so",
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "stall_writes.c")], check=True)
-    return dict(os.environ, LD_PRELOAD=f"{work}/stall.so", STALL=f"{work}/STALL")
+    env = dict(os.environ, LD_PRELOAD=f"{work}/stall.so", STALL=f"{work}/STALL")
+    stall(work, "/wal/")
+    lost = subprocess.run([sys.executable, "-c", "import os; os.pwrite(999, b'x', 0)"], env=env, capture_output=True, text=True)
+    os.remove(f"{work}/STALL")
+    assert lost.returncode == -signal.SIGABRT and "stall_writes: which file is 999? -1: " in lost.stderr, lost
+    return env
 
 
 def stall(work, where):

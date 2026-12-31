@@ -378,7 +378,7 @@ def case_claimed(work, auth):
     are the same records."""
     p = Primary(work, auth, *WAITS, "--replica-retain-mib", "0", "--debug-admin")
     n = p.dialed()
-    asked = [p.ask(OPEN) for _ in range(5)]
+    asked = [(p.ask(OPEN), end_of_log(p))[0] for _ in range(5)]
     last = end_of_log(p)
     n.answer()
     n.until(last, ack=False)
@@ -402,7 +402,7 @@ def case_claimed(work, auth):
             assert n.closed() and all(waits(s) for s in asked)
             p.kill()
             p.start(*WAITS, "--replica-retain-mib", "0", "--debug-admin")
-            asked = [p.ask(OPEN) for _ in range(5)]
+            asked = [(p.ask(OPEN), end_of_log(p))[0] for _ in range(5)]
             now = end_of_log(p)
             n = p.linked(next_lsn=1)
             n.until(now, ack=False)
@@ -702,6 +702,7 @@ def case_gone(work, auth):
     p = Primary(work, auth, *ALONE)
     for _ in range(3):
         p.ask(OPEN)
+    end_of_log(p)
     p.kill()
     first = f"{p.dir}/wal/s000/" + min(f for f in os.listdir(f"{p.dir}/wal/s000") if f != "spare.tmp")
     p.start("--checkpoint-s", "0.2", replica=False)

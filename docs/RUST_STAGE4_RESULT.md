@@ -5,9 +5,12 @@ Plan: `RUST_BUILD_PLAN.md` section 4. Design: `RUST_STAGE4_DESIGN.md`. Labels: R
 
 ## 1. What a Rust pair does now
 
-Two Rust servers do what a C++ pair does: one serves, the other holds a full copy and takes over. An OK stands for two
-copies. A new node is seeded from the other one, a returned node starts only as what the witnesses say it is, and every
-port can use TLS. **The two nodes, and the witnesses, may each be C++ or Rust**, and a node can change engine at any start.
+Two Rust servers do what a C++ pair does: one serves, the other holds a full copy and takes over. With witnesses, or with
+`--replica-timeout-ms 0`, the OK for a durable write stands for two copies. A pair without witnesses may be told by flag to
+go on alone (`--accept-acked-write-loss`). It then confirms durable writes with one copy, and a takeover can lose them
+(section 5). A new node is seeded from the other one, a returned node starts only as what the witnesses say it is, and
+every port can use TLS. **The two nodes, and the witnesses, may each be C++ or Rust**, and a node can change engine at any
+start.
 
 Still refused by name with exit 3: clusters and slot moves (Stage 5). C++ stays the default engine (RB-7).
 
@@ -25,7 +28,7 @@ Still refused by name with exit 3: clusters and slot moves (Stage 5). C++ stays 
 |---|---|
 | Failover, partition and restart suites pass for the pairs Rust/Rust, Rust/C++ and C++/Rust, with witnesses of either engine and without | yes. 17 process suites with C++ witnesses, the outage and TLS suites among them, each in four ways: C++ first, Rust first, and both with nodes that change engine at every start; all pass. Rust pairs also with Rust witnesses and in TLS mode. Seven of the suites run in CI on a pair that changes engine. Without witnesses: `takeover.rs`, `primary.rs`, `standby.rs`, `seed.rs` |
 | Every behavior of the list has a test on both engines, or an exemption | 598 of 805 rows, and 37 more with this pull request. The 170 others are named in section 3, for S4-6 |
-| Nothing acknowledged is lost in a takeover | 210 takeovers under transfers and numbered deposits, 101 of them cut short once by a kill: every balance exact (`takeover.rs`, 70 rounds each with Rust first, C++ first, and nodes that change engine at every start) |
+| Nothing acknowledged is lost in a takeover | for durable writes of a synchronous pair whose primary never goes on alone (`--replica-timeout-ms 0`, no witnesses, promoted by `PROMOTE`): 210 takeovers under transfers and numbered deposits, 101 of them cut short once by a kill: every balance exact (`takeover.rs`, 70 rounds each with Rust first, C++ first, and nodes that change engine at every start) |
 | Never two nodes that serve | the witness talk in every order against a model: 11 million states, each of eight rules shown to be needed (PR 910) |
 | Seeding cut at any step | the new node killed at every step, both engines as source and target (PR 905) |
 | `dm-log-writes` repeated | green in CI at each head |
@@ -236,7 +239,7 @@ Each question asks for yes, no or defer.
 | # | Question | Recommendation |
 |---|---|---|
 | **S4-5** | Accept the differences of section 4 that are left? | **Yes.** None changes what is stored or what a client is told about its data |
-| **S4-6** *cody* | Accept Stage 4 with the open rows of section 3? | **Yes.** 21 rows wait for Stage 5. The other 149 are times, sizes, words of log lines, guarantees C++ does not give either, and 19 single steps that both sources do alike |
+| **S4-6** *cody* | Accept Stage 4 with the open rows of section 3? | **Yes.** An open guarantee stays open in `SNC_GUARANTEES.md`. 21 rows wait for Stage 5. The other 149 are times, sizes, words of log lines, guarantees C++ does not give either, and 19 single steps that both sources do alike |
 | **S4-7** *cody* | Go for the design of Stage 5 (clusters and slot moves)? Design only | **Yes.** No code starts before the design is reviewed and accepted |
 
 **R640.** One visit for Stages 1 to 4 together is still my recommendation. It blocks no code and is not part of these

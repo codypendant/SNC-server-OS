@@ -17,7 +17,12 @@ static int stalled(int file) {
   close(fd);
   if (file >= 0) {
     snprintf(link, sizeof(link), "/proc/self/fd/%d", file);
-    path[readlink(link, path, sizeof(path) - 1)] = 0;
+    const ssize_t n = readlink(link, path, sizeof(path));
+    if (n < 0 || n == sizeof(path)) {
+      fprintf(stderr, "stall_writes: which file is %d? %zd: %m\n", file, n);
+      abort();
+    }
+    path[n] = 0;
   }
   return strstr(path, word) != NULL;
 }
