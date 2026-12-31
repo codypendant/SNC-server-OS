@@ -643,7 +643,10 @@ lease** from a sync primary, and answers `E_STALE` without one.
   per lease, stamping the request with its own clock. A primary that holds
   client acks for this standby (sync, not degraded) grants it: it echoes
   the stamp, and it will not continue without the standby until a lease
-  length after it received the request. The standby counts from its stamp
+  length after it received the request. It grants none on a new link until
+  the standby has shown on that link everything logged before it: those
+  writes may have been answered without this standby, or with one that has
+  lost them since. The standby counts from its stamp
   (earlier than the primary's receipt) and keeps a 10% margin for the two
   clocks' rates. Clocks need not agree, only run at about the same rate.
 - **The guarantee:** a read on the standby sees every write the primary
@@ -714,7 +717,8 @@ lease** from a sync primary, and answers `E_STALE` without one.
   the checkpoint like any engine and connects at the checkpoint's LSNs;
   the primary sends the rest from its WAL files and memory. While a seed
   is sent, its checkpoint is not deleted, and the WAL from its LSNs is kept
-  until the standby is past them (or for an hour). A new standby can also
+  until the standby that is linked is past them (or for an hour); how far an
+  earlier one had come does not count. A new standby can also
   start empty with the primary's space UUID (`--space-uuid`, after the
   primary has generated it; a new primary never takes one, N1 in
   `docs/AFR_SPACE_LINEAGE.md`), or from a copy of a stopped primary's
