@@ -874,7 +874,9 @@ def c16(work, lease):
             time.sleep(0.1)
         fc.wait(lambda: fact("HEALTH", "adm_out") <= 1, "the others closed")
         assert 4.8 < time.time() - t < 7.5, time.time() - t
-        late, gone = fact("HEALTH", "adm_write_timeouts"), fact("HEALTH", "adm_write_evicted")
+        ends = lambda: [fact("HEALTH", n) for n in ("adm_write_timeouts", "adm_write_evicted")]  # noqa: E731
+        fc.wait(lambda: sum(ends()) >= 64, "each counted")  # that 1 may be the last of these
+        late, gone = ends()
         assert late + gone == 64 and late > 50, (late, gone)  # one took its answer
         for s in slow:
             s.close()
