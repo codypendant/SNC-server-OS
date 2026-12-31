@@ -201,6 +201,43 @@ def case_kept(work, auth):
             got = f[2] if f[0] == pl.RECORDS else got
             n.ack(at, f[1] if f[0] == pl.PING else 0)
     assert pl.segments(p)[0] <= at + 1 < now, (pl.segments(p), at, now)
+
+    # And also while it is away again.
+    n.s.close()
+    seq = checkpoints(p.dir)[-1]
+    fc.wait(lambda: checkpoints(p.dir)[-1] >= seq + 2, "two more")
+    n = p.fresh(next_lsn=at + 1)
+    while (f := n.frame())[0] != pl.RECORDS:
+        n.ack(at, f[1])
+    assert f[1] == at + 1, f[:3]
+    return p
+
+
+def case_slow(work, auth):
+    """A standby that has every record again and stores them slowly is not taken for a silent one."""
+    p = primary(work, auth, "--replica-timeout-ms", "400")
+    n = p.linked()
+    s = p.ask(OPEN)
+    n.follow(0.2)
+    assert pl.answered(s)[0] == pl.OK
+    first = pl.end_of_log(p)
+    pl.fill(p, 1)
+    last = pl.end_of_log(p)
+    crcs = [pl.crc_of(p, lsn) for lsn in (first, last)]
+    n.s.close()
+    n = p.fresh(next_lsn=last + 1, crc=crcs[1])
+    p.shows(live="1")
+    n.s.close()
+    n = p.fresh(next_lsn=first + 1, crc=crcs[0])
+    p.ask(OPEN)  # newer than all that a standby ever had
+    got = first
+    for i in range(24):
+        time.sleep(0.05)
+        while not pl.waits(n.s):
+            f = n.frame()
+            got = f[2] if f[0] == pl.RECORDS else got
+        assert got > last > first + i + 1, (got, last, first)
+        n.ack(first + i + 1)
     return p
 
 

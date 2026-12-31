@@ -97,6 +97,8 @@ pub(crate) struct Sender {
     next: u64,
     /// What a standby has acknowledged, on any link. It only grows.
     acked: u64,
+    /// What the standby of the last link had shown to hold when that ended.
+    left: u64,
     /// A standby came back without records it had acknowledged.
     regressed: bool,
     /// The standby lacks records that are gone, or holds others: it needs a copy.
@@ -540,6 +542,7 @@ impl Sender {
             kept_bytes: 0,
             next,
             acked: 0,
+            left: 0,
             regressed: false,
             lost: false,
             fenced: false,
@@ -615,7 +618,7 @@ impl Sender {
     /// The first LSN the standby may still want from the disk: its last record's too, which shows that its log is this
     /// one. None: it can no longer be helped.
     pub fn wants_from(&self) -> Option<u64> {
-        let here = if let State::Live(l) = &self.state { l.acked } else { self.acked };
+        let here = if let State::Live(l) = &self.state { l.acked } else { self.left };
         (!self.lost).then_some(here.max(1))
     }
 
@@ -697,6 +700,9 @@ impl Sender {
             State::Live(mut l) => match self.serve(&mut l, now, readable) {
                 Ok(did) => Ok((State::Live(l), did)),
                 Err(why) => {
+                    if l.claims.is_none() {
+                        self.left = l.acked;
+                    }
                     self.down_since = Some(now);
                     Err(why)
                 }

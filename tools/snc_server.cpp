@@ -1237,7 +1237,15 @@ int main(int argc, char** argv) {
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
     // N1: the space to compare is this directory's own, or --space-uuid (with --control, the map's).
     std::optional<Superblock> own;
+    // Until it is moved: a server that runs in it would go on under the old name.
+    struct Held {
+      int fd = -1;
+      ~Held() {
+        if (fd >= 0) ::close(fd);
+      }
+    } held;
     try {
+      if (!cfg.data_dir.empty() && ::access(cfg.data_dir.c_str(), F_OK) == 0) held.fd = lock_data_dir(cfg.data_dir);
       own = read_superblock(cfg.data_dir);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "snc_server: not started: %s\n", e.what());

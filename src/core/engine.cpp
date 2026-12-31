@@ -1078,12 +1078,7 @@ void Engine::recover() {
   // Invariant M (D.2, docs/CROSS_NODE_EXCHANGE_DESIGN.md 2.1): one engine
   // per data directory, held until stop.
   if (state_->dir_lock < 0) {
-    const int lfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (lfd < 0 || ::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
-      if (lfd >= 0) ::close(lfd);
-      throw std::runtime_error("data directory " + dir + " is in use by another engine (its lock is held)");
-    }
-    state_->dir_lock = lfd;
+    state_->dir_lock = lock_data_dir(dir);
   }
   io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
   DirRole role = read_role(dir);

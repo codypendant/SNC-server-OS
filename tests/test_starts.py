@@ -171,13 +171,12 @@ def case_rejoin(work, auth):
         n.kill()
     assert not glob.glob(f"{n.dir}.stale-*")
     was = state(n.dir)
-    if pl.rust():  # C++ moves the directory from under the server that runs in it (D-27)
-        held = os.open(n.dir, os.O_RDONLY)
-        fcntl.flock(held, fcntl.LOCK_EX)
-        n.leaves(1, r"data directory \S+ is in use by another engine \(its lock is held\)$", *NEVER_ALONE,
-                 *rejoins(peer(health("p", n.uuid, 7))))
-        assert state(n.dir) == was and not glob.glob(f"{n.dir}.stale-*")
-        os.close(held)
+    held = os.open(n.dir, os.O_RDONLY)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    n.leaves(1, r"data directory \S+ is in use by another engine \(its lock is held\)$", *NEVER_ALONE,
+             *rejoins(peer(health("p", n.uuid, 7))))
+    assert state(n.dir) == was and not glob.glob(f"{n.dir}.stale-*")
+    os.close(held)
     for i, said in enumerate([health("n", n.uuid, 7), {"STATUS": f"role=p uuid={n.uuid} term=0"}]):
         n.leaves(2, r"^--resume-single-copy: the other node is primary at term [07], so this one would rejoin as its "
                  r"standby; refused before anything moves$", *NEVER_ALONE, *rejoins(peer(said)), "--resume-single-copy", "0")
