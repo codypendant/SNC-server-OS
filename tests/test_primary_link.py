@@ -377,8 +377,6 @@ def case_claimed(work, auth):
     """A standby's answer to a ping tells what it holds, and that counts no sooner than the disk has shown that these
     are the same records."""
     p = Primary(work, auth, *WAITS, "--replica-retain-mib", "0", "--debug-admin")
-    if not rust():
-        return p  # C++ counts it at once
     n = p.dialed()
     asked = [p.ask(OPEN) for _ in range(5)]
     last = end_of_log(p)
