@@ -282,7 +282,9 @@ the current term. After a failover:
    when the node is restarted with its usual command line: before serving,
    it asks the other node, finds it primary of the same space, moves its
    own data directory aside (`DIR.stale-TIME`, kept for inspection, never
-   deleted) and starts as that node's standby, seeded from it. The seed
+   deleted) and starts as that node's standby, seeded from it. A directory
+   in which another server runs, or that was made while it asked, is not
+   moved: the start is refused. The seed
    carries the new term, so the new primary's records are accepted.
 3. Once that standby is back in sync (its link has proven it holds every
    durable record), the primary answers the waiting writes and reports

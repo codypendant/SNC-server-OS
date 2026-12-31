@@ -136,6 +136,20 @@ def health(role, uuid, term=0):
     return {"HEALTH": f"role={role} term={term} uuid={uuid} epoch=1"}
 
 
+def appears(n, kept):
+    """A primary that answers once another start has made that directory and runs in it."""
+    held = []
+
+    def says(line):
+        if not held:
+            shutil.copytree(kept, n.dir)
+            held.append(os.open(n.dir, os.O_RDONLY))
+            fcntl.flock(held[0], fcntl.LOCK_EX)
+        return health("p", n.uuid, 7).get(line, "NO unknown request")
+
+    return wt.Witness(says), held
+
+
 def rejoins(other, seed=1):
     return ["--rejoin", f"{free_ports(1)[0]},127.0.0.1:{other.at},127.0.0.1:{seed}"]
 
@@ -177,6 +191,14 @@ def case_rejoin(work, auth):
              *rejoins(peer(health("p", n.uuid, 7))))
     assert state(n.dir) == was and not glob.glob(f"{n.dir}.stale-*")
     os.close(held)
+    kept = f"{work}/kept"
+    os.rename(n.dir, kept)
+    other, held = appears(n, kept)
+    n.leaves(1, r"^rejoin: data directory \S+ appeared while the other node was asked; not starting$", *NEVER_ALONE,
+             *rejoins(other), "--space-uuid", n.uuid)
+    assert held and state(n.dir) == was and not glob.glob(f"{n.dir}.stale-*")
+    os.close(held[0])
+    shutil.rmtree(kept)
     for i, said in enumerate([health("n", n.uuid, 7), {"STATUS": f"role=p uuid={n.uuid} term=0"}]):
         n.leaves(2, r"^--resume-single-copy: the other node is primary at term [07], so this one would rejoin as its "
                  r"standby; refused before anything moves$", *NEVER_ALONE, *rejoins(peer(said)), "--resume-single-copy", "0")
