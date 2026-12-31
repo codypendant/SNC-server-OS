@@ -73,6 +73,7 @@ test_xnode_proc.py : needs clusters, debug hooks
 
 test_port_auth.py a1 a2 a3 a4 a5 a7 a8 : pass
 test_port_auth.py a6 : needs clusters
+test_tls_edges.py : pass
 test_port_auth_admin.py b1 b2 b5 b6 : pass
 test_port_auth_admin.py b3 b4 : needs clusters
 test_port_auth_client.py : pass
