@@ -192,6 +192,17 @@ mod tests {
     }
 
     #[test]
+    fn values_that_are_being_published_are_shown_as_not_consistent() {
+        let b = Board::default();
+        for (seq, end) in [(0, "s3.consistent=1"), (1, "s3.consistent=0")] {
+            let mut out = String::new();
+            b.seq.store(seq, Relaxed);
+            b.print(3, 0, &mut out);
+            assert!(out.ends_with(end), "{out}");
+        }
+    }
+
+    #[test]
     fn a_reader_gets_one_whole_generation() {
         let b = Board::default();
         let publish = |n| {

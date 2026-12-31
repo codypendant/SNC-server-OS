@@ -1608,6 +1608,55 @@ fn the_admin_port_answers_as_the_cxx_engine() {
     }
 }
 
+/// AUDIT replaces a list without a sync.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_audit_list_is_not_synced() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("audit-sync");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let bin = preloaded(w.path(), "no_sync.c", bin);
+        let e = Client::start_with(&bin, Path::new(""), &auth, 1, &["--audit-dir", w.path().to_str().unwrap()]);
+        for _ in 0..2 {
+            assert_eq!(e.admin("AUDIT list"), "AUDIT 0 0 0 1 0 0");
+        }
+    }
+}
+
+/// The memory that objects take grows with them, by not much more than their size, and is given back.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn memory_in_use_follows_the_objects_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("heap");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let name = bin.display();
+        let mut e = Client::start_with(bin, Path::new(""), &auth, 1, &[]);
+        let none = e.fact("RESOURCES", "heap_live");
+        let args = create_args(0, 1, b"a@b", b"n");
+        let ids: Vec<_> = (0..4000).map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id).collect();
+        let full = e.fact("RESOURCES", "heap_live") - none;
+        assert!((4000 * 184..4000 * 512).contains(&full), "{name}: {full}");
+        for some in ids[..3000].chunks(50) {
+            assert!(e.pipeline(DELETE, 0, some, &[]).iter().all(|a| a.1 == 0), "{name}");
+        }
+        let begun = Instant::now();
+        while e.fact("RESOURCES", "heap_live") - none > full / 2 {
+            assert!(
+                begun.elapsed() < Duration::from_secs(10),
+                "{name}: {} of {full}",
+                e.fact("RESOURCES", "heap_live")
+            );
+        }
+    }
+}
+
 /// Two real servers on one directory, both ways round: the second must stop before it changes anything.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
