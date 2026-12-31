@@ -224,6 +224,15 @@ def case_lease(work, auth):
     return p
 
 
+def case_unheard(work, auth):
+    """It says why it is not on record: no witness answered."""
+    r = Record()
+    r.instead = {"NOTREADY": None}
+    p = primary(work, auth, r, learned=False)
+    prints(p, re.escape("this primary is not on record yet (no answer); no client is answered until it is"))
+    return p
+
+
 def case_lapsed(work, auth):
     """A numbered request that is refused while nobody lets it serve: a later one on that connection must not run, or the
     first, sent again, reads as one that ran."""
@@ -236,7 +245,16 @@ def case_lapsed(work, auth):
     prints(p, r"standby back in sync \(READY after v=\d+\)")
     r.instead = {"NOTREADY": None}
     stop()
-    fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == STALE, "its leave ends")
+    now = lambda: time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    while pl.waits(n.s, 0.1) or (f := n.frame())[0] != pl.PING or f[1] < now() - 5 * 10**7:
+        pass
+    time.sleep(0.6)
+    n.ack(n.log[-1][0], f[1])
+    end, since = f[1] + 9 * 10**8, now()  # from when it asked, however late the answer
+    while (got := fc.request(p.port, EXEC, fc.OP_GET_BALANCE, id)[0]) == OK:
+        assert since < end + 5 * 10**7, f"it still serves {(since - end) / 1e6} ms after its leave"
+        since = now()
+    assert got == STALE and now() >= end, (got, (now() - end) / 1e6)
     first, second = (session + struct.pack("<Q", i) + pl.DEPOSIT for i in (1, 2))
     s = p.ask(EXEC, fc.OP_DEPOSIT, id, first, flags=4)
     assert pl.answered(s)[0] == STALE

@@ -287,7 +287,7 @@ def case_restart(work, auth):
     flags = ["--witness", f"127.0.0.1:{w.at}"]
     asked = lambda: [l for l in w.lines() if l.startswith("NOTREADY")]
     for how, why in (("fail", r"^restart: cannot read the superblock \(debug: first read fails\); not starting$"),
-                     ("none", "a superblock appeared after the restart checks")):
+                     ("none", r"a superblock appeared after the restart checks found none; not checked against the standby$")):
         n.leaves(1, why, *flags, "--debug-admin", env={"SNC_DEBUG_SB_FIRST_READ": how})
     n.stands_by(None)
     n.leaves(11, r"^restart: the standby did not answer on 1 of 1 shards: not serving \(never on a timeout\); the supervisor "
