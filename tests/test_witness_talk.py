@@ -248,7 +248,7 @@ def case_lapsed(work, auth):
     s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(second), EXEC, 4, 0, fc.OP_DEPOSIT, 0, 2, id, 0) + second)
     ran = s.recv(1) != b""
     again = pl.answered(p.ask(EXEC, fc.OP_DEPOSIT, id, first, flags=4))[0]
-    assert (ran, again) == ((False, OK) if RUST else (True, REPLAYED_OLD)), (ran, again)  # D-25
+    assert (ran, again) == (False, OK), (ran, again)
     stop()
     return p
 
@@ -274,7 +274,7 @@ def case_between(work, auth):
     prints(p, r"standby back in sync \(READY after v=\d+\)")
     body = lambda i: session + struct.pack("<Q", i) + pl.DEPOSIT
     frame = lambda i: struct.pack("<IBBHIIQ16sQ", 48 + len(body(i)), EXEC, 4, 0, fc.OP_DEPOSIT, 0, i, id, 0) + body(i)
-    seq, refused, decided = 1, 0, 0
+    seq, refused = 1, 0
     for turn in range(120):
         fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK, "it serves again")
         with socket.create_connection(("127.0.0.1", p.port), 5) as s:
@@ -290,10 +290,9 @@ def case_between(work, auth):
                 s.sendall(frame(seq + 1))
                 ran = s.recv(1) != b""
                 again = once(p, EXEC, fc.OP_DEPOSIT, id, body(seq), flags=4)[0]
-                decided += again == REPLAYED_OLD
-                assert not RUST or (ran, again) == (False, OK), (turn, ran, again)
+                assert (ran, again) == (False, OK), (turn, ran, again)
         seq += 2
-    print(f"{refused} of 120 refused, {decided} of them then called decided")
+    print(f"{refused} of 120 refused")
     assert refused > 10
     stop()
     return p
@@ -428,7 +427,7 @@ def case_late(work, auth):
     prints(p, r"standby back in sync \(READY after v=\d+\)", 2)
     r(late)
     time.sleep(1)
-    assert r.not_ready != RUST  # C++ believes in READY until the standby is away again (D-20)
+    assert not r.not_ready
     stop()
     return p
 
