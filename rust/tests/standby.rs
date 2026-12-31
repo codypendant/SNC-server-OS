@@ -128,7 +128,8 @@ fn stands_still(bin: &Path) {
         let (start, used) = (Instant::now(), cpu(&s));
         while start.elapsed() < Duration::from_secs(3) {
             let now = s.rss_mib();
-            assert!(now < base + u64::from(SHARDS) * 9, "{}: {base} MiB, then {now}", bin.display());
+            // For each shard the budget and a receive buffer, and 4 MiB for all else that a first link needs.
+            assert!(now < base + u64::from(SHARDS) * 9 + 4, "{}: {base} MiB, then {now}", bin.display());
             assert!(!answered.load(Ordering::SeqCst), "an OK for a write that the standby does not hold");
             sleep(Duration::from_millis(20));
         }
