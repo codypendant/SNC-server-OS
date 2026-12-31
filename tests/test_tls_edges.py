@@ -177,7 +177,11 @@ def case_accepted(work):
             got = sends(data)
             assert got[:1] in (b"", b"\x15"), (data, got)
         assert sends(b"GET / HTTP/1.0\r\n\r\n") == b""
-        assert pr.log("w1").count("snc: witness: TLS refused 127.0.0.1: ") == 1, pr.log("w1")  # one line a minute
+        silent = [socket.create_connection(("127.0.0.1", w), 5) for _ in range(6)]
+        said = "snc: witness: TLS refused 127.0.0.1: "
+        lx.wait(lambda: said + "handshake pool full, evicted\n" in pr.log("w1"), "the line on an eviction")
+        assert pr.log("w1").count(said) == 2, pr.log("w1")  # one of each kind a minute
+        [c.close() for c in silent]
     finally:
         pr.stop()
 
