@@ -262,6 +262,7 @@ def case_fetch(work, auth):
         (dict(term=2**64 - 1), whole, "seed: the primary's term is not a valid one"),
         (dict(next_lease=2), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
         (dict(next_lease=2**32), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
+        *([(dict(uuid=bytes(16 * [7])), whole, "seed: the primary is another space")] if pl.rust() else []),  # D-22
         *([(dict(files=good.files + 1), whole + packed([(b".x", 0, b"")]), cut)] if pl.rust() else []),
         (dict(history=bytes(16)), whole, "seed: the primary sent no history (AFR-R-33)"),
         ({}, whole[:-1], cut), ({}, whole[:20], cut), ({}, b"", cut),
@@ -280,6 +281,7 @@ def case_fetch(work, auth):
             pass  # it has read enough
         code = f.proc.wait(20)
         assert why.format(at=f.at) in f.text() and not os.path.exists(f"{f.dir}/superblock.a"), (i, code, why, f.text())
+        assert "another space" not in why or not os.path.exists(f"{f.dir}/ckpt")
         codes[i] = code
 
     codes = {}
@@ -320,6 +322,35 @@ def case_fetch(work, auth):
     f.start()
     fc.wait(lambda: (fc.ask(f.admin, "HEALTH") or "").startswith("role=s"), f"it serves {f.text()}")
     assert pl.waits(f.l)
+    return p
+
+
+def case_flipped(work, auth):
+    """A byte of a seed that changed on the way is found before anything is served, and at every later start."""
+    p = primary(work, auth, "--checkpoint-s", "0.2")
+    assert pl.answered(p.ask(pl.CREATE, fc.ACCOUNT, args=pl.NEW))[0] == pl.OK
+
+    def seed():
+        s, h = request(p.seeds, p.uuid, p.authority)
+        with s:
+            return h, files(s, h.files)
+
+    used = lambda data: len(data.rstrip(b"\0"))
+    h, sent = fc.wait(lambda: (got := seed()) and any(n != b"manifest" and used(d) > 100 for n, _, d in got[1]) and got,
+                      "a checkpoint with an account")
+    for i, (name, size, data) in enumerate(sent):
+        f = Fetch(work, auth, f"f{i}", p.uuid)
+        s, _ = f.asked()
+        at = used(data) - 9
+        wrong = data[:at] + bytes([data[at] ^ 1]) + data[at + 1:]
+        s.sendall(h.packed() + packed([*sent[:i], (name, size, wrong), *sent[i + 1:]]))
+        if name == b"manifest":
+            assert f.proc.wait(20) == 1 and "not started: seed: transfer failed" in f.text(), f.text()
+            continue
+        for times in (1, 2):
+            code = f.proc.wait(20)
+            assert code == -6 and f.text().count("checkpoint part differs from its manifest") == times, (code, f.text())
+            f.start()
     return p
 
 

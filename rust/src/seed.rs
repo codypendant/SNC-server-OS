@@ -310,10 +310,20 @@ fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(TcpStream, Offer),
         let of = |at: usize| le64(&h[at..]);
         match u32_at(&h, 8) {
             0 => {
-                let (files, uuid) = (u32_at(&h, 12), h[16..32].try_into().unwrap());
+                let (files, offered) = (u32_at(&h, 12), h[16..32].try_into().unwrap());
+                if uuid != [0; 16] && offered != uuid {
+                    return Err(no("the primary is another space"));
+                }
                 let history = h[56..72].try_into().unwrap();
-                let o =
-                    Offer { files, uuid, seq: of(32), next_lease: of(40), term: of(48), history, authority: of(72) };
+                let o = Offer {
+                    files,
+                    uuid: offered,
+                    seq: of(32),
+                    next_lease: of(40),
+                    term: of(48),
+                    history,
+                    authority: of(72),
+                };
                 return Ok((s, o));
             }
             NOT_YET => thread::sleep(Duration::from_millis(200)),
