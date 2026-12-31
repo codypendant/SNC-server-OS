@@ -300,8 +300,10 @@ def case_starts(work, auth):
         taken.bind(("127.0.0.1", n.link))
         taken.listen()
         os.remove(f"{d}/role")
+        sb = [open(f"{d}/superblock.{c}", "rb").read() for c in "ab"]
         refused(f"snc_server: not started: standby cannot listen on 127.0.0.1:{n.link}: Address already in use\n")
         assert not os.path.exists(f"{d}/role"), "the role comes after the ports"
+        assert sb == [open(f"{d}/superblock.{c}", "rb").read() for c in "ab"], "and so does the superblock"
     for name, harm, why in [
         ("history", os.remove, f"snc_server: not started: standby data directory {d} holds data but no {reseed}"),
         ("history", lambda f: open(f, "r+b").write(b"xx"),
