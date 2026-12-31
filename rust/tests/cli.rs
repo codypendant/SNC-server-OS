@@ -16,7 +16,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 52] = [
+const BUILT: [(&str, Option<&str>); 54] = [
     ("--standby-reads", Some("500")),
     ("--seed-port", Some("1")),
     ("--seed-from", Some("a@127.0.0.1:1")),
@@ -65,9 +65,11 @@ const BUILT: [(&str, Option<&str>); 52] = [
     ("--leases", Some("127.0.0.1:1")),
     ("--witness", Some("127.0.0.1:1")),
     ("--admin-endpoint", Some("127.0.0.1:1")),
-    ("--rejoin", Some("1,127.0.0.1:1,127.0.0.1:1")),
+    ("--rejoin", Some("1,127.0.0.1:1,127.0.0.1:2")),
     ("--resume-single-copy", Some("1")),
     ("--adopt-role", Some("primary")),
+    ("--tls-dir", Some("d --cluster-name lab")),
+    ("--cluster-name", Some("lab --tls-dir d")),
     ("--lease-authority", Some("1")),
 ];
 
@@ -116,14 +118,16 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
 fn every_cxx_flag_is_built_or_refused_by_name() {
     let flags = literals("k == ", "--");
     assert!(flags.len() >= 73, "{} flags found in snc_server.cpp", flags.len());
-    // With no lease authority named, a server whose flags are all built stops there.
+    // With no lease authority named, a server whose flags are all built stops there, or at the certificate.
     for (flag, value) in BUILT {
         assert!(flags.contains(flag), "{flag} is not a snc_server flag");
         let args: Vec<&str> = std::iter::once(flag).chain(value.into_iter().flat_map(str::split_whitespace)).collect();
         let (code, err) = run(&args, None);
-        assert!(code == Some(2) && err.contains("needs a lease authority"), "{args:?}: {code:?} {err}");
+        let stops = err.contains("needs a lease authority") || err.contains("d/ca.pem: No such file");
+        assert!(code == Some(2) && stops, "{args:?}: {code:?} {err}");
     }
-    for flag in flags.iter().filter(|f| BUILT.iter().all(|b| b.0 != *f)) {
+    assert_eq!(run(&["--versions"], None).0, Some(0));
+    for flag in flags.iter().filter(|f| *f != "--versions" && BUILT.iter().all(|b| b.0 != *f)) {
         let (code, err) = run(&[flag, "1"], None);
         // A flag without a value leaves the "1" behind, which snc_server refuses too.
         let (code, err) = if err.contains("unknown flag 1") { run(&[flag], None) } else { (code, err) };

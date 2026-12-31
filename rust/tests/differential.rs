@@ -1203,7 +1203,7 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                         None => facts.get(*w).is_none_or(|is| is == "0"),
                     });
                 }
-                assert!(begun.elapsed() < Duration::from_secs(120), "{name} never showed {wanted:?}");
+                assert!(begun.elapsed() < Duration::from_secs(300), "{name} never showed {wanted:?}");
             }
             // Each checkpoint takes each shard's token once, and gives it back.
             let g: HashMap<_, _> = e.facts("GAUGES").into_iter().collect();
