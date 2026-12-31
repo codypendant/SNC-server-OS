@@ -1028,4 +1028,44 @@ mod tests {
             assert_eq!(time(0x17, bad), None);
         }
     }
+
+    #[test]
+    fn a_name_has_1_to_63_letters() {
+        for (n, good) in [(0, false), (1, true), (63, true), (64, false)] {
+            assert_eq!(valid_name(&"a".repeat(n)), good, "{n}");
+        }
+        assert!(valid_name("n-0.a_b") && !valid_name("N") && !valid_name("a/b") && !plain_name("a.b", b""));
+    }
+
+    #[test]
+    fn a_full_pool_loses_the_oldest_silent_one_of_the_busiest_address() {
+        let [a, b, c] = [1, 2, 3].map(|n| Ipv4Addr::new(10, 0, 0, n));
+        for (pending, new, gone) in [
+            (&[(a, false), (b, false), (b, false)][..], c, 1),
+            (&[(a, false), (b, true), (b, false)], c, 2),
+            (&[(a, false), (b, true), (b, true)], c, 1),
+            // The new one counts for its address.
+            (&[(a, false), (b, false)], b, 1),
+            (&[(a, false), (b, false)], c, 0),
+        ] {
+            assert_eq!(victim(pending, new), gone, "{pending:?} {new}");
+        }
+    }
+
+    #[test]
+    fn one_address_has_one_name_and_one_name_one_address() {
+        let at = |port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        assert_eq!(expect(at(1), Chan::Seed, "n0"), Ok(()));
+        assert_eq!(expect(at(1), Chan::Seed, "n0"), Ok(()));
+        assert_eq!(expect(at(1), Chan::Seed, ""), Err("127.0.0.1:1 is configured as both n0 and unnamed".to_string()));
+        assert!(expect(at(1), Chan::Admin, "n0").is_err());
+        assert_eq!(
+            expect(at(2), Chan::Seed, "n0"),
+            Err("n0 is configured at two addresses (127.0.0.1:2 and another)".to_string())
+        );
+        assert_eq!(expect(at(2), Chan::Admin, "n0"), Ok(()));
+        assert_eq!((expect(at(3), Chan::Seed, ""), expect(at(4), Chan::Seed, "")), (Ok(()), Ok(())));
+        assert_eq!(expected(at(2)), Some((Chan::Admin, "n0".into())));
+        assert!(known(Ipv4Addr::LOCALHOST) && !known(Ipv4Addr::new(127, 0, 0, 2)));
+    }
 }
