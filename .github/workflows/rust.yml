@@ -144,7 +144,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench
       - name: The C++ engine on what a killed first start leaves, and in a pair with a Rust node
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
