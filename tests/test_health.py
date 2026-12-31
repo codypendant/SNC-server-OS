@@ -621,10 +621,11 @@ def t3():
 SETUP_TRIES = 3
 
 
-def fail_over(pr, action):
-    """The fault on node 0 while READY is on record; returns (promoted, seconds). A NOT READY node 0 asked for before
-    the fault can be chosen after the READY read, and then no promotion is right: if node 0's lines name nothing but its
-    standby's stall, the fault is taken back and tried again. So a node to kill is stopped first."""
+def fail_over(pr, action, held=False):
+    """The fault on node 0 while READY is on record; returns (promoted, seconds), with `held` once node 1 is chosen.
+    A NOT READY node 0 asked for before the fault can be chosen after the READY read, and then no promotion is right: if
+    node 0's lines name nothing but its standby's stall, the fault is taken back and tried again. So a node to kill is
+    stopped first."""
     for _ in range(SETUP_TRIES):
         ready = pr.wait_ready(30, term=0)
         assert ready, f"never READY: {pr.state()}"
@@ -640,7 +641,7 @@ def fail_over(pr, action):
             if st and st[2] == 1:
                 if action == "kill" and not killed:  # one slow read can outlast the 0.2 s
                     pr.nodes[0].signal(signal.SIGKILL)
-                return pr.wait_promoted(t0 + FAILOVER_MS / 1000 + 8 - time.time()), time.time() - t0
+                return held or pr.wait_promoted(t0 + FAILOVER_MS / 1000 + 8 - time.time()), time.time() - t0
             if st and st[0] > ready[0] and st[3] and not killed:
                 late = st
                 break
