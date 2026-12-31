@@ -375,7 +375,7 @@ def main():
             problems.append(f"{row['id']}: empty {', '.join(blank)}")
         elif row["stage"] not in STAGES or row["rust"] not in RUST:
             problems.append(f"{row['id']}: unknown stage {row['stage']!r} or Rust state {row['rust']!r}")
-    exits_of = {r["id"].split(".", 3)[-1]: r for r in table if r["id"].startswith("exit.")}
+    exits_of = {r["id"].split(".", 3)[-1]: r for r in table if re.match(r"exit\.(?!engine\.9\.)", r["id"])}  # 9: a debug crash
     for row in table:
         twin = exits_of.get(row["id"].split(".")[-1]) if row["id"].startswith("refuse.") else None
         if twin and twin["cpp"].split(":")[0] == row["cpp"].split(":")[0] and [twin["stage"], twin["rust"]] != [row["stage"], row["rust"]]:
