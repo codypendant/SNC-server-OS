@@ -322,10 +322,15 @@ impl Worker<'_> {
                     for (to, call) in all.drain(..) {
                         let op = (call.kind == EXEC).then_some(call.op);
                         let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
+                        // A promotion, or the end of a leave, does not reach all shards at once.
+                        let why = s.shard.refuses(call.kind == EXEC && is_read(call.op));
                         s.collect(to, |s, out| match (gone, refused) {
                             (true, _) if call.kind == INDEX => s.refusal(to, Status::Fenced, call.id, out),
                             (true, _) => s.refusal(to, Status::Standby, call.id, out),
                             (_, true) => s.overloaded(to, call.kind, call.id, out),
+                            _ if let Some(why) = why => {
+                                s.refusal(to, why, if call.kind == CREATE { ObjectId::NULL } else { call.id }, out)
+                            }
                             _ => s.call(to, &call, out),
                         });
                     }
@@ -599,7 +604,11 @@ impl State {
         };
         let call = Call { kind, id, op: what, opts, args };
         if self.shard.owns(id) {
-            return Some(self.call(to, &call, out));
+            // A create whose object turns out to be this shard's.
+            return Some(match refused {
+                Some(why) => self.refusal(to, why, ObjectId::NULL, out),
+                None => self.call(to, &call, out),
+            });
         }
         if self.pending >= self.pending_budget {
             self.refused_pending += 1;
@@ -696,13 +705,9 @@ impl State {
         Some((l.client, out))
     }
 
-    /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
+    /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL. Whether this
+    /// node may serve it was asked where it arrived, and only there (D-25).
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
-        // One that another shard sent: a promotion does not reach all at once.
-        if let Some(why) = self.shard.refuses(c.kind == EXEC && is_read(c.op)) {
-            let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
-            return self.refusal(to, why, if c.kind == CREATE { ObjectId::NULL } else { c.id }, out);
-        }
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),

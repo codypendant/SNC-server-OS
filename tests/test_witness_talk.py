@@ -4,6 +4,7 @@ its clients get meanwhile (docs/SYNC_READINESS.md, docs/AFR_PRIMARY_LEASE_DESIGN
 
 Usage: test_witness_talk.py BUILD [CASE...]
 """
+import mmap
 import os
 import re
 import shutil
@@ -248,6 +249,52 @@ def case_lapsed(work, auth):
     ran = s.recv(1) != b""
     again = pl.answered(p.ask(EXEC, fc.OP_DEPOSIT, id, first, flags=4))[0]
     assert (ran, again) == ((False, OK) if RUST else (True, REPLAYED_OLD)), (ran, again)  # D-25
+    stop()
+    return p
+
+
+def case_between(work, auth):
+    """The leave ends at any moment of a request, also right after the server looked whether it has one: that request runs,
+    or it is refused and no later one of its connection runs."""
+    lib, jump = f"{work}/clock.so", f"{work}/jump"
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, f"{os.path.dirname(__file__)}/clock_jump.c", "-ldl"], check=True)
+    with open(jump, "w+b") as f:
+        f.write(bytes(8))
+        f.flush()
+        left = mmap.mmap(f.fileno(), 8)
+    os.environ.update(LD_PRELOAD=lib, JUMP=jump)
+    try:
+        p = primary(work, auth, Record(), "--replica-timeout-ms", "60000")  # above the jumps
+    finally:
+        del os.environ["LD_PRELOAD"], os.environ["JUMP"]
+    n = p.linked()
+    stop = keeps(p, n)
+    _, id, _ = once(p, CREATE, fc.ACCOUNT, args=pl.NEW)
+    session = once(p, OPEN)[1]
+    prints(p, r"standby back in sync \(READY after v=\d+\)")
+    body = lambda i: session + struct.pack("<Q", i) + pl.DEPOSIT
+    frame = lambda i: struct.pack("<IBBHIIQ16sQ", 48 + len(body(i)), EXEC, 4, 0, fc.OP_DEPOSIT, 0, i, id, 0) + body(i)
+    seq, refused, decided = 1, 0, 0
+    for turn in range(120):
+        fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK, "it serves again")
+        with socket.create_connection(("127.0.0.1", p.port), 5) as s:
+            s.settimeout(10)
+            left[:] = struct.pack("<q", 1 + turn % 12)
+            s.sendall(frame(seq))
+            got = pl.answered(s)[0]
+            assert got in (OK, STALE), got
+            left[:] = bytes(8)
+            if got == STALE:
+                refused += 1
+                fc.wait(lambda: once(p, EXEC, fc.OP_GET_BALANCE, id)[0] == OK, "it serves again")
+                s.sendall(frame(seq + 1))
+                ran = s.recv(1) != b""
+                again = once(p, EXEC, fc.OP_DEPOSIT, id, body(seq), flags=4)[0]
+                decided += again == REPLAYED_OLD
+                assert not RUST or (ran, again) == (False, OK), (turn, ran, again)
+        seq += 2
+    print(f"{refused} of 120 refused, {decided} of them then called decided")
+    assert refused > 10
     stop()
     return p
 
