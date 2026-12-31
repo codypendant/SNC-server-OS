@@ -527,9 +527,9 @@ def case_unread(work, auth):
             if f[1].endswith(f":{n.link:04X}") and f[2].endswith(f":{s.getsockname()[1]:04X}"):
                 return int(f[4].split(":")[0], 16)
 
-    full = -1
-    while waiting() != full:
-        full = waiting()
+    full = [-1, 0, 1]
+    while len(set(full)) > 1:  # once alone may be a standby that got no CPU
+        full = [*full[1:], waiting()]
         ask(5000)
     since = asked
     ask(5000)

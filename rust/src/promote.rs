@@ -61,7 +61,8 @@ impl Checkpointer {
         eprintln!("snc: standby: adopted its primary's term {term} (was {was})");
     }
 
-    /// Has a standby become the primary of the next term, with `to` as its own standby. Refused, it stays what it was.
+    /// Has a standby become the primary of the next term, with `to` as its own standby. Refused, it stays a standby, one
+    /// that follows nobody until it starts again if that is for an ID in the block.
     pub fn promote(&mut self, leases: &Leases, to: Option<Replica>, team: &impl Team) -> Result<Duration, OpenError> {
         let (from, was) = (Instant::now(), self.sb.term);
         let refuse = |why: &str| Err(OpenError::Unsupported(format!("promote: {why}")));
