@@ -61,7 +61,8 @@ test_sync_readiness.py : pass
 test_health.py : pass
 test_ckpt_failover.py : pass
 test_baseline_ha.py : needs reports
-test_baseline_retry.py : pass
+# Not q1_blocked: it fails on C++ too. Its client gives up after 30 s, and no node may answer in the 40 s it waits.
+test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q5_kill_kill q5_kill_stop q5_catchup_race q5_catchup_race_late b3_stalled_catchup r11_guard : pass
 
 test_cluster_shards.py : needs clusters
 test_control.py : needs clusters
