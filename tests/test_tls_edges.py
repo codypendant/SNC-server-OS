@@ -166,7 +166,8 @@ def case_accepted(work):
                     got = s.recv(100)
                     return got, s.session.has_ticket, s.selected_alpn_protocol()
                 except OSError as e:
-                    return getattr(e, "reason", None) or repr(e)
+                    # An alert, also one that this machine's OpenSSL has no name for.
+                    return "ALERT" if type(e) is ssl.SSLError else repr(e)
 
         def sends(data):
             with socket.create_connection(("127.0.0.1", w), 5) as s:
@@ -188,8 +189,7 @@ def case_accepted(work):
                                 (None, "snc-witness/1", lambda c: None), (app, "snc-witness/1", lambda c: None),
                                 (op, "snc-witness/1", old)]:
             # What the caller sent meanwhile may cost it the alert.
-            got = lx.wait(lambda: next((g for g in [asks(d, alpn, change)] if "ALERT" in g), None), "an alert")
-            assert isinstance(got, str), got
+            lx.wait(lambda: asks(d, alpn, change) == "ALERT", f"an alert for {d} {alpn}")
         hello = lambda n, more: b"\x16\x03\x01" + struct.pack(">H", n) + more
         for data in (hello(5, b"\1\0\0\1\0"), hello(2**16 - 1, bytes(99)), hello(0, b""), b"\x15\3\1\0\2\2\x28",
                      b"\x17\3\3\0\5hello"):
