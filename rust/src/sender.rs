@@ -149,6 +149,8 @@ struct Link {
     acked: u64,
     /// What it says it holds, until the disk shows that its last record is ours.
     claims: Option<u64>,
+    /// The last record of the log when the link came up: OKs for these did not wait for this standby.
+    before: u64,
     /// The last record of the frames begun, and of those of which something went out.
     sent: u64,
     owed: u64,
@@ -396,6 +398,7 @@ impl Link {
             have: 0,
             acked: 0,
             claims: None,
+            before: 0,
             sent: 0,
             owed: 0,
             out: None,
@@ -756,7 +759,7 @@ impl Sender {
         if next > self.next {
             return Err(NoLink::Diverged(Some(self.next - 1)));
         }
-        (l.sent, l.claims) = (tail, Some(tail));
+        (l.sent, l.claims, l.before) = (tail, Some(tail), self.next - 1);
         if tail != 0 && crc != 0 {
             if tail < self.first() {
                 self.read(l, self.first(), crc);
@@ -789,7 +792,7 @@ impl Sender {
         if readable {
             (pinged, reads) = l.hear()?;
         }
-        if !self.lends {
+        if !self.lends || l.acked < l.before {
             l.asked = 0;
         } else if reads != 0 {
             self.lent_until = self.lent_until.max(boot_ns().saturating_add(reads));
