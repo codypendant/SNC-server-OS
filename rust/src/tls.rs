@@ -1068,4 +1068,15 @@ mod tests {
         assert_eq!(expected(at(2)), Some((Chan::Admin, "n0".into())));
         assert!(known(Ipv4Addr::LOCALHOST) && !known(Ipv4Addr::new(127, 0, 0, 2)));
     }
+
+    #[test]
+    fn without_tls_only_this_machine_is_reached() {
+        let away = "not loopback, and without --tls-dir every channel is loopback only";
+        assert_eq!(member("192.0.2.1", 9, Chan::Seed, ""), Err(format!("192.0.2.1:9: {away}")));
+        assert_eq!(member("127.0.0.7", 9, Chan::Seed, ""), Ok(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 7), 9)));
+        let (begun, to) = (Instant::now(), SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 1), 9));
+        let refused = dial(to, begun + Duration::from_secs(5)).err().unwrap();
+        assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
+        assert!(begun.elapsed() < Duration::from_secs(1));
+    }
 }

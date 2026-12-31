@@ -140,6 +140,23 @@ fn a_full_port_gives_up_silent_connections_and_none_lasts_longer_than_a_second()
 }
 
 #[test]
+fn the_one_that_said_something_stays() {
+    let (mut a, (l, at)) = (acceptor(), listener());
+    let mut ends = Vec::new();
+    for i in 0..5 {
+        let mut s = TcpStream::connect(at).unwrap();
+        s.write_all(if i == 0 { &[22] } else { &[] }).unwrap();
+        ends.push(s);
+        a.add(l.accept().unwrap().0, Ipv4Addr::new(10, 0, 1, 1));
+        thread::sleep(Duration::from_millis(30));
+    }
+    for (s, open) in ends.iter_mut().zip([true, false, true, true, true]) {
+        s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        assert_eq!(s.read(&mut [0]).map_err(|e| e.kind()), if open { Err(ErrorKind::WouldBlock) } else { Ok(0) });
+    }
+}
+
+#[test]
 fn only_a_configured_member_is_dialed_and_not_waited_for_longer_than_allowed() {
     init();
     let (_l, at) = listener();

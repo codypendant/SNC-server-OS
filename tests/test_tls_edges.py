@@ -168,7 +168,8 @@ def case_accepted(work):
         for d, alpn, change in [(op, None, lambda c: None), (op, "snc-repl/3", lambda c: None),
                                 (None, "snc-witness/1", lambda c: None), (app, "snc-witness/1", lambda c: None),
                                 (op, "snc-witness/1", old)]:
-            got = asks(d, alpn, change)
+            # What the caller sent meanwhile may cost it the alert.
+            got = lx.wait(lambda: next((g for g in [asks(d, alpn, change)] if "ALERT" in g), None), "an alert")
             assert isinstance(got, str), got
         hello = lambda n, more: b"\x16\x03\x01" + struct.pack(">H", n) + more
         for data in (hello(5, b"\1\0\0\1\0"), hello(2**16 - 1, bytes(99)), hello(0, b""), b"\x15\3\1\0\2\2\x28",
@@ -176,6 +177,43 @@ def case_accepted(work):
             got = sends(data)
             assert got[:1] in (b"", b"\x15"), (data, got)
         assert sends(b"GET / HTTP/1.0\r\n\r\n") == b""
+        assert pr.log("w1").count("snc: witness: TLS refused 127.0.0.1: ") == 1, pr.log("w1")  # one line a minute
+    finally:
+        pr.stop()
+
+
+def case_kept(work):
+    """No connection is kept for a caller with a certificate in its chain that expires within 30 days."""
+    pr, ca = lx.Procs(work), pa.CA(work)
+    try:
+        w, = lx.free_ports(1)
+        soon, late = pa.stamp(time.time() + 29.5 * 86400), pa.stamp(time.time() + 31 * 86400)
+        ca.sign("w1", "URI:snc://lab/member/w1", None, soon)
+        pa.witnesses(pr, work, ca, ["w1"], [w])
+        lx.wait(lambda: "snc: TLS: this process's certificate expires in 29 days\n" in pr.log("w1"), "the line on it")
+
+        def through(name, until):
+            """A certificate for a year, issued by one that is valid until then."""
+            d, run = os.path.join(work, name), lambda *a: pa.sh(pa.OPENSSL, *a)
+            os.makedirs(d)
+            key = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes")
+            with open(f"{d}/ext", "w") as f:
+                f.write("basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n")
+            run("req", "-new", *key, "-subj", f"/CN=mid {name}", "-keyout", f"{d}/ca.key", "-out", f"{d}/req.pem")
+            run("x509", "-req", "-in", f"{d}/req.pem", "-CA", f"{ca.dir}/ca.pem", "-CAkey", f"{ca.dir}/ca.key",
+                "-CAcreateserial", "-sha256", "-extfile", f"{d}/ext", "-out", f"{d}/ca.pem", "-not_after", until)
+            mid = pa.CA.__new__(pa.CA)
+            mid.dir, mid.cluster = d, ca.cluster
+            leaf = mid.sign("node-z", "URI:snc://lab/member/node-z")
+            with open(f"{leaf}/cert.pem", "a") as f:
+                f.write(open(f"{d}/ca.pem").read())
+            return leaf
+
+        for name, d, answer in [("a", ca.sign("a", "URI:snc://lab/member/a", None, soon), "NO keep full"),
+                                ("b", ca.sign("b", "URI:snc://lab/member/b", None, late), "OK keep"),
+                                ("c", through("c", soon), "NO keep full"), ("d", through("d", late), "OK keep")]:
+            got = pa.tls_ask(w, "PLACEMENT GET", d), pa.tls_ask(w, "KEEP 1", d)
+            assert got == ("NONE", answer), (name, got)
     finally:
         pr.stop()
 
