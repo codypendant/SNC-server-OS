@@ -52,8 +52,7 @@ class Server:
         fc.wait(lambda: fc.ask(self.admin, "HEALTH", 1) or self.p.poll() is not None, "a start")
 
     def said(self):
-        self.log.seek(0)
-        return self.log.read()
+        return open(self.log.name).read()
 
     def end(self):
         self.p.send_signal(signal.SIGTERM)

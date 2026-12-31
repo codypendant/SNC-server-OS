@@ -91,8 +91,7 @@ class Standby:
             return ""
 
     def text(self):
-        self.log.seek(0)
-        return self.log.read()
+        return open(self.log.name).read()
 
     def kill(self):
         self.proc.kill()

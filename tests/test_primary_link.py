@@ -69,8 +69,7 @@ class Primary:
         self.drop_dialed()
 
     def text(self):
-        self.log.seek(0)
-        return self.log.read()
+        return open(self.log.name).read()  # a seek of self.log moves the server's place too
 
     def says(self, line, times=1):
         line = f"snc: {line}\n"
@@ -192,12 +191,18 @@ class Link:
         return True
 
 
+def unread(port):
+    """Whether a client's bytes, or a client, wait there for a slow shard."""
+    all = [line.split() for line in open("/proc/net/tcp")]
+    return any(f[1].endswith(f":{port:04X}") and not f[4].endswith(":00000000") for f in all)
+
+
 def end_of_log(p, shard=0):
     """The last LSN the shard's disk holds, once nothing is under way."""
     def last():
         g = dict(f.split("=") for f in fc.ask(p.admin, "GAUGES").split() if "=" in f)
         of = lambda name: [int(v) for k, v in g.items() if k.endswith(name)]
-        return None if any(of("wal_undurable")) else of("wal_durable_lsn")[shard]
+        return None if unread(p.port + shard) or any(of("wal_undurable")) else of("wal_durable_lsn")[shard]
     was = None
     while was != (was := last()) or was is None:
         time.sleep(0.1)

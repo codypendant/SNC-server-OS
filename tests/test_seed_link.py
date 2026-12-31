@@ -271,8 +271,7 @@ class Fetch:
         return s, struct.unpack("<8s16sQ", pl.exactly(s, 32))
 
     def text(self):
-        self.log.seek(0)
-        return self.log.read()
+        return open(self.log.name).read()
 
     def kill(self):
         self.proc.kill()
