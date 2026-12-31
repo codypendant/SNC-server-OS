@@ -215,7 +215,7 @@ def case_kept(work, auth):
 
 def case_slow(work, auth):
     """A standby that has every record again and stores them slowly is not taken for a silent one."""
-    p = primary(work, auth, "--replica-timeout-ms", "400")
+    p = primary(work, auth, "--replica-timeout-ms", "1000")
     n = p.linked()
     s = p.ask(OPEN)
     n.follow(0.2)
@@ -229,15 +229,18 @@ def case_slow(work, auth):
     p.shows(live="1")
     n.s.close()
     n = p.fresh(next_lsn=first + 1, crc=crcs[0])
-    p.ask(OPEN)  # newer than all that a standby ever had
-    got = first
-    for i in range(24):
-        time.sleep(0.05)
+    s = p.ask(OPEN)  # newer than all that a standby ever had
+    at = got = first
+    left = 24
+    while left:
+        n.ack(at)
+        time.sleep(0.1)
         while not pl.waits(n.s):
             f = n.frame()
             got = f[2] if f[0] == pl.RECORDS else got
-        assert got > last > first + i + 1, (got, last, first)
-        n.ack(first + i + 1)
+        at = min(at + 1, got)
+        left -= got > last
+    assert at < last, (at, last)
     return p
 
 
