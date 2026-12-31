@@ -78,6 +78,8 @@ The ranking below is a judgment about fit and access to realistic workloads. It 
 
 For an authorized trial, require DURABLE acknowledgments. Kill the process after each step, retry the purchase and verify currency totals, unique item ownership and purchase history. Set a deadline in advance. Every purchase must finish or be compensated by that deadline. Count any purchase stuck halfway as a failure even if totals balance. A process kill leaves the page cache intact. Test power loss separately with a crash-replay or power-cut experiment and a build that deliberately omits the WAL sync as a negative control.
 
+The [game scaling report](research/GAME_SCALING_LESSONS.md) records what happened when two PostgreSQL-backed games ran on multiple servers. The [twelve proposed SNC workloads](research/GAME_WORKLOADS.md) turn those observations into test cases for ownership, retries and recovery. The measurements describe the games. SNC has yet to run these workloads.
+
 **2. Game-server provisioning.** Consider a hosting operator receiving a game-server order. The controller reserves capacity, provisions the VPS, records the provider ID, installs the game and schedules backups. A crash just after the provider accepted the request is the critical case. Reconcile against the provider using a stable operation ID before retrying. Track duplicate allocations, stranded reservations, incorrect entitlements and manual repairs.
 
 Start with synthetic events. With operator agreement, replay a sanitized event stream in shadow mode beside the existing database. Keep the existing system authoritative. Disable live provisioning, billing and customer-facing actions in the shadow system. Compare decisions and recovery histories before considering any live responsibility.
