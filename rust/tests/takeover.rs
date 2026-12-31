@@ -333,10 +333,14 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
         let on =
             |shard: u16, f: Vec<u8>| call(&mut TcpStream::connect(("127.0.0.1", s.port + shard)).unwrap(), f).status;
         let read = |id| frame(1, 0, OP_GET_BALANCE, 0, id, 0, &[]);
-        let start = Instant::now();
-        while (0..2).any(|i| on(0, read(c.accounts[i].0)) != Status::Ok as u16) {
-            assert!(start.elapsed() < Duration::from_secs(10), "{}", s.log());
-        }
+        let ids = [c.accounts[0].0, c.accounts[1].0];
+        let shows = || {
+            let start = Instant::now();
+            while ids.iter().any(|&id| on(0, read(id)) != Status::Ok as u16) {
+                assert!(start.elapsed() < Duration::from_secs(20), "{}", s.log());
+            }
+        };
+        shows();
         let mut conns = (0..SHARDS).map(|i| TcpStream::connect(("127.0.0.1", s.port + i)).unwrap()).collect::<Vec<_>>();
         for i in 0..500 {
             // Its own shard's and the other's.
@@ -344,8 +348,14 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
             let r = call(&mut c.conns[0], frame(1, 0, OP_DEPOSIT, 0, to, 0, &amount_args(1, 1)));
             assert_eq!(r.status, Status::Ok as u16);
             c.accounts[i % 4].1 += 1;
-            let r = call(&mut conns[at], read(to));
-            assert_eq!((r.status, &r.body[..8]), (Status::Ok as u16, &c.accounts[i % 4].1.to_le_bytes()[..]), "{i}");
+            let mut r = call(&mut conns[at], read(to));
+            // A disk that takes 300 ms ends the link, and the leave with it.
+            while r.status == Status::Stale as u16 && p.log().contains("treating it as down") {
+                shows();
+                r = call(&mut conns[at], read(to));
+            }
+            assert_eq!(r.status, Status::Ok as u16, "{i}");
+            assert_eq!(&r.body[..8], &c.accounts[i % 4].1.to_le_bytes(), "{i}");
         }
         let (id, none) = (c.accounts[0].0, ObjectId::NULL);
         let lookup = [&8u64.to_le_bytes()[..], b"0@x"].concat();
@@ -364,6 +374,7 @@ fn a_standby_serves_reads_only_while_its_primary_waits_for_it() {
                 assert_eq!(on(shard, f.clone()), Status::Standby as u16, "{i} {shard}");
             }
         }
+        shows();
         // It hangs with a leave of 2 s: the primary would go on alone after 300 ms.
         signal(&s, "-STOP");
         let gone = Instant::now();

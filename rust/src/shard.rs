@@ -1998,6 +1998,14 @@ impl Shard {
         *newest == conn
     }
 
+    /// A request of `session` on `conn` was refused because this node may not serve. Were a later one to run, the
+    /// refused one, sent again, would read as one that ran.
+    pub fn refuse_later(&mut self, session: ObjectId, conn: u64) {
+        if let Some(newest) = self.newest.get_mut(&session) {
+            *newest = (conn + 1).max(*newest);
+        }
+    }
+
     /// A create in a session, near an object of this shard unless that is null. A create expects no version, but one
     /// that names another is another request.
     pub fn create_in(&mut self, seq: Seq, near: ObjectId, type_id: u32, expected_version: u64, args: &[u8]) -> Pending {
