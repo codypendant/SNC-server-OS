@@ -619,11 +619,13 @@ bool Sender::read_acks(u64 now_ns) {
       std::memcpy(&k, in_, sizeof(k));
       std::memmove(in_, in_ + sizeof(k), in_len_ - sizeof(k));
       in_len_ -= sizeof(k);
-      if (k.durable_lsn > acked_) {
-        acked_ = k.durable_lsn;
-        advanced = true;
+      if (verify_ack_ == 0) {  // else its tail is not yet known to be ours
+        if (k.durable_lsn > acked_) {
+          acked_ = k.durable_lsn;
+          advanced = true;
+        }
+        link_acked_ = std::max(link_acked_, k.durable_lsn);
       }
-      link_acked_ = std::max(link_acked_, k.durable_lsn);
       if (k.lease_ts != 0 && in_sync_) {
         // From processing, not from the poll's earlier clock sample.
         lease_until_ = std::max(lease_until_, lease_now() + k.lease_ns);

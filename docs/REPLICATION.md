@@ -379,7 +379,8 @@ are held, and `net::Client` fails over as for `E_STANDBY`
 - **Refused at start (PL-6):** `--async-replica` with `--witness` (the
   witnesses would promote a standby that lacks acknowledged writes,
   AFR-R-10), `--witness` without `--replica-of` (a promoted node without it
-  has no second copy to wait for, TC-4), and `--replica-of` without `--witness` (async, or sync
+  has no second copy to wait for, TC-4), `--replica-of` without `--data-dir` or
+  without a host (it served without its standby, and said nothing), and `--replica-of` without `--witness` (async, or sync
   running alone after `--replica-timeout-ms` other than 0, AFR-R-11) unless
   `--accept-acked-write-loss` accepts that a failover can lose
   acknowledged writes. Only `snc_server` checks this: Engine API callers
