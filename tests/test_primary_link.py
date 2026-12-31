@@ -327,7 +327,7 @@ def case_fenced(work, auth):
 
 def case_diverged(work, auth):
     """A standby that holds other records is told apart, by the end of its log or by its last record's checksum."""
-    p = Primary(work, auth, *ALONE)
+    p = Primary(work, auth, *WAITS)
     n = p.linked()
     for _ in range(5):
         p.ask(OPEN)
