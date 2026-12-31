@@ -761,6 +761,7 @@ def case_settles(work, auth):
                 assert balance(n.port, mine)[0] == E_STANDBY
     os.remove(f"{work}/STALL")
     fc.wait(lambda: balance(n.port, mine) == (fc.OK, 3), n.text())
+    fc.wait(lambda: "\npromoted to primary" in n.text(), n.text())  # a shard serves before that, STATUS says it after
     (was, (term, lo, hi)), st = stored(f"{work}/d"), n.status()  # one write, with both
     assert (was, term) == ((0, 0, 0), 1) and 0 < lo < hi and st["leases"] == f"{lo}-{hi}", (was, term, lo, hi, st)
     return n
