@@ -91,6 +91,25 @@ def case_starts(work):
         list(pool.map(lambda a: start(*a), [(p, *s) for p in ("snc_server", "snc_witness") for s in all]))
 
 
+def case_elsewhere(work):
+    """A server on loopback does not start with a peer on another machine that has to reach it."""
+    d, away = pa.CA(work).issue("member", "node-a"), "192.0.2.1"
+    pair = ["--replica-of", "node-b@127.0.0.1:9", "--admin-endpoint", "127.0.0.1:7", "--admin-port", 7]
+    for witness, args, why in [
+            (away, pair + ["--witness", f"w@{away}:3"], f"--witness {away} polls this node's admin port"),
+            ("127.0.0.1", ["--accept-acked-write-loss", "--replica-of", f"node-b@{away}:9", "--seed-port", 8],
+             f"--replica-of {away} fetches seeds from --seed-port"),
+            ("127.0.0.1", ["--standby", 9, "--seed-from", f"node-b@{away}:9"],
+             f"--seed-from {away} is the primary, which dials this standby"),
+            ("127.0.0.1", pair + ["--witness", "w@127.0.0.1:3", "--rejoin", f"5,node-b@{away}:9,node-b@{away}:8"],
+             f"--rejoin {away} dials this node")]:
+        rc, out = lx.run_exit([pa.SERVER, "--shards", 1, "--data-dir", "/proc/none", "--leases", f"w@{witness}:3",
+                               "--lease-authority", 1, "--tls-dir", d, "--cluster-name", "lab"] + args)
+        assert rc == 2 and f"snc_server: {why} on another machine, but every listener binds 127.0.0.1" in out, (why, rc, out)
+        said = "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)\n"
+        assert (said in out) == ("--accept-acked-write-loss" in args), out
+
+
 class Fake(pa.FakeServer):
     """A standby's port that notes what its caller offers."""
 
