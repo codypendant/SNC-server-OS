@@ -730,9 +730,12 @@ def case_witnessed(work, auth):
         assert pinged(s, 9)
     assert n.status()["proven"] == "1"
     record.term, record.primary = 1, 1  # the other node
-    assert ask() == "OK"
-    fc.wait(lambda: "promote refused: the witnesses do not name this node primary at term 1\n" in n.text(), n.text())
-    assert n.status()["role"] == "s"
+    why = "promote refused: the witnesses do not name this node primary at term 1\n"
+    for _ in range(3):
+        assert ask() == "OK"
+        fc.wait(lambda: why in n.text(), n.text())
+        time.sleep(0.2)
+    assert n.status()["role"] == "s" and n.text().count(why) == 1, n.text()
     record.primary = 0
     assert ask() == "OK"
     fc.wait(lambda: n.status().get("role") == "p", n.text())
