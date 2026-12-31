@@ -137,7 +137,9 @@ fn killed_at_any_step_it_is_seeded_again() {
             }
             if s.gone() {
                 let log = s.log();
-                assert!(log.contains("has data but no superblock; clear it first"), "{n}: {point} {log}");
+                // The second: cut short between the superblock and the first segment of the log.
+                let why = ["has data but no superblock; clear it first", "seeding was cut short is seeded again"];
+                assert!(why.iter().any(|w| log.contains(w)), "{n}: {point} {log}");
                 refused += 1;
                 fs::remove_dir_all(&dir).unwrap();
                 s = all.standby(&rust_bin(), &[], &[]).up();
