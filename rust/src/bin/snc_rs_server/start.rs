@@ -95,7 +95,7 @@ fn peer(at: &SocketAddr) -> Option<Peer> {
 fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
     let dir = flags.data_dir.as_deref();
     // Until it is moved: a server that runs in it would go on under the old name.
-    let _held = dir.and_then(|d| match lock(d) {
+    let held = dir.and_then(|d| match lock(d) {
         Ok(held) => Some(held),
         Err(OpenError::Io(e)) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => refuse(e, dir),
@@ -164,7 +164,14 @@ fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
             primary.term
         );
     }
-    if let Some(dir) = dir.filter(|d| d.exists()) {
+    if let Some(dir) = dir.filter(|d| d.try_exists().unwrap_or(true)) {
+        if held.is_none() {
+            stop!(
+                DAMAGED,
+                "rejoin: data directory {} appeared while the other node was asked; not starting",
+                dir.display()
+            );
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let aside = format!("{}.stale-{now}", dir.display());
         if let Err(e) = fs::rename(dir, &aside) {
