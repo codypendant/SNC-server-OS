@@ -120,6 +120,15 @@ def c1(work, lease):
         for none in ([], ["--data-dir", ""]):
             se.refused(["--shards", "1", "--port", str(port), "--standby", str(link), *none, *lease],
                        "snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve")
+        # Nor a primary whose standby it could not have.
+        for none in ([], ["--data-dir", ""]):
+            for alone in (["--replica-timeout-ms", "0"], ["--accept-acked-write-loss"]):
+                se.refused(["--shards", "1", "--port", str(port), "--replica-of", f"127.0.0.1:{link}", *alone, *none, *lease],
+                           "snc_server: --replica-of needs --data-dir: in memory it would serve without its standby")
+        for nowhere in (f":{link}", f"n@:{link}", "127.0.0.1", ""):
+            se.refused(["--shards", "1", "--port", str(port), "--replica-of", nowhere, "--replica-timeout-ms", "0",
+                        "--data-dir", d, *lease], "--replica-of takes [NAME@]HOST:PORT")
+            assert not os.path.exists(d), nowhere
     n = Node(["--shards", "1", "--port", str(port), *lease], last="ckpt_pacing")
     assert fc.request(port, 1, fc.OP_GET_BALANCE, bytes(16))[0] == fc.E_NOT_FOUND
     n.kill()
