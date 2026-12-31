@@ -108,19 +108,22 @@ fn each_engine_seeds_the_other() {
 }
 
 /// Killed before any step of its seeding: it refuses what is there, or goes on, and is seeded again once that is gone.
+/// Threads share the count of steps, so two runs may differ in what the n-th is: KINDS are tried by name as well.
 #[cfg(feature = "faults")]
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn killed_at_any_step_it_is_seeded_again() {
+    const KINDS: [&str; 6] = ["seed-create", "seed-write", "seed-sync", "sb-write", "header-write", "part-write"];
     let one = |primary: PathBuf, first: usize| {
         let all = Seeded::new(&format!("seed-kill-{first}"), primary);
         let (p, mut c) = all.primary("0.1");
         let dir = all.pair.work.path().join("s");
-        let (mut points, mut refused) = (std::collections::BTreeSet::new(), 0);
-        for n in (first..90).step_by(4) {
+        let mut refused = 0;
+        let kinds = KINDS.iter().skip(first - 1).step_by(4).map(|p| format!("{p}:1"));
+        for n in (first..90).step_by(4).map(|n| format!("any:{n}")).chain(kinds) {
             let _ = fs::remove_dir_all(&dir);
             let _ = fs::remove_file(dir.with_extension("log"));
-            let fault = [("SNC_FAULT", format!("any:{n}:kill"))];
+            let fault = [("SNC_FAULT", format!("{n}:kill"))];
             let mut s = all.standby(&rust_bin(), &["--checkpoint-s", "0.05"], &fault);
             let start = Instant::now();
             while !s.gone() && start.elapsed() < Duration::from_secs(30) {
@@ -129,7 +132,6 @@ fn killed_at_any_step_it_is_seeded_again() {
             assert!(s.gone(), "{n}: not killed");
             let log = s.log();
             let point = log.split("fault injected: ").nth(1).unwrap_or_else(|| panic!("{n}: {log}"));
-            points.insert(point.split(' ').next().unwrap().to_string());
             drop(s);
             let mut s = all.standby(&rust_bin(), &[], &[]);
             while !s.gone() && !s.answers() {
@@ -150,15 +152,11 @@ fn killed_at_any_step_it_is_seeded_again() {
             signal(&p, "-CONT");
         }
         assert!(refused > 3, "{refused}");
-        points
     };
-    let points = std::thread::scope(|t| {
-        let one = &one;
-        let all: Vec<_> =
-            (1..=4).map(|i| t.spawn(move || one(if i % 2 == 0 { cxx_bin() } else { rust_bin() }, i))).collect();
-        all.into_iter().flat_map(|t| t.join().unwrap()).collect::<std::collections::BTreeSet<_>>()
+    std::thread::scope(|t| {
+        for i in 1..=4 {
+            let one = &one;
+            t.spawn(move || one(if i % 2 == 0 { cxx_bin() } else { rust_bin() }, i));
+        }
     });
-    for p in ["seed-create", "seed-write", "seed-sync", "sb-write", "header-write", "part-write"] {
-        assert!(points.contains(p), "{p} not among {points:?}");
-    }
 }
