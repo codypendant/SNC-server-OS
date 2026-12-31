@@ -729,14 +729,13 @@ def case_witnessed(work, auth):
         s.sendall(frame(kind=PROVEN))
         assert pinged(s, 9)
     assert n.status()["proven"] == "1"
-    record.term, record.primary = 1, 1  # the other node
     why = "promote refused: the witnesses do not name this node primary at term 1\n"
-    for _ in range(3):
+    for record.space, record.term, record.primary in [(UUID.hex(), 1, 1), (UUID.hex(), 0, 0), (HISTORY.hex(), 1, 0)]:
         assert ask() == "OK"
         fc.wait(lambda: why in n.text(), n.text())
         time.sleep(0.2)
     assert n.status()["role"] == "s" and n.text().count(why) == 1, n.text()
-    record.primary = 0
+    record.space = UUID.hex()
     assert ask() == "OK"
     fc.wait(lambda: n.status().get("role") == "p", n.text())
     return n
