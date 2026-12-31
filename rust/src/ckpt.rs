@@ -16,6 +16,7 @@ use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
 use crate::part::{PartFile, SyncTokens};
 use crate::promote::Order;
+use crate::readiness::Held;
 use crate::replica::Line;
 use crate::seed::{Kept, Seeds};
 use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
@@ -239,6 +240,8 @@ pub struct Progress {
     pub standby: AtomicBool,
     /// The lease block it holds.
     pub block: Mutex<(u64, u64)>,
+    /// Of a primary with witnesses.
+    pub record: Held,
     /// This primary was replaced.
     pub fenced: AtomicBool,
     /// Shards whose standby has not yet shown to hold what this start recovered.

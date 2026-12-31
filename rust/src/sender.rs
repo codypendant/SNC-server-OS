@@ -49,6 +49,8 @@ pub struct Replica {
     pub sync: bool,
     /// How long a standby may be silent, and then how long this primary waits before it goes on alone. Zero: for ever.
     pub timeout: Duration,
+    /// Witnesses decide who serves: it never goes on alone, and serves only while no other primary can.
+    pub witnessed: bool,
     /// Bytes of records a shard keeps in memory for a standby that lacks them.
     pub retain: u64,
     /// Bytes per second that a standby gets from the disk. 0: as fast as it goes.

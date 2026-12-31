@@ -274,6 +274,9 @@ void Engine::seed_fetch() {
   if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
     throw std::runtime_error("seed: the primary minted IDs from its own counter (AD-1): not seeded from it");
   }
+  if (cfg_.init_uuid != Uuid{} && std::memcmp(h.space_uuid, cfg_.init_uuid.data(), 16) != 0) {
+    throw std::runtime_error("seed: the primary is another space");
+  }
   const std::string cdir = ckpt_dir(dir, h.seq);
   make_dirs(cdir);
   std::vector<u8> buf(1u << 20);

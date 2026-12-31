@@ -24,7 +24,6 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
     ("--rejoin", true, "seeding"),
-    ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
     ("--resume-single-copy", true, "witnesses"),
     ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
     ("--control", true, "clusters"), ("--node-id", true, "clusters"),
@@ -87,6 +86,10 @@ pub struct Flags {
     pub intake: Intake,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
+    pub witnesses: Vec<SocketAddr>,
+    /// Where the witnesses dial this node's admin port. Empty: where it listens.
+    pub admin_endpoint: String,
+    /// Else the witnesses.
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
     pub rebind: Option<Rebind>,
@@ -133,6 +136,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         admission: Admission::default(),
         intake: Intake::default(),
         pending_budget: 131_072,
+        witnesses: Vec::new(),
+        admin_endpoint: String::new(),
         leases: Vec::new(),
         lease_authority: 0,
         rebind: None,
@@ -144,12 +149,13 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         port: 0,
         sync: true,
         timeout: Duration::from_millis(2000),
+        witnessed: false,
         retain: 1 << 30,
         catchup: 0,
         cpus: Vec::new(),
     };
     let mut accept_loss = false;
-    let mut leases = Vec::new();
+    let (mut witnesses, mut leases) = (Vec::new(), Vec::new());
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
     let mut args = args;
@@ -263,9 +269,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--standby-reads" => f.standby_reads = Duration::from_millis((leading_number(&val()) as u32).into()),
             "--replica-retain-mib" => replica.retain = (leading_number(&val()) as u64) << 20,
             "--catchup-mib-s" => replica.catchup = (leading_float(&val()) * f64::from(1 << 20)) as u64,
-            "--leases" => {
-                leases = members(&val()).unwrap_or_else(|| refuse("--leases takes [NAME@]HOST:PORT[,...]"));
+            "--witness" | "--leases" => {
+                let to = if k == "--witness" { &mut witnesses } else { &mut leases };
+                *to = members(&val()).unwrap_or_else(|| refuse(&format!("{k} takes [NAME@]HOST:PORT[,...]")));
             }
+            "--admin-endpoint" => f.admin_endpoint = val(),
             "--lease-authority" => {
                 let v = val();
                 f.lease_authority = authority(&v).unwrap_or(0);
@@ -293,13 +301,12 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     if let Some((flag, needs)) = waiting {
         not_built(flag, needs);
     }
-    for (host, port) in &leases {
-        f.leases.push(dialed(host, *port));
-    }
+    let dialed = |m: Vec<(String, u16)>| m.iter().map(|(host, port)| dialed(host, *port)).collect();
+    (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
-    if f.leases.is_empty() || f.lease_authority == 0 {
+    if (f.leases.is_empty() && f.witnesses.is_empty()) || f.lease_authority == 0 {
         refuse(
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
@@ -308,11 +315,31 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     if f.standby.is_some() && f.data_dir.is_none() {
         refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
     }
+    replica.witnessed = !f.witnesses.is_empty();
+    if replica.witnessed && replica.host.is_empty() {
+        refuse(
+            "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a standby: without \
+             it the node would acknowledge writes that no other node holds (TC-4)",
+        );
+    }
+    if replica.witnessed && !replica.sync {
+        refuse(
+            "snc_server: --async-replica with --witness: the witnesses would promote a standby that lacks acknowledged \
+             writes (AFR-R-10)",
+        );
+    }
+    if replica.witnessed && f.standby.is_some() {
+        not_built("--standby with --witness", "guarded promotion");
+    }
+    let made = |d: &PathBuf| ["superblock.a", "superblock.b"].iter().any(|f| d.join(f).exists());
+    if replica.witnessed && f.data_dir.as_ref().is_some_and(made) {
+        not_built("a restart with --witness", "restart check");
+    }
     if !replica.host.is_empty() {
         if f.data_dir.is_none() {
             refuse("snc_server: --replica-of needs --data-dir: in memory it would serve without its standby");
         }
-        if !replica.sync || !replica.timeout.is_zero() {
+        if !replica.witnessed && (!replica.sync || !replica.timeout.is_zero()) {
             if !accept_loss {
                 refuse(
                     "snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, \
@@ -338,6 +365,12 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
+    if !f.witnesses.is_empty() && f.admin_endpoint.is_empty() && f.host.is_unspecified() {
+        refuse(
+            "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses \
+             dial this node's admin port at",
+        );
+    }
     f.standby_host_given = standby_host.is_some();
     f.standby_host = standby_host.map_or(f.host, |h| {
         h.parse().unwrap_or_else(|_| refuse(&format!("snc_server: --standby-host {h} is not an IPv4 address")))

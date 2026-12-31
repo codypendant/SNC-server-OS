@@ -196,3 +196,10 @@ that wait for Stage 5: `field.snc_server.HEALTH.ckpt_sync_writes`, `gauge.ckpt_s
 `gauge.ckpt_sync_writes_total`, `text.shard.snapshot-e940`, `text.snc_server.dsync-legacy-776d`,
 `config.followup_wal_cap_bytes`, `const.snc.kMaxEmitArgs`, `const.session.kSessionCreateOp`,
 `const.gauges.kPublishNs`, `contract.shard.gauges.publish-interval`, `time.gauges.read` and `time.admin_loop.run`.
+
+## Five more C++ defects that Rust does not have (2026-12-31)
+
+03:50:40 UTC: cody chose "Yes, correct all five in C++" on a card that asked "Correct five small defects in the C++
+server, the way Rust already does?". The five are D-19, D-20, D-22, D-23 and D-25 of the table in `rust/README.md`; both
+reviewers had said yes to each. They are one pull request (PR 916), with a test for each, both reviews and cody's merge
+tap.

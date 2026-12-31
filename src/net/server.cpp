@@ -22,7 +22,7 @@ struct NetServer::PerShard {
     ConnSet::Conn* conn;
     u64 req_id;
     bool forwarded;
-    bool sequenced;
+    ObjectID session;  // null: not sequenced
   };
 
   static void on_request(void* user, ConnSet::Conn* c, const wire::ReqHeader& h, ByteView args);
@@ -119,7 +119,7 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
     r->conn = c;
     r->req_id = h.req_id;
     r->forwarded = false;
-    r->sequenced = false;
+    r->session = kNullId;
     ConnSet::hold(c);
     index_lookup(h.op, ByteView(args.data + sizeof(q), args.len - static_cast<u32>(sizeof(q))), q.max_results,
                  &PerShard::on_index, r);
@@ -150,7 +150,7 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
   r->ps = ps;
   r->conn = c;
   r->req_id = h.req_id;
-  r->sequenced = !opts.session.is_null();
+  r->session = opts.session;
   r->forwarded = h.kind != wire::Kind::OPEN && (h.kind != wire::Kind::CREATE || !h.target.is_null()) &&
                  owner_of(h.target) != sri_shard_id();
   ps->forwarded += r->forwarded;
@@ -184,7 +184,9 @@ void NetServer::PerShard::on_done(void* ctx, const ExecResult& r) {
   if (r.durable) h.flags |= wire::kRespDurable;
   if (q->forwarded) h.flags |= wire::kRespForwarded;
   if (r.replayed) h.flags |= wire::kRespReplayed;
-  if (q->sequenced && g_drop_answers.load(std::memory_order_relaxed)) {
+  // A later request run on this connection would make this one, sent again, read as decided.
+  if (!q->session.is_null() && r.status == Status::E_STALE) (void)newest_connection(q->session, ConnSet::number(q->conn) + 1);
+  if (!q->session.is_null() && g_drop_answers.load(std::memory_order_relaxed)) {
     g_dropped.fetch_add(1, std::memory_order_relaxed);  // tests: the answer is "lost"
   } else {
     ps->cs.respond(q->conn, h, r.result);

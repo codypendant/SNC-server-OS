@@ -322,10 +322,15 @@ impl Worker<'_> {
                     for (to, call) in all.drain(..) {
                         let op = (call.kind == EXEC).then_some(call.op);
                         let refused = call.kind != INDEX && s.shard.refuses_forwarded(op);
+                        // A promotion, or the end of a leave, does not reach all shards at once.
+                        let why = s.shard.refuses(call.kind == EXEC && is_read(call.op));
                         s.collect(to, |s, out| match (gone, refused) {
                             (true, _) if call.kind == INDEX => s.refusal(to, Status::Fenced, call.id, out),
                             (true, _) => s.refusal(to, Status::Standby, call.id, out),
                             (_, true) => s.overloaded(to, call.kind, call.id, out),
+                            _ if let Some(why) = why => {
+                                s.refusal(to, why, if call.kind == CREATE { ObjectId::NULL } else { call.id }, out)
+                            }
                             _ => s.call(to, &call, out),
                         });
                     }
@@ -542,17 +547,21 @@ impl State {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
-        let refused = self.shard.standby_refuses(kind == EXEC && is_read(what));
+        let mine = here || kind == OPEN || (kind == CREATE && session.is_some());
+        let refused = self.shard.refuses(kind == EXEC && is_read(what));
         // Another shard has its own link, and its own leave to read.
         if let Some(why) =
-            refused.filter(|&why| matches!(kind, EXEC | CREATE | DELETE | OPEN) && (here || why == Status::Standby))
+            refused.filter(|&why| matches!(kind, EXEC | CREATE | DELETE | OPEN) && (mine || why == Status::Standby))
         {
+            if let Some(s) = session {
+                self.shard.refuse_later(s.session, conn.0);
+            }
             to.forwarded = !here && kind != OPEN && (kind != CREATE || !target.is_null());
             let id = if matches!(kind, EXEC | DELETE) { target } else { ObjectId::NULL };
             return Some(self.refusal(to, why, id, out));
         }
         let read = kind == EXEC && here && is_read(what);
-        if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() {
+        if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() && self.shard.authorized() {
             let numbered = session.filter(|_| kind == CREATE || (kind == EXEC && here && is_mutation(what)));
             let ran = numbered.and_then(|s| self.shard.repeat(s, kind == CREATE, what, target, u64_at(f, 40), args));
             if let Some(p) = ran {
@@ -595,7 +604,11 @@ impl State {
         };
         let call = Call { kind, id, op: what, opts, args };
         if self.shard.owns(id) {
-            return Some(self.call(to, &call, out));
+            // A create whose object turns out to be this shard's.
+            return Some(match refused {
+                Some(why) => self.refusal(to, why, ObjectId::NULL, out),
+                None => self.call(to, &call, out),
+            });
         }
         if self.pending >= self.pending_budget {
             self.refused_pending += 1;
@@ -629,8 +642,8 @@ impl State {
     /// A client's lookup: asks every shard. True once it is answered into `out`.
     fn look_up(&mut self, client: Asker, index: u32, args: &[u8], out: &mut Vec<u8>) -> bool {
         let formed = args.len() >= LOOKUP_PREFIX && (1..=MAX_FOUND).contains(&u32_at(args, 0)) && u32_at(args, 4) == 0;
-        if formed && self.shard.is_standby() {
-            return self.refusal(client, Status::Standby, ObjectId::NULL, out);
+        if let Some(why) = self.shard.refuses(false).filter(|_| formed) {
+            return self.refusal(client, why, ObjectId::NULL, out);
         }
         if !formed || args.len() - LOOKUP_PREFIX > MAX_KEY || !is_index(index) {
             return self.refusal(client, Status::BadArgs, ObjectId::NULL, out);
@@ -668,6 +681,8 @@ impl State {
         l.left -= 1;
         if status == Status::Fenced as u16 {
             l.status = Status::Fenced;
+        } else if status == Status::Stale as u16 {
+            l.status = Status::Stale;
         } else if status != Status::Ok as u16 {
             l.status = Status::Overloaded; // the only other refusal of a part
         } else if l.status == Status::Ok && !ids.is_empty() {
@@ -690,13 +705,9 @@ impl State {
         Some((l.client, out))
     }
 
-    /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
+    /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL. Whether this
+    /// node may serve it was asked where it arrived, and only there (D-25).
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
-        // One that another shard sent: a promotion does not reach all at once.
-        if let Some(why) = self.shard.standby_refuses(c.kind == EXEC && is_read(c.op)) {
-            let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
-            return self.refusal(to, why, if c.kind == CREATE { ObjectId::NULL } else { c.id }, out);
-        }
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),

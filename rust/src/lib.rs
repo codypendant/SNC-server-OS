@@ -17,6 +17,7 @@ mod node;
 pub mod pacer;
 mod part;
 mod promote;
+mod readiness;
 mod replica;
 pub mod ring;
 mod seed;
@@ -45,6 +46,8 @@ pub use index::MAX_KEY;
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use promote::{Order, Team};
+#[doc(hidden)]
+pub use readiness::{Ask, Did, Heard, Held, Seen, Talk, Why};
 pub use replica::LinkStats;
 pub use sender::Replica;
 #[doc(hidden)]

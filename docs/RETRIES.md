@@ -68,6 +68,11 @@ shards.
     client gave up, could arrive later and run. Each shard therefore runs a
     session's requests only from the newest connection that has used the
     session, and closes an older one that sends more.
+  - **After `E_STALE`:** the primary may serve again a moment later. Were it
+    to run a later request of the same connection then, the refused one, sent
+    again, would be answered `E_REPLAYED_OLD` though it never ran. So once a
+    sequenced request is refused with `E_STALE`, its connection counts as an
+    older one for that session.
     - **With `net::Client`,** which also checks that every connection
       reaches a primary before it sends on it, `E_APP`, `E_NOT_FOUND`,
       `E_VERSION_CONFLICT`, `E_MIGRATING` and `E_OVERLOADED` mean: not
