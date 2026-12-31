@@ -25,7 +25,7 @@ from test_standby_link import MAGIC, slot_crc
 BUILD = sys.argv[1]
 WAITS = ["--replica-timeout-ms", "0"]
 ALONE = ["--replica-timeout-ms", "400", "--accept-acked-write-loss"]
-RECORDS, PING = 0, 2
+RECORDS, LENT, PING = 0, 1, 2
 OK, OVERLOADED, STANDBY, FENCED = 0, 9, 11, 17
 EXEC, CREATE, DELETE, OPEN = 1, 2, 3, 7
 APPLIED = 2
@@ -803,6 +803,71 @@ def case_replaced(work, auth):
         stop.set()
         [t.join(20) for t in clients]
         assert lost == [0] * 4 and {FENCED, STANDBY} <= said <= {FENCED, STANDBY, OVERLOADED}, (lost, said)
+    return p
+
+
+def case_lends(work, auth):
+    """It lets a standby serve reads only once that one, on this link, has everything that anybody got an OK for."""
+    p = Primary(work, auth, *WAITS)
+    n, s = p.linked(), p.ask(OPEN)
+    end = end_of_log(p)
+    n.until(end)
+    assert answered(s)[0] == OK
+
+    def lent(n, acked):
+        """Whether it lets it, asked four times in 0.4 s."""
+        got = []
+        for i in range(4):
+            n.s.sendall(struct.pack("<QQQQ", acked, 5 + i, 10**9, 0))
+            until = time.monotonic() + 0.1
+            while (left := until - time.monotonic()) > 0:
+                if not waits(n.s, left):
+                    f = n.frame()
+                    n.ack(acked, f[1] if f[0] == PING else 0)
+                    got += [f[1]] if f[0] == LENT else []
+        return got
+
+    assert 8 in lent(n, end)
+    for restarted in (False, True):
+        n.s.close()
+        if restarted:
+            p.kill()
+            p.start(*WAITS)
+        n = p.linked(next_lsn=1)
+        early = lent(n, 0) + lent(n, end - 1)
+        assert early == [] or not rust(), (early, restarted)  # C++ lets it at once (D-21)
+        assert 8 in lent(n, end), f"restarted: {restarted}"
+    return p
+
+
+def case_stale(work, auth):
+    """A standby that starts again with nothing serves no read until it has what its primary answered for."""
+    from test_standby_link import Standby
+
+    p = Primary(work, auth, *WAITS)
+    os.mkdir(f"{work}/s")
+    n = Standby(f"{work}/s", auth, "--space-uuid", p.status()["uuid"], "--standby-reads", "500")
+    p.kill()
+    p.start(*WAITS, "--debug-admin", "--replica-retain-mib", "0", "--replica-of", f"127.0.0.1:{n.link}", replica=False)
+    account = answered(p.ask(CREATE, fc.ACCOUNT, args=NEW))[1]
+    assert answered(p.ask(EXEC, fc.OP_DEPOSIT, account, DEPOSIT))[0] == OK
+    read = lambda: fc.request_once(n.port, 1, fc.OP_GET_BALANCE, account, b"", 5)[0]
+    fc.wait(lambda: read() == OK, "a read")
+    try:
+        assert fc.ask(p.admin, "DEBUG CATCHUP-STALL 1") == "OK"
+        n.kill()
+        shutil.rmtree(f"{work}/s/d")
+        links = n.text().count("replication link from")
+        n.start()
+        fc.wait(lambda: n.text().count("replication link from") > links, "a link")
+        got, end = set(), time.monotonic() + 1
+        while time.monotonic() < end:
+            got.add(read())
+        assert got == {fc.E_STALE} or not rust(), got  # C++ says that there is no such account (D-21)
+        assert fc.ask(p.admin, "DEBUG CATCHUP-STALL 0") == "OK"
+        fc.wait(lambda: read() == OK, "a read again")
+    finally:
+        n.kill()
     return p
 
 
