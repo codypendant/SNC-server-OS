@@ -835,7 +835,7 @@ def case_lends(work, auth):
             p.start(*WAITS)
         n = p.linked(next_lsn=1)
         early = lent(n, 0) + lent(n, end - 1)
-        assert early == [] or not rust(), (early, restarted)  # C++ lets it at once (D-21)
+        assert early == [] or not rust(), (early, restarted)  # C++ lets it at once (D-23)
         assert 8 in lent(n, end), f"restarted: {restarted}"
     return p
 
@@ -863,7 +863,7 @@ def case_stale(work, auth):
         got, end = set(), time.monotonic() + 1
         while time.monotonic() < end:
             got.add(read())
-        assert got == {fc.E_STALE} or not rust(), got  # C++ says that there is no such account (D-21)
+        assert got == {fc.E_STALE} or not rust(), got  # C++ says that there is no such account (D-23)
         assert fc.ask(p.admin, "DEBUG CATCHUP-STALL 0") == "OK"
         fc.wait(lambda: read() == OK, "a read again")
     finally:
