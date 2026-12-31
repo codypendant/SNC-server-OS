@@ -192,12 +192,11 @@ class Link:
         return True
 
 
-def end_of_log(p):
-    """The last LSN its disk holds, once nothing is under way."""
+def end_of_log(p, shard=0):
+    """The last LSN the shard's disk holds, once nothing is under way."""
     def last():
         g = dict(f.split("=") for f in fc.ask(p.admin, "GAUGES").split() if "=" in f)
-        name = next(k for k in g if k.endswith("wal_durable_lsn"))
-        return int(g[name])
+        return int([v for k, v in g.items() if k.endswith("wal_durable_lsn")][shard])
     was = -1
     while was != (was := last()):
         time.sleep(0.1)

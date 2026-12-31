@@ -84,14 +84,15 @@ impl Seeds {
     }
 
     /// Picks the last checkpoint, which stays until `sent`, or says why not.
-    fn begin(&self, dir: &Path, uuid: &[u8], authority: u64, line: &Line, standby: bool) -> (u32, Superblock) {
+    fn begin(&self, dir: &Path, uuid: &[u8], authority: u64, line: &Line, node: &Progress) -> (u32, Superblock) {
         let mut all = self.lock();
         let sb = all.sb.expect("an open space");
         let known = line.known.lock().unwrap();
         let why = match () {
             _ if uuid != [0; 16] && uuid != sb.uuid => SPACE,
             _ if authority == 0 || authority != line.authority => AUTHORITY,
-            _ if standby && !known.verified => NOT_YET,
+            _ if node.standby.load(Relaxed) && !known.verified => NOT_YET,
+            _ if !node.record.lets_seed(sb.term) => NOT_YET,
             _ if known.history.is_none() => NOT_YET,
             _ => 0,
         };
@@ -144,7 +145,7 @@ fn answer(mut s: TcpStream, dir: &Path, line: &Line, progress: &Progress) -> io:
     }
     s.read_exact(&mut r[8..])?;
     timeouts(&s, PATIENCE)?;
-    let (why, sb) = seeds.begin(dir, &r[8..24], le64(&r[24..]), line, progress.standby.load(Relaxed));
+    let (why, sb) = seeds.begin(dir, &r[8..24], le64(&r[24..]), line, progress);
     let head = |files: u32| {
         [
             &MAGIC[..],
