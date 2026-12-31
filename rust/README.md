@@ -93,6 +93,10 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   `tests/test_primary_link.py`). Without witnesses it needs `--replica-timeout-ms 0`, or `--accept-acked-write-loss` to
   go on alone. A checkpoint keeps up to 16 GiB of log for each shard that the standby lacks. A read after a restart
   shows what this node recovered, which the standby may not have yet, as in C++.
+- **Seeding** (`src/seed.rs`): `--seed-port P` sends the last checkpoint to a standby that starts without data
+  (`--seed-from HOST:PORT`), one at a time. The checkpoint stays until it is sent, and the log from it on until a standby
+  is past it, for at most an hour. The superblock is written last, so a directory whose seeding was cut short does not
+  start and is not seeded over (`tests/seed.rs`, `tests/test_seed_link.py`).
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -135,6 +139,9 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-14 | A received transfer whose source was deleted before a restart stayed on record for good in C++, so that account could never be deleted | C++ defect, corrected | S3-5: in both, the question after a start ends the record if the source is gone (`tests/test_transfer_room.py source`) |
 | D-15 | A deposit could fill a balance while a refund to it was under way; in C++ the refund then made it negative | C++ defect, corrected | S3-6: in both, a deposit or credit leaves room for every open refund, else the answer is overflow. In a directory where an older C++ let the balance fill, the refund stays open, a line in the log says so, and a start after a withdrawal pays it (`tests/test_transfer_room.py room, full`) |
 | D-16 | Rust sent lookups, deletes, creates, transfers and requests with an expected version 32 to a ring slot, as C++ does only with small `EXEC`, so a stalled shard's asker refused later | closed | each takes a slot of its own, and both refuse the same number (`refused_repeats_and_lookups_are_counted_as_in_the_cxx_engine`) |
+| D-19 | A node lets go of the log for a new standby as soon as any standby before had acknowledged that far. In C++ a checkpoint taken while that one is seeded can so remove what it needs next: it is told to reseed again. Rust counts only what the standby that is linked has shown | C++ defect, open | nothing is lost, the standby needs another seed (`tests/test_seed_link.py kept`) |
+| D-22 | A node that asks for the seed of one space takes that of another in C++, if the other end says yes to it. No primary does | C++ defect, open | Rust compares the two (`tests/test_seed_link.py fetch`) |
+| D-21 | C++ takes how far a standby's log goes, from its answer to a ping, as an acknowledgement before its disk has shown that the last record is the primary's own: a synchronous write can so be answered before a second node has it | C++ defect, corrected in PR 907 | found by Codex in PR 904; Rust waits for the disk (`tests/test_primary_link.py claimed`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -186,6 +193,7 @@ Where it still differs from `snc_server` started the same way:
   0 (`does not0 (a primary`), Rust does not.
 - A transfer to an account that a start did not find is refunded once the standby has what this start recovered, the
   delete included; C++ does not wait for that.
+- A connection to the seed port that says nothing is dropped after 1 s; in C++ it holds up every other seed for 60 s.
 - A standby whose replication port is taken leaves no new directory behind; C++ leaves an empty one.
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a new

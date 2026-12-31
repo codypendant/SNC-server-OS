@@ -525,7 +525,13 @@ impl Sender {
     /// The first LSN the standby may still want from the disk: its last record's too, which shows that its log is this
     /// one. None: it can no longer be helped.
     pub fn wants_from(&self) -> Option<u64> {
-        (!self.lost).then_some(self.acked.max(1))
+        let here = if let State::Live(l) = &self.state { l.acked } else { self.acked };
+        (!self.lost).then_some(here.max(1))
+    }
+
+    /// What the standby has shown to hold on the link there is now.
+    pub fn held(&self) -> u64 {
+        if let State::Live(l) = &self.state { l.acked } else { 0 }
     }
 
     pub fn epoll(&self) -> &Epoll {

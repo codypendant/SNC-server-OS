@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
-use std::net::TcpListener;
+use std::net::{SocketAddrV4, TcpListener};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
@@ -20,6 +20,7 @@ use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::replica::{About, Line, LinkStats, Receiver};
+use crate::seed;
 use crate::sender::{LEASE, Replica, Sender as Link};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
@@ -284,6 +285,14 @@ impl Standby {
     }
 }
 
+/// Where a space comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Found,
+    Made,
+    Seeded,
+}
+
 /// How a directory is opened, beyond the authority it mints from.
 pub struct Config {
     pub segment_bytes: u64,
@@ -301,6 +310,10 @@ pub struct Config {
     pub standby: bool,
     /// Of a primary.
     pub replica: Option<Replica>,
+    /// Where this node sends its last checkpoint to a new standby.
+    pub seeds: Option<SocketAddrV4>,
+    /// HOST:PORT that a standby without a space gets one from.
+    pub seed_from: Option<String>,
     /// The space a new directory joins; None: a new one.
     pub uuid: Option<[u8; 16]>,
 }
@@ -374,6 +387,8 @@ impl Default for Config {
             rebind: None,
             standby: false,
             replica: None,
+            seeds: None,
+            seed_from: None,
             uuid: None,
         }
     }
@@ -562,8 +577,15 @@ fn known(r: &Record) -> Result<(), OpenError> {
     }
 }
 
-/// `m`: the space's checkpoint, whose images come first. Without one the whole log is read.
-fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> Result<Recovered, OpenError> {
+/// `m`: the space's checkpoint, whose images come first. Without one the whole log is read. `seeded`: just now, so the
+/// images may be newer than the log, which the primary still has.
+fn recover_stream(
+    dir: &Path,
+    uuid: &[u8; 16],
+    s: u16,
+    m: Option<&Manifest>,
+    seeded: bool,
+) -> Result<Recovered, OpenError> {
     let mut objects = IdMap::default();
     let mut bad = None;
     let mut max_lease = 0;
@@ -591,7 +613,8 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
                 Some(f) => format!("WAL missing records before {}", wal::segment_path(dir, s, f).display()),
                 None => format!(
                     "WAL stream s{s:03} has no segment, but checkpoint {} needs it from LSN {from} on: acknowledged \
-                     records may be lost",
+                     records may be lost. A standby whose seeding was cut short is seeded again, from its group's \
+                     authority",
                     m.seq
                 ),
             }));
@@ -605,9 +628,10 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], s: u16, m: Option<&Manifest>) -> 
     // A checkpoint counts only once the log is durable up to all it holds (CC-3), which is what was before its start
     // and every image.
     let reaches = reaches.max(from - 1);
-    if end.next_lsn <= reaches {
+    if end.next_lsn <= reaches && !seeded {
         return Err(OpenError::Storage(format!(
-            "WAL records missing from LSN {}: the checkpoint was taken with the log up to LSN {reaches}: {}",
+            "WAL records missing from LSN {}: the checkpoint was taken with the log up to LSN {reaches}: {}. A \
+             standby whose seeding was cut short is seeded again",
             end.next_lsn,
             wal::stream_dir(dir, s).display()
         )));
@@ -652,7 +676,7 @@ pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblo
         }
     }
     for s in m.as_ref().map_or(found, |m| (0..m.shards()).collect()) {
-        let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref())?;
+        let (o, end) = recover_stream(dir, &sb.uuid, s, m.as_ref(), false)?;
         objects.extend(o);
         ends.push(end);
     }
@@ -665,6 +689,7 @@ fn recover_shards(
     dir: &Path,
     uuid: &[u8; 16],
     m: &Manifest,
+    seeded: bool,
     enter: impl Fn(u16) + Sync,
 ) -> Result<Vec<Recovered>, OpenError> {
     thread::scope(|t| {
@@ -673,7 +698,7 @@ fn recover_shards(
                 let enter = &enter;
                 t.spawn(move || {
                     enter(s);
-                    recover_stream(dir, uuid, s, Some(m))
+                    recover_stream(dir, uuid, s, Some(m), seeded)
                 })
             })
             .collect();
@@ -768,7 +793,7 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, (false, None), |_| {}, |_| None)?;
+        let (_, mut one) = Self::recovered(lock(dir)?, dir, leases, cfg, 1, (Origin::Found, None), |_| {}, |_| None)?;
         Ok(one.pop().unwrap())
     }
 
@@ -786,14 +811,35 @@ impl Shard {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
-        let made = match create(dir, leases, shards, cfg) {
-            Err(OpenError::AlreadyInitialized) => (false, None),
-            r => (true, r?),
+        let seeded = match &cfg.seed_from {
+            Some(from) if matches!(space::read(dir), Ok(None)) => {
+                let wal = fs::symlink_metadata(dir.join("wal")).is_ok();
+                if dir.join("ckpt").exists() || (wal && !wal::streams(dir)?.is_empty()) {
+                    return Err(OpenError::Unsupported(format!(
+                        "seed_from: {} has data but no superblock; clear it first",
+                        dir.display()
+                    )));
+                }
+                if cfg.standby {
+                    node::enter_standby(dir)?;
+                }
+                seed::fetch(dir, from, leases.authority(), cfg)?;
+                true
+            }
+            _ => false,
+        };
+        let made = if seeded {
+            (Origin::Seeded, None)
+        } else {
+            match create(dir, leases, shards, cfg) {
+                Err(OpenError::AlreadyInitialized) => (Origin::Found, None),
+                r => (Origin::Made, r?),
+            }
         };
         Self::recovered(lock, dir, leases, cfg, shards, made, enter, |s| Some(notify(s)))
     }
 
-    /// `created`: just now, with the block taken for it; else a primary takes a fresh one.
+    /// With the block taken for a new one; else a primary takes a fresh one.
     #[allow(clippy::too_many_arguments)]
     fn recovered(
         lock: fs::File,
@@ -801,11 +847,11 @@ impl Shard {
         leases: &Leases,
         cfg: &Config,
         shards: u16,
-        (created, block): (bool, Option<Block>),
+        (origin, block): (Origin, Option<Block>),
         enter: impl Fn(u16) + Sync,
         notify: impl Fn(u16) -> Option<Notify>,
     ) -> Result<(Checkpointer, Vec<Shard>), OpenError> {
-        let began = Instant::now();
+        let (began, seeded) = (Instant::now(), origin == Origin::Seeded);
         let lock = Arc::new(lock);
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
@@ -870,7 +916,7 @@ impl Shard {
             )));
         }
         let history = node::read_history(dir)?;
-        if !created {
+        if origin == Origin::Found {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
         let mut before_serving = None;
@@ -893,7 +939,7 @@ impl Shard {
             }
             sb.lease_authority = r.new;
         }
-        let mut recovered = recover_shards(dir, &sb.uuid, &m, |s| {
+        let mut recovered = recover_shards(dir, &sb.uuid, &m, seeded, |s| {
             if s < shards {
                 enter(s);
             }
@@ -958,6 +1004,7 @@ impl Shard {
             wal::sync_dir(&dir.join("wal"))?;
         }
         let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens));
+        progress.seeds.open(sb);
         if let Some(took) = before_serving {
             progress.count_first(took);
         }
@@ -1019,13 +1066,17 @@ impl Shard {
         };
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
         let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, progress);
-        if hole || remapped {
+        // A seed goes too: its images are of LSNs that this log does not have yet.
+        if hole || remapped || seeded {
             let from = Instant::now();
             checkpointer.take_from(&mut all);
             before_serving = Some(from.elapsed());
         }
         // Only now does nothing need them.
         (shards..was).try_for_each(|s| wal::remove_stream(dir, s))?;
+        if let Some(at) = cfg.seeds {
+            seed::serve(at, dir, line, all[0].progress.clone(), standby)?;
+        }
         checkpointer.first = before_serving;
         checkpointer.remapped = remapped;
         Ok((checkpointer, all))
@@ -1136,6 +1187,7 @@ impl Shard {
             did = p.poll(w.durable_lsn(), &self.progress, self.id);
             let keep = p.link.wants_from().unwrap_or(u64::MAX);
             self.progress.keep[usize::from(self.id)].store(keep, Relaxed);
+            self.progress.held[usize::from(self.id)].store(p.link.held(), Relaxed);
         }
         self.drop_tombstones();
         did

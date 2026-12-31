@@ -3,7 +3,7 @@
 //! One pinned thread per shard serves the shard's own port (worker.rs).
 
 use std::io::{self, Write};
-use std::net::TcpListener;
+use std::net::{SocketAddrV4, TcpListener};
 use std::path::Path;
 use std::process::{abort, exit};
 use std::sync::Arc;
@@ -103,6 +103,8 @@ fn main() {
         rebind: flags.rebind,
         standby: standby.is_some(),
         replica: replica.clone(),
+        seeds: (flags.seed_port != 0).then(|| SocketAddrV4::new(flags.host, flags.seed_port)),
+        seed_from: flags.seed_from,
         uuid: flags.space_uuid,
         ..Config::default()
     };

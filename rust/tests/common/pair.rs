@@ -48,7 +48,7 @@ impl Node {
 
     pub fn up(mut self) -> Node {
         for _ in 0..800 {
-            if TcpStream::connect(("127.0.0.1", self.port + SHARDS)).is_ok() {
+            if self.answers() {
                 return self;
             }
             assert!(!self.gone(), "{}", self.log());
@@ -66,6 +66,11 @@ impl Node {
         self.child.try_wait().unwrap().is_some()
     }
 
+    /// It answers.
+    pub fn answers(&self) -> bool {
+        TcpStream::connect(("127.0.0.1", self.port + SHARDS)).is_ok()
+    }
+
     pub fn log(&self) -> String {
         fs::read_to_string(self.dir.with_extension("log")).unwrap()
     }
@@ -78,6 +83,16 @@ impl Node {
         let s = fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap();
         let kib = s.lines().find_map(|l| l.strip_prefix("VmRSS:")).unwrap().trim().trim_end_matches(" kB");
         kib.parse::<u64>().unwrap() >> 10
+    }
+}
+
+pub fn signal(n: &Node, how: &str) {
+    let pid = n.child.id();
+    assert!(Command::new("kill").args([how, &pid.to_string()]).status().unwrap().success());
+    // On a busy machine some threads run on for a moment.
+    let runs = |t: fs::DirEntry| !fs::read_to_string(t.path().join("stat")).unwrap().contains(") T ");
+    while how == "-STOP" && fs::read_dir(format!("/proc/{pid}/task")).unwrap().any(|t| runs(t.unwrap())) {
+        sleep(Duration::from_millis(1));
     }
 }
 
@@ -120,8 +135,9 @@ impl Pair {
     }
 
     pub fn standby(&self, bin: &Path, flags: &[&str], env: &[(&str, String)]) -> Node {
-        let uuid = recover(&self.work.path().join("p")).unwrap().2.uuid;
-        let (links, uuid) = (self.links.to_string(), uuid.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        // Recovering it instead would race its checkpoints.
+        let sb = fs::read(self.work.path().join("p/superblock.a")).unwrap();
+        let (links, uuid) = (self.links.to_string(), sb[24..40].iter().map(|b| format!("{b:02x}")).collect::<String>());
         let all = [&["--standby", &links, "--space-uuid", &uuid][..], flags].concat();
         Node::spawn(bin, &self.work.path().join("s"), self.ports[1], &self.auth, &all, env)
     }
@@ -246,17 +262,17 @@ pub fn ends(dir: &Path) -> Vec<u64> {
     recover(dir).unwrap().1.iter().map(|e| e.next_lsn).collect()
 }
 
+/// The same by what they say: a checkpoint can take away what is being read.
 pub fn settled_ends(p: &Node, s: &Node) -> Vec<u64> {
     let start = Instant::now();
     let mut before = Vec::new();
     loop {
-        let of = |n: &Node| recover(&n.dir).map(|r| r.1.iter().map(|e| e.next_lsn).collect::<Vec<_>>()).ok();
-        let (of_p, of_s) = (of(p), of(s));
-        if of_p.is_some() && of_p == of_s && of_p.as_ref() == Some(&before) {
-            return before;
+        let of = on_disk(p);
+        if !of.is_empty() && of == before && of == on_disk(s) && p.status("live=2") {
+            return of.iter().map(|g| g.rsplit('=').next().unwrap().parse::<u64>().unwrap() + 1).collect();
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "never the same: {of_p:?} {of_s:?} {}", s.log());
-        before = of_p.unwrap_or_default();
+        assert!(start.elapsed() < Duration::from_secs(60), "never the same: {of:?} {:?} {}", on_disk(s), s.log());
+        before = of;
         sleep(Duration::from_millis(50));
     }
 }
