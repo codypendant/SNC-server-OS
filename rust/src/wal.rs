@@ -1096,6 +1096,9 @@ pub(crate) fn fault(point: &str) -> io::Result<()> {
     use std::sync::atomic::AtomicU64;
     static PASSES: AtomicU64 = AtomicU64::new(0);
     let spec = std::env::var("SNC_FAULT").unwrap_or_default();
+    if spec == "trace" {
+        println!("step {:?} {point}", thread::current().id());
+    }
     let Some((_, n)) = spec.split_once(':').filter(|(p, _)| *p == point || (*p == "any" && point != "wal-write"))
     else {
         return Ok(());
