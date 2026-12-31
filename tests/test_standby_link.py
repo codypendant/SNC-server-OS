@@ -1028,7 +1028,7 @@ def main():
         work = tempfile.mkdtemp(prefix="snc-link-")
         auth = witness_state.Authority(BUILD, work)
         try:
-            n = case(work, auth)
+            n = fc.in_time(case, work, auth)
             assert n.proc.poll() is None, n.text()
             n.kill()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)

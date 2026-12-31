@@ -568,7 +568,7 @@ def main():
         work = tempfile.mkdtemp(prefix="snc-starts-")
         auth = witness_state.Authority(BUILD, work)
         try:
-            case(work, auth)
+            fc.in_time(case, work, auth)
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             for p in running:
