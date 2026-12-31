@@ -287,7 +287,10 @@ it runs, however late.
 - **READY names its causal base.** The primary sends
   `READY uuid term [group] after=N`. N is the version of the most recent
   NOTREADY this primary process had answered OK *before it read the
-  proof* it is reporting (section 3). The witness's change function,
+  proof* it is reporting (section 3). Once it asks for another NOT READY,
+  that base is void until one is answered: the one it asked for may be
+  chosen without its knowing, also after a READY on the older base, and
+  the group would be NOT READY for good. The witness's change function,
   evaluated against the base state B of the instance it proposes in:
   - First the witness runs a linearizable read of the machine
     (`read_linear`, as placement SYNC), so B is the latest chosen value,
