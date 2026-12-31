@@ -196,9 +196,10 @@ def end_of_log(p, shard=0):
     """The last LSN the shard's disk holds, once nothing is under way."""
     def last():
         g = dict(f.split("=") for f in fc.ask(p.admin, "GAUGES").split() if "=" in f)
-        return int([v for k, v in g.items() if k.endswith("wal_durable_lsn")][shard])
-    was = -1
-    while was != (was := last()):
+        of = lambda name: [int(v) for k, v in g.items() if k.endswith(name)]
+        return None if any(of("wal_undurable")) else of("wal_durable_lsn")[shard]
+    was = None
+    while was != (was := last()) or was is None:
         time.sleep(0.1)
     return was
 
@@ -444,10 +445,8 @@ def case_regressed(work, auth):
 def case_leave(work, auth):
     """Two copies need a standby that let it serve in the last 0.9 s, by its answer to a ping."""
     p = Primary(work, auth, *WAITS)
-    was = end_of_log(p)
+    n = p.linked()
     s = p.ask(OPEN)
-    fc.wait(lambda: end_of_log(p) > was, "it is on the disk")
-    n = p.linked()  # a link that had shown everything once would stay good enough
     n.until(end_of_log(p), ack=False)
     while (f := n.frame())[0] != PING:
         pass
