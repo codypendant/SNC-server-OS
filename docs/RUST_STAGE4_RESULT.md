@@ -5,10 +5,10 @@ Plan: `RUST_BUILD_PLAN.md` section 4. Design: `RUST_STAGE4_DESIGN.md`. Labels: R
 
 ## 1. What a Rust pair does now
 
-Two Rust servers do what a C++ pair does: one serves, the other holds a full copy and takes over. With witnesses, or with
-`--replica-timeout-ms 0`, the OK for a durable write stands for two copies. A pair without witnesses may be told by flag to
-go on alone (`--accept-acked-write-loss`). It then confirms durable writes with one copy, and a takeover can lose them
-(section 5). A new node is seeded from the other one, a returned node starts only as what the witnesses say it is, and
+Two Rust servers do what a C++ pair does: one serves, the other holds a full copy and takes over. With witnesses, or in a
+synchronous pair with `--replica-timeout-ms 0`, the OK for a durable write stands for two copies. A pair without witnesses
+may be told by flag to go on alone after a timeout, or not to wait for the standby at all (`--async-replica`). Both need
+`--accept-acked-write-loss`. It then confirms durable writes with one copy, and a takeover can lose them (section 5). A new node is seeded from the other one, a returned node starts only as what the witnesses say it is, and
 every port can use TLS. **The two nodes, and the witnesses, may each be C++ or Rust**, and a node can change engine at any
 start.
 
