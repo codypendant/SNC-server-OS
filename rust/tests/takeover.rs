@@ -6,6 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::net::TcpStream;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{scope, sleep};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,8 @@ struct Two {
     work: TestDir,
     auth: Authority,
     bins: [PathBuf; 2],
+    /// How often each was started, if each start takes the other engine.
+    changes: Option<[AtomicUsize; 2]>,
     /// Of each node: its clients' ports, its links' and its seeds'.
     ports: [[u16; 3]; 2],
 }
@@ -36,7 +39,7 @@ impl Two {
         fs::create_dir_all(work.path()).unwrap();
         let auth = Authority::start(&cxx_bin(), &work.path().join("witness"));
         let ports = [0; 2].map(|_| [free_ports(SHARDS + 1), free_ports(SHARDS), free_ports(1)]);
-        Two { work, auth, bins, ports }
+        Two { work, auth, bins, changes: None, ports }
     }
 
     fn dir(&self, i: usize) -> PathBuf {
@@ -51,7 +54,8 @@ impl Two {
         let ([port, _, seeds], to) = (self.ports[i], format!("127.0.0.1:{}", self.ports[1 - i][1]));
         let seeds = seeds.to_string();
         let all = [&["--replica-of", &to, "--seed-port", &seeds, "--checkpoint-s", "0.2"][..], alone, flags];
-        Node::spawn(&self.bins[i], &self.dir(i), port, &self.auth, &all.concat(), &[]).up()
+        let before = self.changes.as_ref().map_or(0, |n| n[i].fetch_add(1, Ordering::SeqCst));
+        Node::spawn(&self.bins[(i + before) % 2], &self.dir(i), port, &self.auth, &all.concat(), &[]).up()
     }
 
     /// As the standby of the other one: on its own data, or without any.
@@ -206,13 +210,14 @@ fn check(p: &Node, accounts: &[(ObjectId, i64)]) {
 }
 
 /// The primary is killed under load and its standby promoted, again and again. A failed node returns on its own data when
-/// it has nothing that the new primary lacks, else it is seeded. SNC_ROUNDS: how often.
+/// it has nothing that the new primary lacks, else it is seeded. In one pair a node changes its engine at every start. SNC_ROUNDS: how often.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn each_takeover_keeps_every_balance() {
     let rounds = std::env::var("SNC_ROUNDS").map_or(6, |n| n.parse().unwrap());
-    let one = |tag: &str, bins: [PathBuf; 2]| {
-        let all = Two::new(tag, bins);
+    let one = |tag: &str, bins: [PathBuf; 2], change: bool| {
+        let mut all = Two::new(tag, bins);
+        all.changes = change.then(Default::default);
         let mut p = all.start(0, &[]);
         let id = uuid(&p);
         let mut s = all.standby(1, true, &id);
@@ -268,8 +273,9 @@ fn each_takeover_keeps_every_balance() {
         println!("{tag}: {rounds} takeovers, {killed} of them cut short once");
     };
     scope(|t| {
-        t.spawn(|| one("take-cr", [cxx_bin(), rust_bin()]));
-        t.spawn(|| one("take-rr", [rust_bin(), rust_bin()]));
+        t.spawn(|| one("take-cr", [cxx_bin(), rust_bin()], false));
+        t.spawn(|| one("take-rr", [rust_bin(), rust_bin()], false));
+        t.spawn(|| one("take-changes", [cxx_bin(), rust_bin()], true)); // from C++ to Rust and back, under way
     });
 }
 

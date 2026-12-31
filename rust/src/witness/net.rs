@@ -1,10 +1,11 @@
 //! The control plane's line protocol: one request line, one reply line, then the connection closes.
 
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use crate::sys::{interface_addresses, set_backlog};
+use crate::tls::{self, Stream};
 use crate::trace;
 
 const MAX_LINE: usize = 1 << 28;
@@ -47,7 +48,7 @@ pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
 }
 
 /// Reads one line, without its newline, within `timeout`.
-pub fn read_line(s: &mut TcpStream, timeout: Duration) -> io::Result<Vec<u8>> {
+pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
     let end = Instant::now() + timeout;
     let mut line = Vec::new();
     let mut buf = [0u8; 16384];
@@ -56,7 +57,7 @@ pub fn read_line(s: &mut TcpStream, timeout: Duration) -> io::Result<Vec<u8>> {
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        s.set_read_timeout(Some(left))?;
+        s.socket().set_read_timeout(Some(left))?;
         let n = match s.read(&mut buf) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(n) => n,
@@ -72,16 +73,16 @@ pub fn read_line(s: &mut TcpStream, timeout: Duration) -> io::Result<Vec<u8>> {
     Err(io::ErrorKind::InvalidData.into())
 }
 
-pub fn write_line(s: &mut TcpStream, line: &[u8]) -> io::Result<()> {
-    s.set_write_timeout(Some(WRITE_STALL))?;
-    s.write_all(&[line, b"\n"].concat())
+pub fn write_line(s: &mut Stream, line: &[u8]) -> io::Result<()> {
+    s.socket().set_write_timeout(Some(WRITE_STALL))?;
+    s.write_all(&[line, b"\n"].concat())?;
+    s.flush()
 }
 
 /// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
 pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
     let reply = (|| {
-        let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
-        s.set_nodelay(true)?;
+        let mut s = tls::dial(to, Instant::now() + timeout)?;
         write_line(&mut s, line)?;
         read_line(&mut s, timeout)
     })();

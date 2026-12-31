@@ -184,7 +184,7 @@ def standby_stage(wrong):
             S = af.Proc([f"{BUILD}/snc_server"] + g.s_args + g.common)
             g.procs.append(S)
             S.p.wait(timeout=30)
-            assert S.p.returncode != 0 and "no history file" in S.text(), S.text()
+            assert S.p.returncode != 0 and S.wait_for("no history file", 5), S.text()
             assert bal(g.p_cli, a) == 1002
             print("S4: the standby's stage started as a standby: refused, reseed")
             return

@@ -3,7 +3,7 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::mem::take;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Acquire;
@@ -11,13 +11,15 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::conn::Waker;
 use crate::id::le64;
 use crate::node::{write_authority, write_history};
 use crate::promote::Order;
 use crate::sender::LEASE as LEASE_NS;
 use crate::shard::Shard;
 use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, boot_ns, set_backlog};
-use crate::wal::{MAX_PAYLOAD, RECORD_HEADER, claimed, fatal, record_size};
+use crate::tls::{self, Chan, Shaking, Stream, refused, victim};
+use crate::wal::{MAX_PAYLOAD, RECORD_HEADER, claimed, fatal, record_size, strerror};
 
 pub(crate) const MAGIC: &[u8; 8] = b"SNCREPL6";
 pub(crate) const HELLO: usize = 64;
@@ -87,6 +89,8 @@ pub(crate) struct Receiver {
     /// Set while the listener is out of the poll, after an accept failed for want of descriptors or memory.
     resting: Option<Instant>,
     epoll: Epoll,
+    /// Rings when a handshake ended.
+    bell: Waker,
     pending: Vec<Pending>,
     link: Option<Link>,
     buf: Vec<u8>,
@@ -102,15 +106,17 @@ pub(crate) struct Receiver {
 }
 
 struct Pending {
-    s: TcpStream,
+    s: Result<Stream, Shaking>,
     from: Ipv4Addr,
+    /// The name in its certificate, else its address.
+    who: String,
     end: Instant,
     hello: [u8; HELLO],
     len: usize,
 }
 
 struct Link {
-    s: TcpStream,
+    s: Stream,
     /// The bytes of the buffer that are not taken yet.
     start: usize,
     end: usize,
@@ -271,16 +277,6 @@ impl About {
     }
 }
 
-/// Whom a full set of pending connections loses to one from `new`: of the address with the most, its oldest silent one,
-/// so that a flood from one host does not push out a primary on another.
-fn victim(pending: &[(Ipv4Addr, bool)], new: Ipv4Addr) -> usize {
-    let count = |a| usize::from(a == new) + pending.iter().filter(|p| p.0 == a).count();
-    let most = pending.iter().map(|p| count(p.0)).max().unwrap_or(0);
-    let of_most = |i: &usize| count(pending[*i].0) == most;
-    let mut all = (0..pending.len()).filter(of_most);
-    all.clone().find(|&i| !pending[i].1).or_else(|| all.next()).unwrap_or(0)
-}
-
 /// The size of the atomic group at the start of `b`, in a frame with `left` bytes of records to come, and how many
 /// records it has. None: it is not all here.
 fn group(b: &[u8], left: usize) -> Result<Option<(usize, u64)>, Ended> {
@@ -303,7 +299,7 @@ fn bad() -> Ended {
 }
 
 impl Link {
-    fn new(s: TcpStream, reads: u64) -> Link {
+    fn new(s: Stream, reads: u64) -> Link {
         Link {
             s,
             start: 0,
@@ -386,7 +382,7 @@ impl Link {
                 buf.copy_within(self.start..self.end, 0);
                 (self.start, self.end) = (0, self.end - self.start);
             }
-            match (&self.s).read(&mut buf[self.end..]) {
+            match self.s.read(&mut buf[self.end..]) {
                 Ok(0) => return Err(None),
                 Ok(n) => (self.end, turn) = (self.end + n, turn + n),
                 Err(e) if waits(&e) => break,
@@ -394,11 +390,16 @@ impl Link {
             }
         }
         if self.greeted {
-            self.owed.send(shard.durable_lsn(), self.reads, &self.s).map_err(|_| None)?;
+            self.owed.send(shard.durable_lsn(), self.reads, &mut self.s).map_err(|_| None)?;
+        }
+        if let Err(e) = self.s.flush()
+            && !waits(&e)
+        {
+            return Err(None);
         }
         // The poll is level-triggered, so what will not be read must leave it.
         let read = if self.greeted && !shard.log_full() { EPOLLIN } else { 0 };
-        let want = read | if self.owed.out.is_empty() { 0 } else { EPOLLOUT };
+        let want = read | if self.owed.out.is_empty() && !self.s.owes() { 0 } else { EPOLLOUT };
         if want != self.watched {
             epoll.modify(self.s.as_raw_fd(), want, 0).map_err(|_| None)?;
             self.watched = want;
@@ -413,11 +414,14 @@ impl Receiver {
         set_backlog(&listener, PENDING as i32)?;
         let epoll = Epoll::new()?;
         epoll.add(listener.as_raw_fd(), EPOLLIN, 0)?;
+        let bell = Waker::new()?;
+        epoll.add(bell.fd(), EPOLLIN, 0)?;
         Ok(Receiver {
             about,
             listener,
             resting: None,
             epoll,
+            bell,
             pending: Vec::new(),
             link: None,
             buf: vec![0; BUFFER],
@@ -480,6 +484,9 @@ impl Receiver {
             self.epoll.add(self.listener.as_raw_fd(), EPOLLIN, 0).expect("epoll_ctl");
         }
         let ready = !self.epoll.wait(Some(Duration::ZERO)).expect("epoll_wait").is_empty();
+        if ready && tls::on() {
+            self.bell.clear();
+        }
         let mut did = self.hellos(shard);
         if ready && self.resting.is_none() {
             did |= self.accept(shard);
@@ -487,7 +494,13 @@ impl Receiver {
         let Some(l) = &mut self.link else { return did };
         // Not watched, it may have been held back.
         let rests = l.greeted && (l.reads == 0 || boot_ns() < l.owed.asks(l.reads));
-        if !ready && rests && l.watched == EPOLLIN && l.start == l.end && shard.durable_lsn() == l.owed.acked {
+        if !ready
+            && rests
+            && l.watched == EPOLLIN
+            && l.start == l.end
+            && !l.s.holds()
+            && shard.durable_lsn() == l.owed.acked
+        {
             return did;
         }
         match l.serve(&mut self.buf, shard, &self.about, &mut self.stats, &mut self.granted, &self.epoll) {
@@ -509,17 +522,26 @@ impl Receiver {
                 Ok((s, SocketAddr::V4(from))) => {
                     let from = *from.ip();
                     if self.pending.len() == PENDING {
-                        let all: Vec<_> = self.pending.iter().map(|p| (p.from, p.len > 0)).collect();
+                        let heard = |p: &Pending| p.s.as_ref().map_or_else(Shaking::heard, |_| tls::on() || p.len > 0);
+                        let all: Vec<_> = self.pending.iter().map(|p| (p.from, heard(p))).collect();
                         self.pending.remove(victim(&all, from));
                     }
-                    let watched = s
-                        .set_nonblocking(true)
-                        .and_then(|_| s.set_nodelay(true))
-                        .and_then(|_| self.epoll.add(s.as_raw_fd(), EPOLLIN, 0));
-                    if watched.is_ok() {
-                        let end = Instant::now() + HELLO_TIME;
-                        self.pending.push(Pending { s, from, end, hello: [0; HELLO], len: 0 });
-                        did |= self.hellos(shard);
+                    if s.set_nonblocking(true).and_then(|_| s.set_nodelay(true)).is_err() {
+                        continue;
+                    }
+                    let s = if tls::on() {
+                        Ok(Err(Shaking::new(s, Chan::Repl, tls::MEMBER, &self.bell)))
+                    } else {
+                        self.epoll.add(s.as_raw_fd(), EPOLLIN, 0).map(|_| Ok(s.into())).map_err(|e| strerror(&e))
+                    };
+                    let end = Instant::now() + HELLO_TIME;
+                    match s {
+                        Ok(s) => {
+                            let who = from.to_string();
+                            self.pending.push(Pending { s, from, who, end, hello: [0; HELLO], len: 0 });
+                            did |= self.hellos(shard);
+                        }
+                        Err(why) => refused("replication", from, &why, false),
                     }
                 }
                 Ok(_) => {}
@@ -539,7 +561,31 @@ impl Receiver {
         let mut did = false;
         let mut i = 0;
         while let Some(p) = self.pending.get_mut(i) {
-            let gone = match (&p.s).read(&mut p.hello[p.len..]) {
+            let s = match &mut p.s {
+                Ok(s) => s,
+                Err(shaking) => {
+                    let late = Instant::now() >= p.end;
+                    let why = match shaking.ended() {
+                        None if !late => {
+                            i += 1;
+                            continue;
+                        }
+                        None => "handshake deadline".into(),
+                        Some(Err(why)) => why,
+                        Some(Ok((s, peer))) => match self.epoll.add(s.as_raw_fd(), EPOLLIN, 0) {
+                            Ok(()) => {
+                                (p.s, p.who) = (Ok(s), peer.name);
+                                continue;
+                            }
+                            Err(e) => strerror(&e),
+                        },
+                    };
+                    refused("replication", p.from, &why, false);
+                    self.pending.remove(i);
+                    continue;
+                }
+            };
+            let gone = match s.read(&mut p.hello[p.len..]) {
                 Ok(_) if p.len == HELLO => false,
                 Ok(n) => {
                     p.len += n;
@@ -567,15 +613,16 @@ impl Receiver {
             }
             did = true;
             let p = self.pending.remove(i);
+            let Ok(mut s) = p.s else { unreachable!("it said Hello") };
             match verdict {
                 Verdict::Admit => {
-                    self.about.say(format_args!("replication link from {}", p.from));
-                    self.link = Some(Link::new(p.s, self.reads));
+                    self.about.say(format_args!("replication link from {}", p.who));
+                    self.link = Some(Link::new(s, self.reads));
                     self.stats.connects += 1;
                 }
                 Verdict::Refuse(why) => {
                     let end = if self.fencing { (0, 0) } else { shard.log_end() };
-                    let _ = (&p.s).write(&self.about.answer(why, end));
+                    let _ = s.write(&self.about.answer(why, end));
                 }
                 Verdict::Later | Verdict::Close => {}
             }

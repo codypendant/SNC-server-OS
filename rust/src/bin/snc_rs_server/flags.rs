@@ -2,13 +2,15 @@
 //! status 2; a flag, default or SNC_ variable for something not built is refused by name with status NOT_BUILT.
 
 use std::ffi::OsString;
-use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
 use snc_core::lease::FIRST_BLOCK_LEASE;
+use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
+use snc_core::witness::net::{is_this_machine, resolve};
 use snc_core::{Admission, CkptConfig, Intake, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
@@ -29,7 +31,6 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--xnode-release-ms", true, "clusters"), ("--xnode-block-ms", true, "clusters"),
     ("--move-units", true, "clusters"), ("--move-unit-us", true, "clusters"),
     ("--move-unit-bytes", true, "clusters"), ("--move-window-bytes", true, "clusters"),
-    ("--tls-dir", true, "TLS"), ("--cluster-name", true, "TLS"), ("--versions", false, "TLS"),
 ];
 
 const WALK_US_MAX: u64 = 60_000_000;
@@ -41,7 +42,8 @@ const WAITING_ENV: &[(&str, &str)] =
 pub struct Flags {
     pub shards: u16,
     pub host: Ipv4Addr,
-    pub port: u16,
+    /// None: with TLS no client port is opened that was not asked for.
+    pub port: Option<u16>,
     /// 0: no admin port.
     pub admin_port: u32,
     /// None: in memory.
@@ -126,7 +128,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut f = Flags {
         shards: 0,
         host: Ipv4Addr::LOCALHOST,
-        port: 7400,
+        port: None,
         admin_port: 0,
         data_dir: None,
         audit_dir: None,
@@ -165,6 +167,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut standby_host = None;
     let mut replica = Replica {
         host: String::new(),
+        name: String::new(),
         port: 0,
         sync: true,
         timeout: Duration::from_millis(2000),
@@ -175,6 +178,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     };
     let mut accept_loss = false;
     let (mut witnesses, mut leases) = (Vec::new(), Vec::new());
+    let (mut tls_dir, mut cluster_name, mut peers) = (String::new(), String::new(), None);
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
     let mut args = args;
@@ -243,7 +247,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
             "--pending-budget" => f.pending_budget = positive(&k, &val()),
             "--host" => host = val(),
-            "--port" => f.port = leading_number(&val()) as u16,
+            "--port" => f.port = Some(leading_number(&val()) as u16),
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
             "--data-dir" => f.data_dir = Some(raw().into()).filter(|d: &PathBuf| !d.as_os_str().is_empty()),
             "--audit-dir" => audit_dir = raw().into(),
@@ -266,14 +270,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--standby" => f.standby = Some(leading_number(&val()) as u16),
             "--standby-host" => standby_host = Some(val()),
             "--seed-port" => f.seed_port = leading_number(&val()) as u16,
-            "--seed-from" => {
-                let at = val();
-                f.seed_from = Some(at.split_once('@').map_or(at.as_str(), |(_, at)| at).into())
-                    .filter(|a: &String| !a.is_empty());
+            "--tls-dir" => tls_dir = val(),
+            "--cluster-name" => cluster_name = val(),
+            "--versions" => {
+                println!("{}", tls::LIBRARY);
+                exit(0)
             }
+            "--seed-from" => f.seed_from = Some(val()).filter(|a| !named(a).1.is_empty()),
             "--replica-of" => {
-                let at = val();
-                let at = at.split_once('@').map_or(at.as_str(), |(_, at)| at);
+                let v = val();
+                let (name, at) = named(&v);
+                replica.name = name.into();
                 let (host, port) = at
                     .rsplit_once(':')
                     .filter(|(host, _)| !host.is_empty())
@@ -294,7 +301,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             }
             "--rejoin" => {
                 let usage = "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED";
-                f.rejoin = Some(rejoin(&val()).unwrap_or_else(|| refuse(usage)));
+                peers = Some(rejoin(&val()).unwrap_or_else(|| refuse(usage)));
             }
             "--resume-single-copy" => {
                 let v = val();
@@ -338,7 +345,48 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     if let Some((flag, needs)) = waiting {
         not_built(flag, needs);
     }
-    let dialed = |m: Vec<(String, u16)>| m.iter().map(|(host, port)| dialed(host, *port)).collect();
+    if tls_dir.is_empty() != cluster_name.is_empty() {
+        refuse("snc_server: --tls-dir and --cluster-name go together");
+    }
+    if tls_dir.is_empty() {
+        f.port = f.port.or(Some(7400));
+    } else {
+        let cpus = allowed_cpus().unwrap_or_default();
+        tls::init(tls_dir.as_ref(), &cluster_name, tls::MEMBER, cpus)
+            .unwrap_or_else(|why| refuse(&format!("snc_server: --tls-dir {tls_dir}: {why}")));
+        let seeded = f.standby.and(f.seed_from.as_deref());
+        if (!replica.host.is_empty() && replica.name.is_empty())
+            || seeded.is_some_and(|from| named(from).0.is_empty())
+            || peers.as_ref().is_some_and(|(_, admin, seed)| admin.name.is_empty() || seed.name.is_empty())
+        {
+            refuse("snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT");
+        }
+        crate::say(format_args!(
+            "tls: {cluster_name} as {}, certificate valid {} more days, {}",
+            tls::own_name(),
+            tls::cert_days(),
+            tls::LIBRARY
+        ));
+    }
+    let said = |r: Result<SocketAddrV4, String>, what: &str| match r {
+        Ok(at) => at.into(),
+        Err(why) => refuse(&format!("snc_server: {what}{why}")),
+    };
+    f.rejoin = peers.map(|(port, admin, seed)| {
+        let at = |m: &Member, chan| said(tls::member(&m.host, m.port, chan, &m.name), "--rejoin: ");
+        let at = (at(&admin, Chan::Admin), at(&seed, Chan::Seed));
+        Rejoin { port, admin: at.0, seed: format!("{}@{}:{}", seed.name, seed.host, seed.port) }
+    });
+    for all in [&witnesses, &leases] {
+        for (i, m) in all.iter().enumerate().filter(|(_, m)| tls::on() && !m.name.is_empty()) {
+            if all[..i].iter().any(|o: &Member| o.name == m.name) {
+                refuse(&format!("snc_server: the member name {} is given twice", m.name));
+            }
+        }
+    }
+    let watching = witnesses.iter().map(|m| m.host.clone()).collect::<Vec<_>>();
+    let dialed =
+        |all: Vec<Member>| all.iter().map(|m| said(tls::member(&m.host, m.port, Chan::Witness, &m.name), "")).collect();
     (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
@@ -406,12 +454,21 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         h.parse().unwrap_or_else(|_| refuse(&format!("snc_server: --standby-host {h} is not an IPv4 address")))
     });
     for h in [f.host, f.standby_host] {
-        if !h.is_loopback() {
+        if !tls::may_dial(h) {
             refuse(&format!(
                 "snc_server: binding {h} needs --tls-dir: without it every listener is loopback only \
                  (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
             ));
         }
+    }
+    if f.host.is_loopback()
+        && let Some(why) = waits_for(&f, &watching)
+    {
+        refuse(&format!(
+            "snc_server: {why} on another machine, but every listener binds {}: it could not reach this node. Pass \
+             --host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)",
+            f.host
+        ));
     }
     if !audit_dir.as_os_str().is_empty() {
         let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
@@ -540,41 +597,55 @@ fn uuid(v: &str) -> Option<[u8; 16]> {
     u128::from_str_radix(&h, 16).ok().filter(|&n| digits && n != 0).map(u128::to_be_bytes)
 }
 
-fn members(list: &str) -> Option<Vec<(String, u16)>> {
+/// Who, from another machine, has to reach a port of this node.
+fn waits_for(f: &Flags, witnesses: &[String]) -> Option<String> {
+    let far = |host: &str| resolve(host).is_some_and(|ip| !is_this_machine(ip));
+    let replica = f.replica.as_ref().map(|r| r.host.as_str());
+    let seed = f.seed_from.as_deref().and_then(|from| Some(named(from).1.rsplit_once(':')?.0));
+    let seed = seed.filter(|_| f.standby.is_some() && !f.standby_host_given);
+    let witness = witnesses.iter().rfind(|h| f.admin_port != 0 && far(h));
+    let watched = witness.map(|h| format!("--witness {h} polls this node's admin port"));
+    let seeds = replica.filter(|h| f.seed_port != 0 && far(h));
+    let primary = seed.filter(|h| far(h));
+    let peer = f.rejoin.as_ref().map(|r| r.admin.ip().to_string()).filter(|h| far(h));
+    watched
+        .or_else(|| seeds.map(|h| format!("--replica-of {h} fetches seeds from --seed-port")))
+        .or_else(|| primary.map(|h| format!("--seed-from {h} is the primary, which dials this standby")))
+        .or_else(|| peer.map(|h| format!("--rejoin {h} dials this node")))
+}
+
+/// `[NAME@]AT`
+fn named(v: &str) -> (&str, &str) {
+    v.split_once('@').unwrap_or(("", v))
+}
+
+struct Member {
+    name: String,
+    host: String,
+    port: u16,
+}
+
+fn members(list: &str) -> Option<Vec<Member>> {
     list.split(',')
         .map(|entry| {
-            let (name, at) = entry.split_once('@').unwrap_or(("", entry));
+            let (name, at) = named(entry);
             let (host, port) = at.rsplit_once(':')?;
             let digits = (1..=5).contains(&port.len()) && port.bytes().all(|c| c.is_ascii_digit());
             let port = port.parse().ok().filter(|&p| digits && p != 0)?;
-            (!host.is_empty() && (name.is_empty() || valid_name(name))).then(|| (host.to_string(), port))
+            let ok = !host.is_empty() && (name.is_empty() || tls::valid_name(name));
+            ok.then(|| Member { name: name.into(), host: host.into(), port })
         })
         .collect()
 }
 
-fn rejoin(v: &str) -> Option<Rejoin> {
+/// Where this node then listens, and the other one's admin and seed ports.
+fn rejoin(v: &str) -> Option<(u16, Member, Member)> {
     let one = |v: &str| members(v)?.into_iter().next();
     let (port, rest) = v.split_once(',')?;
     let (admin, seed) = rest.split_once(',')?;
-    let (port, admin, (host, seeds)) = (one(&format!("here:{port}"))?.1, one(admin)?, one(seed)?);
-    resolved(&host)?;
-    Some(Rejoin { port, admin: dialed(&admin.0, admin.1), seed: format!("{host}:{seeds}") })
-}
-
-fn resolved(host: &str) -> Option<Ipv4Addr> {
-    (host, 0).to_socket_addrs().ok()?.find_map(|a| match a {
-        SocketAddr::V4(a) => Some(*a.ip()),
-        SocketAddr::V6(_) => None,
-    })
-}
-
-fn dialed(host: &str, port: u16) -> SocketAddr {
-    let why = match resolved(host) {
-        None => "does not resolve to an IPv4 address",
-        Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
-        Some(ip) => return (ip, port).into(),
-    };
-    refuse(&format!("snc_server: {host}:{port}: {why}"));
+    let (port, admin, seed) = (one(&format!("here:{port}"))?.port, one(admin)?, one(seed)?);
+    (seed.host.as_str(), 0).to_socket_addrs().ok()?.find(SocketAddr::is_ipv4)?;
+    Some((port, admin, seed))
 }
 
 /// The CPUs this process may run on. Not `available_parallelism`, which a CPU quota also narrows.
@@ -584,8 +655,4 @@ fn default_shards() -> i64 {
         eprintln!("snc_server: cannot read this process's CPUs ({e}); {n} shards, one per online CPU");
         n as i64
     })
-}
-
-fn valid_name(n: &str) -> bool {
-    n.len() <= 63 && n.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_'))
 }

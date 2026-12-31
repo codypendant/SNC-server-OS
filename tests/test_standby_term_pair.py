@@ -162,7 +162,9 @@ def unanswered(*args):
 
 
 def waiting(pr, i):
-    return int(th.fields(th.ask(pr.adm[i], "STATUS", 3)[0])["writes_waiting"]) > 0
+    """For the other node: on node i's disk it is, so that a kill leaves it there."""
+    g = th.fields(th.ask(pr.adm[i], "GAUGES", 3)[0])
+    return any(g[f"s{s}.waiters_now"] != "0" and g[f"s{s}.wal_undurable"] == "0" for s in (0, 1))
 
 
 def no_witness():

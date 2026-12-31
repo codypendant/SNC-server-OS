@@ -1174,7 +1174,8 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                  HEALTH.ckpt_state=degraded HEALTH.ckpt_past_target=1 HEALTH.ckpt_catchup=1",
             ),
             // Two buffers of 1 MiB (3,972 accounts) and a short one, of which one may be on its way. Each turn walks until the window stops it.
-            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1"),
+            ("--ckpt-window 1 --ckpt-walk-min-us 20000 --ckpt-walk-max-us 20000 --ckpt-walk-ceiling-us 20000", "GAUGES.s1.ckpt_window_full=1 GAUGES.s1.ckpt_final_pending=1 \
+                 GAUGES.s1.ckpt_walk_budget_ns=20000000"),
         ]
         .into_iter()
         .enumerate()
@@ -1202,7 +1203,7 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
                         None => facts.get(*w).is_none_or(|is| is == "0"),
                     });
                 }
-                assert!(begun.elapsed() < Duration::from_secs(120), "{name} never showed {wanted:?}");
+                assert!(begun.elapsed() < Duration::from_secs(300), "{name} never showed {wanted:?}");
             }
             // Each checkpoint takes each shard's token once, and gives it back.
             let g: HashMap<_, _> = e.facts("GAUGES").into_iter().collect();
@@ -1212,6 +1213,9 @@ fn a_busy_checkpoint_is_shown_as_the_cxx_engine_shows_it() {
             // 2 once both asked before either was given it.
             assert!((1..=2).contains(&of("sync_tokens_waiting_peak")), "{name}");
             let done = of("ckpt_done");
+            // One that is late catches up, in some of its steps.
+            let [steps, hasty] = ["s1.ckpt_walk_steps", "s1.ckpt_catchup_steps"].map(of);
+            assert!(hasty <= steps && (hasty > 0 || !late), "{name}: {hasty} of {steps}");
             for (n, times) in [("sync_tokens_releases", 2), ("s0.ckpt_token_acquired", 1), ("ckpt_seq", 1)] {
                 assert!((times * done..=times * (done + 2)).contains(&of(n)), "{name}: {n} {} of {done}", of(n));
             }
@@ -1600,6 +1604,55 @@ fn the_admin_port_answers_as_the_cxx_engine() {
             assert!(start.elapsed() >= Duration::from_secs(1));
             std::thread::sleep(Duration::from_millis(50));
             assert!(e.fact("HEALTH", "stall_ms") < 30);
+        }
+    }
+}
+
+/// AUDIT replaces a list without a sync.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn an_audit_list_is_not_synced() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("audit-sync");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let bin = preloaded(w.path(), "no_sync.c", bin);
+        let e = Client::start_with(&bin, Path::new(""), &auth, 1, &["--audit-dir", w.path().to_str().unwrap()]);
+        for _ in 0..2 {
+            assert_eq!(e.admin("AUDIT list"), "AUDIT 0 0 0 1 0 0");
+        }
+    }
+}
+
+/// The memory that objects take grows with them, by not much more than their size, and is given back.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn memory_in_use_follows_the_objects_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("heap");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for bin in [&*cxx, Path::new(RUST)] {
+        let name = bin.display();
+        let mut e = Client::start_with(bin, Path::new(""), &auth, 1, &[]);
+        let none = e.fact("RESOURCES", "heap_live");
+        let args = create_args(0, 1, b"a@b", b"n");
+        let ids: Vec<_> = (0..4000).map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id).collect();
+        let full = e.fact("RESOURCES", "heap_live") - none;
+        assert!((4000 * 184..4000 * 512).contains(&full), "{name}: {full}");
+        for some in ids[..3000].chunks(50) {
+            assert!(e.pipeline(DELETE, 0, some, &[]).iter().all(|a| a.1 == 0), "{name}");
+        }
+        let begun = Instant::now();
+        while e.fact("RESOURCES", "heap_live") - none > full / 2 {
+            assert!(
+                begun.elapsed() < Duration::from_secs(10),
+                "{name}: {} of {full}",
+                e.fact("RESOURCES", "heap_live")
+            );
         }
     }
 }

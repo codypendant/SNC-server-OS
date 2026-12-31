@@ -179,7 +179,7 @@ fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
         }
         say(format_args!("rejoin: the other node is primary; old data moved to {aside}"));
     }
-    say(format_args!("rejoin: starting as its standby, seeded from {}", to.seed));
+    say(format_args!("rejoin: starting as its standby, seeded from {}", to.seed.rsplit('@').next().unwrap()));
     flags.space_uuid = Some(space);
     flags.standby = Some(to.port);
     flags.seed_from = Some(to.seed);

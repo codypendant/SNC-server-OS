@@ -314,7 +314,10 @@ def case_short(work, auth):
     assert pl.waits(s) and not ready(), ready()
     n.s.close()
     time.sleep(1)
-    n = p.fresh(next_lsn=last + 1, crc=n.log[-1][1])
+    tail = n.log[-1][1]
+    n = p.fresh(next_lsn=last + 1, crc=tail)
+    while pl.waits(s, 2):  # nobody answers its pings here: on a slow machine it may dial once more
+        n = p.fresh(next_lsn=last + 1, crc=tail)
     assert pl.answered(s)[0] == OK
     time.sleep(0.4)
     assert not ready(), ready()

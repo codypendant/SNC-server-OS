@@ -26,6 +26,7 @@ mod session;
 mod shard;
 mod space;
 mod sys;
+pub mod tls;
 #[doc(hidden)]
 pub mod trace;
 mod types;

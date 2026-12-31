@@ -158,6 +158,7 @@ if(PYTHON3)
     add_test(NAME ${t}_tls COMMAND ${CMAKE_SOURCE_DIR}/tests/tls_variant.sh $<TARGET_FILE:${t}>)
   endforeach()
   add_test(NAME test_port_auth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_tls_edges COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_tls_edges.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_admin COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_admin.py
            ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_client COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_client.py

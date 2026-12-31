@@ -501,7 +501,7 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         let asked = Arc::new(AtomicU64::new(0));
         let count = Arc::clone(&asked);
         thread::spawn(move || {
-            for mut c in standby.incoming().map(Result::unwrap) {
+            for mut c in standby.incoming().map(|c| c.unwrap().into()) {
                 let _ = read_line(&mut c, TIMEOUT);
                 let _ = write_line(&mut c, format!("role=s uuid=aa term={term} {proven}").as_bytes());
                 count.fetch_add(1, SeqCst);
@@ -810,7 +810,7 @@ fn placement_requests_answer_alike() {
     });
     assert_eq!(got.each_ref().map(|(l, c)| (*l, c.as_str())), expected);
     for w in &both {
-        let mut silent = TcpStream::connect(w.at).unwrap();
+        let mut silent = TcpStream::connect(w.at).unwrap().into();
         assert_eq!(read_line(&mut silent, TIMEOUT).unwrap(), b"NO bad request", "a request that never comes");
     }
 }

@@ -53,17 +53,23 @@ fn main() {
     } else {
         String::new()
     };
-    say(format_args!("snc_server: listening on {host}, loopback only (--host){standby_at}"));
+    let reach = match host {
+        h if h.is_loopback() => ", loopback only",
+        h if h.is_unspecified() => ", every interface",
+        _ => "",
+    };
+    say(format_args!("snc_server: listening on {host}{reach} (--host){standby_at}"));
     // Before any thread starts, so each inherits it.
     block_stop_signals();
     // The ports come before the directory: a start that cannot have them makes nothing.
     let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
-    let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners = ports.iter().map(|&p| {
-        TcpListener::bind((host, p)).unwrap_or_else(|e| match e.raw_os_error() {
+    let listeners = (0..flags.shards).map(|s| {
+        let p = port?.wrapping_add(s);
+        let l = TcpListener::bind((host, p)).unwrap_or_else(|e| match e.raw_os_error() {
             Some(23 | 24 | 105) => die("socket", e), // ENFILE, EMFILE, ENOBUFS: only the socket call says so
             _ => die(&format!("bind {host}:{p}"), e),
-        })
+        });
+        Some(l)
     });
     let conns: Vec<Conns> = listeners
         .zip(&wakers)
@@ -134,8 +140,9 @@ fn main() {
         let why = if remapped { " (shard count changed)" } else { "" };
         say(format_args!("recovery: checkpoint before serving{why} in {:.2}s", took.as_secs_f64()));
     }
+    let ports = port.map_or("none".into(), |p| format!("{p}-{}", u32::from(p) + u32::from(flags.shards) - 1));
     eprintln!(
-        "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
+        "snc_rs_server: ports {ports} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shards.iter().map(|s| s.objects().count()).sum::<usize>(),
         shards.iter().filter_map(Shard::wal).map(|w| w.durable_lsn()).max().unwrap_or(0),
         shards.iter().map(Shard::torn_tails).sum::<u64>(),
@@ -143,9 +150,8 @@ fn main() {
     );
     let uuid: String = shards[0].space_uuid().iter().map(|b| format!("{b:02x}")).collect();
     say(format_args!(
-        "snc_server shards={} ports {port}-{} durability={} mint_local={}",
+        "snc_server shards={} ports {ports} durability={} mint_local={}",
         shards.len(),
-        u32::from(port) + shards.len() as u32 - 1,
         if dir.is_some() { "DURABLE (WAL, fdatasync)" } else { "none (in memory)" },
         u8::from(flags.mint_local)
     ));
@@ -209,7 +215,8 @@ fn main() {
         let what = admin::Role { copies, primary: replica.is_some() };
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress.clone());
-        admin::start(listener, admin::Node::new(uuid.clone(), shared, orders.clone(), what, audit, debug, flags.keep))
+        let node = admin::Node::new(uuid.clone(), shared, orders.clone(), what, audit, debug, flags.keep);
+        admin::start(listener, node).unwrap_or_else(|e| die("the admin port", e))
     });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
