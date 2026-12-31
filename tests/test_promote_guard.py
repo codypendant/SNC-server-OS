@@ -77,7 +77,8 @@ def g1():
         assert pr.nodes[1].wait_for(r"promote refused: SIGUSR1 without an accepted PROMOTE request", 10), \
             pr.nodes[1].text()
         for line, want in (("PROMOTE", "NO PROMOTE <term>"), (f"PROMOTE 0 {pr.uuid}", "NO term"),
-                           (f"PROMOTE 2 {pr.uuid}", "NO term"), ("PROMOTE FORCE 0", "NO term")):
+                           (f"PROMOTE 2 {pr.uuid}", "NO term"), ("PROMOTE FORCE 0", "NO term"),
+                           ("PROMOTE FORCE +1", "NO PROMOTE <term>"), ("PROMOTE FORCE " + "1".zfill(21), "NO PROMOTE <term>")):
             r = th.ask(pr.adm[1], line)[0]
             assert r.startswith(want), (line, r)
         assert th.ask(pr.adm[1], "PROMOTE FORCE 1")[0] == "OK"

@@ -183,6 +183,7 @@ def no_witness():
         oid = fc.create_here(pr.cli[0])
         assert fc.deposit(pr.cli[0], oid, 1) == fc.OK
         kill(pr.nodes[0])
+        assert th.ask(pr.adm[1], "PROMOTE FORCE 1", 3)[0] == "NO unknown request"
         assert th.ask(pr.adm[1], "PROMOTE", 3)[0] == "OK"
         until("node 1 promoted", lambda: status(pr, 1)["role"] == "p")
         standby(pr, 0)
