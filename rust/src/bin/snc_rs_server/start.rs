@@ -3,6 +3,7 @@
 //! docs/LEGACY_ROLE.md). The exit statuses tell a supervisor which way a refused start went.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::exit;
@@ -13,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use snc_core::lease::ask;
 use snc_core::wal::strerror;
-use snc_core::{Adopt, Config, Probe, hold, read_superblock};
+use snc_core::{Adopt, Config, OpenError, Probe, hold, lock, read_superblock};
 
 use crate::flags::{Flags, Rejoin, Role};
 use crate::witnesses::{Named, Witnesses};
@@ -93,6 +94,12 @@ fn peer(at: &SocketAddr) -> Option<Peer> {
 /// behind or another, and it becomes that one's standby, seeded from it.
 fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
     let dir = flags.data_dir.as_deref();
+    // Until it is moved: a server that runs in it would go on under the old name.
+    let _held = dir.and_then(|d| match lock(d) {
+        Ok(held) => Some(held),
+        Err(OpenError::Io(e)) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => refuse(e, dir),
+    });
     let own = dir.map_or(Ok(None), read_superblock).unwrap_or_else(|e| refuse(e, dir));
     let space = match (own, flags.space_uuid) {
         (Some(sb), Some(given)) if given != sb.uuid => {
