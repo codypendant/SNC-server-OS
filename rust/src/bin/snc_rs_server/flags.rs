@@ -246,7 +246,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--replica-of" => {
                 let at = val();
                 let at = at.split_once('@').map_or(at.as_str(), |(_, at)| at);
-                let (host, port) = at.rsplit_once(':').unwrap_or_else(|| refuse("--replica-of takes [NAME@]HOST:PORT"));
+                let (host, port) = at
+                    .rsplit_once(':')
+                    .filter(|(host, _)| !host.is_empty())
+                    .unwrap_or_else(|| refuse("--replica-of takes [NAME@]HOST:PORT"));
                 (replica.host, replica.port) = (host.into(), leading_number(port) as u16);
             }
             "--async-replica" => replica.sync = false,
@@ -302,6 +305,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         refuse("snc_server: --standby needs --data-dir: in memory it would take nothing from a primary, and serve");
     }
     if !replica.host.is_empty() {
+        if f.data_dir.is_none() {
+            refuse("snc_server: --replica-of needs --data-dir: in memory it would serve without its standby");
+        }
         if !replica.sync || !replica.timeout.is_zero() {
             if !accept_loss {
                 refuse(
@@ -317,7 +323,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         if f.standby.is_some() {
             not_built("--standby with --replica-of", "promotion");
         }
-        f.replica = f.data_dir.is_some().then_some(replica);
+        f.replica = Some(replica);
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
