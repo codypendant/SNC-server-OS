@@ -130,7 +130,7 @@ jobs:
   pair:
     name: rust and C++ as a pair
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: rust
@@ -149,6 +149,15 @@ jobs:
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
             cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed --test takeover -- --ignored
+      - name: Failover and restarts, a C++ and a Rust node that change their engine at every start
+        working-directory: .
+        run: |
+          for first in cxx rs; do
+            rust/tests/server_build.sh build "build-$first" $first turns
+            for t in restart_yield promote_guard proven standby_term_pair primary_lease backup_restore async_failover; do
+              rust/tests/own_net.sh python3 tests/test_$t.py "build-$first"
+            done
+          done
 
   ring-loom:
     name: ring under every interleaving (loom, test only)
