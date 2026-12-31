@@ -444,8 +444,10 @@ def case_regressed(work, auth):
 def case_leave(work, auth):
     """Two copies need a standby that let it serve in the last 0.9 s, by its answer to a ping."""
     p = Primary(work, auth, *WAITS)
-    n = p.linked()
+    was = end_of_log(p)
     s = p.ask(OPEN)
+    fc.wait(lambda: end_of_log(p) > was, "it is on the disk")
+    n = p.linked()  # a link that had shown everything once would stay good enough
     n.until(end_of_log(p), ack=False)
     while (f := n.frame())[0] != PING:
         pass
