@@ -163,17 +163,15 @@ def k3_promote():
     pr = th.Pair(extra=("--checkpoint-s", "1"))
     res = {"name": "k3_promote"}
     try:
-        n0, n1 = pr.nodes
+        n1 = pr.nodes[1]
         pr.load = th.Load(pr.to0_cli, pr.work)
         assert wait_until(lambda: len(pr.load.acked) >= 3, 30), "no load before the fault"
         hold(pr.adm[1], "commit", True)
         assert wait_until(lambda: at_commit(pr.adm[1]), 30), n1.text()
         pr.load.stop()
-        n0.signal(signal.SIGKILL)
         # The witnesses choose node 1; its promotion waits for the held checkpoint.
-        st = wait_until(lambda: (lambda x: x if x and x[2] == 1 else None)(pr.state()), 30)
-        assert st, f"the witnesses never chose node 1: {pr.state()}"
-        res["state_while_held"] = st
+        assert th.fail_over(pr, "kill", held=True)[0], f"the witnesses never chose node 1: {pr.state()}"
+        res["state_while_held"] = pr.state()
         time.sleep(2)  # the promotion asked for and waiting
         r, _ = th.ask(pr.adm[1], "HEALTH", 1.0)
         res["role_while_held"] = th.fields(r).get("role")
