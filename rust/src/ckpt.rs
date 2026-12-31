@@ -4,9 +4,9 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +15,8 @@ use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
 use crate::part::{PartFile, SyncTokens};
+use crate::promote::Order;
+use crate::replica::Line;
 use crate::seed::{Kept, Seeds};
 use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
@@ -232,6 +234,11 @@ pub struct Progress {
     /// What the standby that is linked has shown to hold; 0 without one.
     pub(crate) held: Vec<AtomicU64>,
     pub(crate) seeds: Seeds,
+    /// The space's, for the other node and the admin port. Each shard has its own copy, which changes first.
+    pub term: AtomicU64,
+    pub standby: AtomicBool,
+    /// The lease block it holds.
+    pub block: Mutex<(u64, u64)>,
     /// This primary was replaced.
     pub fenced: AtomicBool,
     /// Shards whose standby has not yet shown to hold what this start recovered.
@@ -247,6 +254,12 @@ impl Progress {
         let (keep, held) = (of_each(u64::MAX), of_each(0));
         let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
         Progress { start_lsn, keep, held, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+    }
+
+    pub(crate) fn is(&self, term: u64, standby: bool, block: (u64, u64)) {
+        self.term.store(term, Relaxed);
+        self.standby.store(standby, Relaxed);
+        *self.block.lock().unwrap() = block;
     }
 
     fn began(&self, seq: u64, at: u64) {
@@ -329,14 +342,17 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
     reclaim(dir, sb, &parts, &Kept::default()).map(drop)
 }
 
-/// Takes the checkpoints of a space that is open: the one writer of its superblock.
+/// Takes the checkpoints of a space that is open, and changes its role: the one writer of its superblock.
 pub struct Checkpointer {
-    dir: PathBuf,
-    sb: Superblock,
-    shards: u16,
+    pub(crate) dir: PathBuf,
+    pub(crate) sb: Superblock,
+    pub(crate) shards: u16,
     epoch: u32,
     lock: Arc<File>,
-    progress: Arc<Progress>,
+    pub(crate) progress: Arc<Progress>,
+    pub(crate) line: Arc<Line>,
+    /// What `orders` were given; for the thread that takes the checkpoints.
+    pub asked: Option<Receiver<Order>>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
     /// Whether the start changed the number of shards.
@@ -349,9 +365,20 @@ impl Checkpointer {
         sb: Superblock,
         (shards, epoch): (u16, u32),
         lock: Arc<File>,
-        progress: Arc<Progress>,
+        (progress, line): (Arc<Progress>, Arc<Line>),
     ) -> Checkpointer {
-        Checkpointer { dir: dir.to_owned(), sb, shards, epoch, lock, progress, first: None, remapped: false }
+        Checkpointer {
+            dir: dir.to_owned(),
+            sb,
+            shards,
+            epoch,
+            lock,
+            progress,
+            line,
+            asked: None,
+            first: None,
+            remapped: false,
+        }
     }
 
     /// `begin` has every shard begin its part (`Shard::begin_checkpoint`). Returns once the checkpoint is the space's, with

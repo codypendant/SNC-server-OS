@@ -260,9 +260,7 @@ impl Worker<'_> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
         board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
-        if let Some(fd) = s.shard.link_fd() {
-            conns.watch(fd)?;
-        }
+        let mut watched = [None; 2];
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -279,6 +277,12 @@ impl Worker<'_> {
                 board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
                 published = Instant::now();
                 cost = published - now;
+            }
+            if sleep && s.shard.link_fds() != watched {
+                for (fd, was) in s.shard.link_fds().into_iter().zip(&mut watched).filter(|(fd, was)| fd != *was) {
+                    fd.map_or(Ok(()), |fd| conns.watch(fd))?;
+                    *was = fd;
+                }
             }
             let wait = if sleep {
                 board.asleep();
@@ -538,10 +542,14 @@ impl State {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
-        if self.shard.is_standby() && matches!(kind, EXEC | CREATE | DELETE | OPEN) {
+        let refused = self.shard.standby_refuses(kind == EXEC && is_read(what));
+        // Another shard has its own link, and its own leave to read.
+        if let Some(why) =
+            refused.filter(|&why| matches!(kind, EXEC | CREATE | DELETE | OPEN) && (here || why == Status::Standby))
+        {
             to.forwarded = !here && kind != OPEN && (kind != CREATE || !target.is_null());
             let id = if matches!(kind, EXEC | DELETE) { target } else { ObjectId::NULL };
-            return Some(self.refusal(to, Status::Standby, id, out));
+            return Some(self.refusal(to, why, id, out));
         }
         let read = kind == EXEC && here && is_read(what);
         if matches!(kind, EXEC | CREATE | DELETE) && !read && self.shard.crowded() {
@@ -684,6 +692,11 @@ impl State {
 
     /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
     fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
+        // One that another shard sent: a promotion does not reach all at once.
+        if let Some(why) = self.shard.standby_refuses(c.kind == EXEC && is_read(c.op)) {
+            let why = if c.kind == INDEX && self.shard.fenced() { Status::Fenced } else { why };
+            return self.refusal(to, why, if c.kind == CREATE { ObjectId::NULL } else { c.id }, out);
+        }
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),

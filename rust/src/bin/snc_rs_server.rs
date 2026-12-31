@@ -13,16 +13,16 @@ use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Config, OpenError, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog,
-    wait_stop_signal,
+    Checkpointer, Config, OpenError, Order, Replica, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover,
+    set_backlog, wait_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
 mod admin;
 #[path = "snc_rs_server/audit.rs"]
 mod audit;
-#[path = "snc_rs_server/checkpoints.rs"]
-mod checkpoints;
+#[path = "snc_rs_server/control.rs"]
+mod control;
 #[path = "snc_rs_server/flags.rs"]
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
@@ -30,7 +30,7 @@ mod gauges;
 #[path = "snc_rs_server/worker.rs"]
 mod worker;
 
-use checkpoints::{Periodic, Timed};
+use control::{Control, Desks, Timed};
 
 fn main() {
     // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
@@ -160,10 +160,10 @@ fn main() {
         };
         say(format_args!("space uuid {uuid}{role}"));
         for (s, l) in shards.iter_mut().zip(links) {
-            s.listen(l).unwrap_or_else(|e| die("the replication listener", e));
+            s.listen(l, flags.standby_reads).unwrap_or_else(|e| die("the replication listener", e));
         }
     }
-    let (leases, term, progress) = (shards[0].lease_block(), shards[0].term(), shards[0].progress().clone());
+    let progress = shards[0].progress().clone();
     let cfg = worker::Config {
         mint_local: flags.mint_local,
         group_commit: flags.group_commit,
@@ -174,6 +174,7 @@ fn main() {
     let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
     let desks: Arc<[_]> = desks.into();
     let timed = Arc::new(Timed::default());
+    let orders = checkpointer.as_ref().map(Checkpointer::orders);
     let admin = (flags.admin_port != 0).then(|| {
         let at = flags.admin_port as u16;
         let listener =
@@ -186,10 +187,10 @@ fn main() {
             Some(r) if r.sync && r.timeout.is_zero() => 2,
             _ => 1,
         };
-        let what = admin::Role { copies, standby: standby.is_some(), primary: replica.is_some() };
+        let what = admin::Role { copies, primary: replica.is_some() };
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress);
-        admin::start(listener, admin::Node::new((uuid, term), leases, shared, what, audit, debug, flags.keep))
+        admin::start(listener, admin::Node::new(uuid, shared, orders.clone(), what, audit, debug, flags.keep))
     });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
@@ -202,12 +203,15 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
-        let periodic = checkpointer
-            .zip(flags.checkpoint)
-            .map(|(c, every)| Periodic::start(c, every, flags.session_ttl_s, desks, timed));
-        wait_stop_signal();
-        if let Some(p) = periodic {
-            p.stop();
+        let control = checkpointer.map(|ckpt| {
+            let (every, session_ttl_s, desks) = (flags.checkpoint, flags.session_ttl_s, Desks(desks));
+            Control { ckpt, every, session_ttl_s, desks, timed, leases, replica }.start()
+        });
+        while wait_signal() {
+            let _ = orders.as_ref().map(|to| to.send(Order::Promote));
+        }
+        if let Some(c) = control {
+            c.stop();
         }
         if let Some(node) = admin {
             node.stop();

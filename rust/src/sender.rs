@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use crate::conn::Waker;
 use crate::id::le64;
-use crate::replica::{AUTHORITY, About, HEADER, HELLO, HISTORY, MAGIC, PING, RECORDS, TERM, u32_at, waits};
+use crate::replica::{
+    AUTHORITY, About, HEADER, HELLO, HISTORY, LEASE as LENT, MAGIC, PING, RECORDS, TERM, u32_at, waits,
+};
 use crate::sys::{EPOLLIN, EPOLLOUT, Epoll, boot_ns, pin_to, set_nice};
 use crate::wal::{self, Chunk};
 
@@ -100,6 +102,8 @@ pub(crate) struct Sender {
     down_since: Option<u64>,
     /// Until when the standby lets no other primary serve.
     lease_until: u64,
+    lends: bool,
+    lent_until: u64,
     pace: Pace,
 }
 
@@ -141,6 +145,8 @@ struct Link {
     acked: u64,
     /// What it says it holds, until the disk shows that its last record is ours.
     claims: Option<u64>,
+    /// The last record of the log when the link came up: OKs for these did not wait for this standby.
+    before: u64,
     /// The last record of the frames begun, and of those of which something went out.
     sent: u64,
     owed: u64,
@@ -151,6 +157,8 @@ struct Link {
     ping_at: u64,
     ping_sent: u64,
     ping_acked: u64,
+    /// The time in the standby's last request to serve reads, until it is answered.
+    asked: u64,
     watched: u32,
     /// The rate allows nothing more for now.
     paced: bool,
@@ -384,6 +392,7 @@ impl Link {
             have: 0,
             acked: 0,
             claims: None,
+            before: 0,
             sent: 0,
             owed: 0,
             out: None,
@@ -392,6 +401,7 @@ impl Link {
             ping_at: now,
             ping_sent: 0,
             ping_acked: 0,
+            asked: 0,
             watched: EPOLLIN,
             paced: false,
         }
@@ -402,15 +412,16 @@ impl Link {
         self.acked = self.acked.max(self.claims.take().unwrap_or(0));
     }
 
-    /// Takes in the acknowledgements that are here. The latest ping answered for the first time, else 0.
-    fn hear(&mut self) -> Result<u64, NoLink> {
-        let mut pinged = 0;
+    /// Takes in the acknowledgements that are here: the latest ping answered for the first time, and how long the standby
+    /// asks to serve reads, else 0.
+    fn hear(&mut self) -> Result<(u64, u64), NoLink> {
+        let (mut pinged, mut reads) = (0, 0);
         loop {
             match (&self.s).read(&mut self.input[self.have..]) {
                 Ok(0) => return Err(NoLink::Gone),
                 Ok(n) => self.have += n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if waits(&e) => return Ok(pinged),
+                Err(e) if waits(&e) => return Ok((pinged, reads)),
                 Err(_) => return Err(NoLink::Gone),
             }
             let whole = self.have / ANSWER * ANSWER;
@@ -420,6 +431,9 @@ impl Link {
                     self.acked = self.acked.max(le64(a));
                 }
                 pinged = pinged.max(le64(&a[24..]));
+                if le64(&a[8..]) != 0 {
+                    (self.asked, reads) = (self.asked.max(le64(&a[8..])), reads.max(le64(&a[16..])));
+                }
             }
             if pinged <= self.ping_acked {
                 pinged = 0;
@@ -474,6 +488,8 @@ impl Sender {
             fenced: false,
             down_since: None,
             lease_until: 0,
+            lends: false,
+            lent_until: 0,
             pace: Pace { rate: to.catchup, ..Pace::default() },
             to,
         })
@@ -497,6 +513,16 @@ impl Sender {
 
     pub fn lease_until(&self) -> u64 {
         self.lease_until
+    }
+
+    /// Whether what this node acknowledges waits for the standby, so that this one may serve reads.
+    pub fn lend(&mut self, yes: bool) {
+        self.lends = yes;
+    }
+
+    /// Until when the standby was last let serve reads.
+    pub fn lent_until(&self) -> u64 {
+        self.lent_until
     }
 
     pub fn kept_bytes(&self) -> u64 {
@@ -719,7 +745,7 @@ impl Sender {
         if next > self.next {
             return Err(NoLink::Diverged(Some(self.next - 1)));
         }
-        (l.sent, l.claims) = (tail, Some(tail));
+        (l.sent, l.claims, l.before) = (tail, Some(tail), self.next - 1);
         if tail != 0 && crc != 0 {
             if tail < self.first() {
                 self.read(l, self.first(), crc);
@@ -748,9 +774,14 @@ impl Sender {
     }
 
     fn serve(&mut self, l: &mut Link, now: u64, readable: bool) -> Result<bool, NoLink> {
-        let (before, mut pinged) = (l.acked, 0);
+        let (before, mut pinged, mut reads) = (l.acked, 0, 0);
         if readable {
-            pinged = l.hear()?;
+            (pinged, reads) = l.hear()?;
+        }
+        if !self.lends || l.acked < l.before {
+            l.asked = 0;
+        } else if reads != 0 {
+            self.lent_until = self.lent_until.max(boot_ns().saturating_add(reads));
         }
         if pinged != 0 {
             l.ping_acked = pinged;
@@ -827,6 +858,9 @@ impl Sender {
         if now >= l.ping_at {
             (l.ping_sent, l.ping_at) = (now, now + PING_EVERY);
             return out(Arc::new(header(0, PING, now, 0)), 0, false);
+        }
+        if l.asked != 0 {
+            return out(Arc::new(header(0, LENT, take(&mut l.asked), 0)), 0, false);
         }
         if let Some(r) = &l.job {
             match r.0.next() {

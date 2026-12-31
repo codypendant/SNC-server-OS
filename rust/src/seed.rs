@@ -120,27 +120,22 @@ fn timeouts(s: &TcpStream, t: Duration) -> io::Result<()> {
 }
 
 /// Serves the node's checkpoints on `at`, one standby after another.
-pub(crate) fn serve(
-    at: SocketAddrV4,
-    dir: &Path,
-    line: Arc<Line>,
-    progress: Arc<Progress>,
-    standby: bool,
-) -> Result<(), OpenError> {
+pub(crate) fn serve(at: SocketAddrV4, dir: &Path, line: Arc<Line>, progress: Arc<Progress>) -> Result<(), OpenError> {
     let refused = |_| OpenError::Unsupported(format!("cannot listen for seeds on {at}"));
     let listener = TcpListener::bind(at).map_err(refused)?;
     progress.seeds.lock().log.resize(progress.keep.len(), 0);
     let dir = dir.to_owned();
     let run = move || {
         for s in listener.incoming().flatten() {
-            let _ = answer(s, &dir, &line, &progress.seeds, standby);
+            let _ = answer(s, &dir, &line, &progress);
         }
     };
     thread::Builder::new().name("seed".into()).spawn(run)?;
     Ok(())
 }
 
-fn answer(mut s: TcpStream, dir: &Path, line: &Line, seeds: &Seeds, standby: bool) -> io::Result<()> {
+fn answer(mut s: TcpStream, dir: &Path, line: &Line, progress: &Progress) -> io::Result<()> {
+    let seeds = &progress.seeds;
     timeouts(&s, REQUEST_IN)?;
     let mut r = [0; REQUEST];
     s.read_exact(&mut r[..8])?;
@@ -149,7 +144,7 @@ fn answer(mut s: TcpStream, dir: &Path, line: &Line, seeds: &Seeds, standby: boo
     }
     s.read_exact(&mut r[8..])?;
     timeouts(&s, PATIENCE)?;
-    let (why, sb) = seeds.begin(dir, &r[8..24], le64(&r[24..]), line, standby);
+    let (why, sb) = seeds.begin(dir, &r[8..24], le64(&r[24..]), line, progress.standby.load(Relaxed));
     let head = |files: u32| {
         [
             &MAGIC[..],

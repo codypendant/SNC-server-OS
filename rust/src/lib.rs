@@ -16,6 +16,7 @@ pub mod lease;
 mod node;
 pub mod pacer;
 mod part;
+mod promote;
 mod replica;
 pub mod ring;
 mod seed;
@@ -43,6 +44,7 @@ pub use index::MAX_KEY;
 #[doc(hidden)]
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
+pub use promote::{Order, Team};
 pub use replica::LinkStats;
 pub use sender::Replica;
 #[doc(hidden)]
@@ -60,7 +62,7 @@ pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
 #[doc(hidden)]
-pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
+pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_signal};
 pub use types::Status;
 pub use types::{is_index, is_mutation, is_read};
 #[doc(hidden)]

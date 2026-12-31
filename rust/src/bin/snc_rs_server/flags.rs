@@ -22,7 +22,7 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--adopt-role", true, "legacy directories"),
     ("--debug-barrier", true, "debug hooks"),
-    ("--report-ms", true, "reports"), ("--standby-reads", true, "standby reads"),
+    ("--report-ms", true, "reports"),
     ("--rejoin", true, "seeding"),
     ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
     ("--resume-single-copy", true, "witnesses"),
@@ -70,6 +70,8 @@ pub struct Flags {
     pub seed_port: u16,
     /// HOST:PORT that an empty directory is seeded from.
     pub seed_from: Option<String>,
+    /// How long each leave to serve reads is that a standby asks for; 0: it serves none.
+    pub standby_reads: Duration,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
     /// How long a record waits for others before its flush.
@@ -121,6 +123,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         replica: None,
         seed_port: 0,
         seed_from: None,
+        standby_reads: Duration::ZERO,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
@@ -257,6 +260,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--replica-timeout-ms" => {
                 replica.timeout = Duration::from_millis((leading_number(&val()) as u32).into());
             }
+            "--standby-reads" => f.standby_reads = Duration::from_millis((leading_number(&val()) as u32).into()),
             "--replica-retain-mib" => replica.retain = (leading_number(&val()) as u64) << 20,
             "--catchup-mib-s" => replica.catchup = (leading_float(&val()) * f64::from(1 << 20)) as u64,
             "--leases" => {
@@ -319,9 +323,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             crate::say(format_args!(
                 "replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)"
             ));
-        }
-        if f.standby.is_some() {
-            not_built("--standby with --replica-of", "promotion");
         }
         f.replica = Some(replica);
     }

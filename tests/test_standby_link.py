@@ -27,6 +27,7 @@ HISTORY = bytes(range(17, 33))
 PING, LEASE, PROVEN = 2, 1, 3
 CREATE, UPDATE, DELETE = 1, 2, 3
 ACCOUNT = 256
+E_STANDBY = 11
 nodes = []
 
 
@@ -37,8 +38,8 @@ def slot_crc(shards):
     return c ^ 0xFFFFFFFF
 
 
-def oid(n):
-    return struct.pack("<QQ", 1 << 56 | 1 << 33, n)
+def oid(n, lease=1 << 33):
+    return struct.pack("<QQ", 1 << 56 | lease, n)
 
 
 def slot(o):
@@ -210,6 +211,17 @@ def store_term(d, term):
                 b[12:16] = struct.pack("<I", fc.crc32c(bytes(b)))
                 f.seek(at)
                 f.write(b)
+
+
+def stored_term(d):
+    terms = []
+    for at in (0, fc.SB_SPACING):
+        with open(f"{d}/superblock.b", "rb") as f:
+            f.seek(at)
+            b = f.read(fc.SB_SLOT)
+        if b[:8] == b"SNCSUPR1":
+            terms.append(struct.unpack_from("<Q", b, 56)[0])
+    return max(terms)
 
 
 def case_term(work, auth):
@@ -515,9 +527,9 @@ def case_unread(work, auth):
             if f[1].endswith(f":{n.link:04X}") and f[2].endswith(f":{s.getsockname()[1]:04X}"):
                 return int(f[4].split(":")[0], 16)
 
-    full = -1
-    while waiting() != full:
-        full = waiting()
+    full = [-1, 0, 1]
+    while len(set(full)) > 1:  # once alone may be a standby that got no CPU
+        full = [*full[1:], waiting()]
         ask(5000)
     since = asked
     ask(5000)
@@ -566,6 +578,253 @@ def case_clients(work, auth):
     assert n.ask("AUDIT") == "AUDIT 0 0 0 1 0 0", n.ask("AUDIT")
     text = n.text()
     assert f"space uuid {UUID.hex()}  standby, listening on {n.link}-{n.link + 1}\n" in text, text
+    return n
+
+
+def case_reduced(work, auth):
+    """Two copies are kept only while the primary that proved the pair is there."""
+    n = Standby(work, auth, "--replica-of", f"127.0.0.1:{free_ports(1)[0]}", "--replica-timeout-ms", "0")
+    said = lambda: tuple(n.status()[k] for k in ("min_copies", "live", "proven", "reduced"))
+    s, _ = n.connect()
+    assert said() == ("2", "1", "0", "1"), said()
+    s.sendall(frame(kind=PROVEN))
+    assert pinged(s, 9) and said() == ("2", "1", "1", "0"), said()
+    s.close()
+    fc.wait(lambda: said() == ("2", "0", "1", "1"), f"its primary is gone: {said()}")
+    return n
+
+
+def case_asks(work, auth):
+    """It asks for its leave to serve reads in time although the primary sends nothing, and rests meanwhile."""
+    n = Standby(work, auth, "--standby-reads", "1200")
+    used = lambda: sum(int(t) for t in open(f"/proc/{n.proc.pid}/stat").read().split()[13:15]) / os.sysconf("SC_CLK_TCK")
+    s, _ = n.connect()
+    was, asked = used(), []
+    for _ in range(8):
+        durable, at, reads, ping = struct.unpack("<QQQQ", s.recv(32, socket.MSG_WAITALL))
+        assert (durable, reads, ping) == (0, 1200 * 10**6, 0)
+        asked.append(at / 1e9)
+    apart = [b - a for a, b in zip(asked, asked[1:])]
+    assert min(apart) >= 0.3 and sum(apart) < 2.6, apart
+    assert used() - was < 0.5, used() - was
+    return n
+
+
+def case_span(work, auth):
+    """A leave to serve reads ends before the time it asked for has passed, counted from when it asked."""
+    n = Standby(work, auth, "--standby-reads", "1000")
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE)))
+    read = lambda: fc.request_once(n.port, 1, fc.OP_GET_BALANCE, oid(1), b"", 5)[0]
+    durable = 0
+    while durable != 1 or not asked:
+        durable, asked, reads, _ = struct.unpack("<QQQQ", s.recv(32, socket.MSG_WAITALL))
+    assert (reads, read()) == (10**9, fc.E_STALE)
+    s.sendall(frame(first=asked, kind=LEASE))
+    fc.wait(lambda: read() == fc.OK, "a read")
+    served = 0
+    while True:
+        at = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if read() != fc.OK:
+            break
+        served = at - asked
+        time.sleep(0.005)
+    assert 6 * 10**8 < served <= 9 * 10**8, served
+    return n
+
+
+def case_apart(work, auth):
+    """Each shard has its own leave to serve reads, wherever the client asks."""
+    n = Standby(work, auth, "--standby-reads", "1000", shards=2)
+    ids = [next(o for o in map(oid, range(1, 99)) if slot(o) % 2 == shard) for shard in (0, 1)]
+    read = lambda shard, o: fc.request_once(n.port + shard, 1, fc.OP_GET_BALANCE, o, b"", 5)[0]
+    links = [n.connect(shard)[0] for shard in (0, 1)]
+    for s, o in zip(links, ids):
+        s.sendall(frame(record(1, CREATE, target=o)))
+    durable = 0
+    while durable != 1 or not asked:
+        durable, asked, _, _ = struct.unpack("<QQQQ", links[1].recv(32, socket.MSG_WAITALL))
+    links[1].sendall(frame(first=asked, kind=LEASE))
+    fc.wait(lambda: read(1, ids[1]) == fc.OK, "a read")
+    got = [[read(shard, o) for o in ids] for shard in (0, 1)]
+    assert got == [[fc.E_STALE, fc.OK]] * 2, got
+    return n
+
+
+def promoted(n, how="PROMOTE"):
+    """How long that took."""
+    since = time.monotonic()
+    n.proc.send_signal(signal.SIGUSR1) if how == "SIGUSR1" else fc.wait(lambda: n.ask(how) == "OK", "OK")
+    fc.wait(lambda: n.status()["role"] == "n", n.text())
+    return time.monotonic() - since
+
+
+def balance(port, target):
+    status, _, _, body = fc.request(port, 1, fc.OP_GET_BALANCE, target)
+    return status, struct.unpack_from("<q", body)[0] if status == fc.OK else None
+
+
+def refused(n, why, times=1):
+    said = f"promote refused: {why}\n"
+    fc.wait(lambda: n.ask("PROMOTE") == "OK", "OK")
+    fc.wait(lambda: n.text().count(said) >= times, f"{said} in {n.text()}")
+    assert n.status()["role"] == "s"
+
+
+def case_promote(work, auth):
+    """It serves once every leave that it gave its primary is over, from what its disk holds, and turns the old one away."""
+    n = Standby(work, auth, shards=2)
+    refused(n, "promote: this standby never verified its lease authority with a primary (no handshake or seed): not promoted")
+    assert n.ask("PROMOTE 1") == "NO unknown request"
+    (s, got), (other, _) = n.connect(), n.connect(1)
+    assert got == (0, 1)
+    mine = next(o for i in range(99) if slot(o := oid(i, 9)) % 2 == 0)
+    s.sendall(frame(record(1, CREATE, target=mine), record(2, version=2, target=mine), first=1, last=2))
+    acked(s, 2)
+    auth.proc.send_signal(signal.SIGSTOP)
+    fc.wait(lambda: n.ask("PROMOTE") == "OK", "OK")
+    fc.wait(lambda: n.text().count("promote refused: ") == 2, n.text(), 30)
+    assert pinged(s, 7) and pinged(other, 7), "nothing changed without a lease block"
+    auth.proc.send_signal(signal.SIGCONT)
+    assert balance(n.port, mine)[0] == E_STANDBY
+    assert pinged(other, 8)
+    since = time.monotonic()
+    fc.wait(lambda: n.ask("PROMOTE") == "OK", "OK")
+    promoted(n)  # asked again while the first waits
+    took = time.monotonic() - since
+    assert 0.9 < took < 3, took
+    assert closed(s) and closed(other)
+    st = n.status()
+    assert (st["term"], st["live"], st["min_copies"], st["achievable"]) == ("1", "0", "1", "local"), st
+    lo, hi = map(int, st["leases"].split("-"))
+    assert 0 < lo < hi, st
+    assert balance(n.port, mine) == (fc.OK, 2) == balance(n.port + 1, mine)
+    for port in (n.port, n.port + 1):
+        status, _, new, _ = fc.request(port, 2, ACCOUNT, args=struct.pack("<qQBB6s64s96s", 1, 1, 1, 1, b"", b"e", b"n"))
+        lease = int.from_bytes(new[:7], "little")
+        assert status == fc.OK and lo <= lease < hi, (status, new, lo, hi)
+    for want, term in ((3, 0), (1, 1), (1, 2)):
+        for shard in (0, 1):
+            assert n.connect(shard, term=term)[1] == (want, 0) and n.last_crc == 0, (want, term)
+    assert n.ask("PROMOTE") == n.ask("PROMOTE 1") == "NO not a standby"
+    n.proc.send_signal(signal.SIGUSR1)
+    assert open(f"{work}/d/role").read().startswith("primary")
+    assert len(re.findall(r"^promoted to primary: term 1, in [0-9.]+s$", n.text(), re.M)) == 1, n.text()
+    assert n.status()["term"] == "1"
+    return n
+
+
+def case_signal(work, auth):
+    """SIGUSR1 asks for the same. It waits for what its last run may have let its primary do, and not without a reason."""
+    n = Standby(work, auth)
+    n.connect()
+    n.kill()
+    kept = f"{work}/kept"
+    shutil.copytree(f"{work}/d", kept)
+    since = time.monotonic()
+    n.start()
+    started = time.monotonic() - since
+    took = promoted(n)
+    assert started + took > 0.9, (started, took)
+    n.kill()
+    shutil.rmtree(f"{work}/d")
+    os.rename(kept, f"{work}/d")
+    n.start()
+    time.sleep(1.1)
+    assert promoted(n, "SIGUSR1") < 0.8
+    return n
+
+
+def case_refused(work, auth):
+    """No promotion with one good copy of the superblock, nor past the last term."""
+    n = Standby(work, auth)
+    n.connect()
+    n.kill()
+    store_term(f"{work}/d", 2**64 - 2)
+    n.start()
+    refused(n, f"promote: term {2**64 - 1} is not the one after this node's, {2**64 - 2}")
+    n.kill()
+    store_term(f"{work}/d", 4)
+    n.start()
+    with open(f"{work}/d/superblock.b", "r+b") as f:
+        for at in (0, fc.SB_SPACING):
+            f.seek(at)
+            f.write(bytes(fc.SB_SLOT))
+    refused(n, f"a superblock copy in {work}/d is missing or damaged, and a first lease block needs both (AD-2): if it is a "
+               'standby whose role file reads "standby", restart it once as one to rewrite it; otherwise reseed it')
+    n.kill()
+    n.start()
+    promoted(n)
+    assert n.status()["term"] == "5"
+    return n
+
+
+def case_reused(work, auth):
+    """No promotion with an ID that this node would give out again. It stays a standby that follows nobody."""
+    n = Standby(work, auth)
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE, target=oid(1, (1 << 32) + 3)), first=1, last=1))  # in the first block there is
+    acked(s, 1)
+    refused(n, "promote: a replicated ID is in the fresh lease block")
+    assert closed(s) and n.connect(term=0)[1] == (3, 0) and n.connect(term=1)[1] == (1, 0)
+    assert n.status()["term"] == "0" and open(f"{work}/d/role").read().startswith("standby")
+    n.kill()
+    n.start()
+    assert n.connect(term=0)[1] == (0, 2)
+    return n
+
+
+def case_counter(work, auth):
+    """No promotion on IDs that somebody minted without lease blocks (AD-1)."""
+    n = Standby(work, auth, "--checkpoint-s", "0.1")
+    s, _ = n.connect()
+    s.sendall(frame(record(1, CREATE, target=oid(1, 5)), first=1, last=1))
+    acked(s, 1)
+    was = n.text().count("checkpoint: ")
+    fc.wait(lambda: n.text().count("checkpoint: ") > was + 1, "a checkpoint that holds it")
+    refused(n, "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, "
+               "a replicated pair or a cluster (AD-1): start a new directory with lease blocks")
+    assert pinged(s, 4), "nothing changed"
+    return n
+
+
+def case_unnamed(work, auth):
+    """An empty standby that lost its history makes one when it is promoted, and keeps it."""
+    n = Standby(work, auth)
+    n.connect()
+    n.kill()
+    os.remove(f"{work}/d/history")
+    n.start()
+    promoted(n)
+    new = open(f"{work}/d/history", "rb").read()
+    assert new[:8] == b"SNCHIST1" and new[8:24] not in (HISTORY, bytes(16)), new
+    return n
+
+
+def case_adopt(work, auth):
+    """A primary of a newer term is answered once that term is on disk and every shard has left the older one (AFR-R-60)."""
+    n = Standby(work, auth, "--checkpoint-s", "0.05", shards=2)
+    olds = [n.connect(i)[0] for i in (0, 1)]
+    for term in (1, 2, 40, 2**64 - 2):
+        for s in olds:
+            s.sendall(frame(first=0, last=int(n.status()["term"]), kind=PROVEN))
+        fc.wait(lambda: n.status()["proven"] == "1", "proven")
+        s = n.dial()
+        s.sendall(n.hello(term=term))
+        assert n.answer(s) == (0, 1)
+        assert stored_term(f"{work}/d") == term
+        assert closed(olds[1]) and closed(olds[0])
+        st = n.status()
+        assert (st["term"], st["proven"], st["role"]) == (str(term), "0", "s"), st
+        assert n.connect(1, term=term - 1)[1] == (3, 1)
+        olds = [s, n.connect(1, term=term)[0]]
+        assert pinged(olds[0], 5) and pinged(olds[1], 5)
+    for was, term in ((0, 1), (1, 2), (2, 40), (40, 2**64 - 2)):
+        assert n.text().count(f"snc: standby: adopted its primary's term {term} (was {was})\n") == 1, n.text()
+    n.kill()
+    n.start()
+    assert n.status()["term"] == str(2**64 - 2)
+    assert n.connect(term=40)[1] == (3, 1)
     return n
 
 

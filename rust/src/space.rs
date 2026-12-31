@@ -407,6 +407,13 @@ pub fn restore(dir: &Path) -> io::Result<()> {
     write_slot(dir, &bytes, sb.generation, lacks)
 }
 
+/// Whether the newest generation is in both files.
+pub fn both_copies(dir: &Path) -> io::Result<bool> {
+    let (slots, _) = read_slots(dir).map_err(io::Error::other)?;
+    let newest = |f: &[Option<(Superblock, Vec<u8>)>; 2]| f.iter().flatten().map(|c| c.0.generation).max();
+    Ok(newest(&slots[0]) == newest(&slots[1]))
+}
+
 pub fn random_uuid() -> io::Result<[u8; 16]> {
     let mut u = [0u8; 16];
     fs::File::open("/dev/urandom")?.read_exact(&mut u)?;

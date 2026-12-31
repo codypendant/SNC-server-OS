@@ -85,7 +85,8 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   checks the Hello as C++ does, writes the primary's records to its log byte for byte and applies them. It acknowledges
   only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
   `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
-  `E_STANDBY`. Not built yet: seeding, a newer term, promotion, witnesses.
+  `E_STANDBY`. A newer term it takes on: the superblock names it, and every shard has left the older primary, before
+  any answers the new one (AFR-R-60). Not built yet: witnesses.
 - **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
   as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
   `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
@@ -97,6 +98,14 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   (`--seed-from HOST:PORT`), one at a time. The checkpoint stays until it is sent, and the log from it on until a standby
   is past it, for at most an hour. The superblock is written last, so a directory whose seeding was cut short does not
   start and is not seeded over (`tests/seed.rs`, `tests/test_seed_link.py`).
+- **Promotion** (`src/promote.rs`): `PROMOTE` or SIGUSR1. Every shard leaves the old primary, waits until its disk holds
+  all it has and every leave that it gave is over, and only then does the superblock name the next term and a fresh lease
+  block. Refused, it stays a standby; cut short, it is promoted again after a start (`tests/takeover.rs`,
+  `tests/test_standby_link.py`). One thread writes the superblock, so no checkpoint runs beside it. With `--replica-of`
+  it then has a standby of its own. Without witnesses nothing tells an old primary that was away, until it asks its
+  standby: until then it may serve a stale read, as in C++, and acknowledges nothing that needs both copies.
+- **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
+  goes on alone only once that leave is over.
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -141,6 +150,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-16 | Rust sent lookups, deletes, creates, transfers and requests with an expected version 32 to a ring slot, as C++ does only with small `EXEC`, so a stalled shard's asker refused later | closed | each takes a slot of its own, and both refuse the same number (`refused_repeats_and_lookups_are_counted_as_in_the_cxx_engine`) |
 | D-19 | A node lets go of the log for a new standby as soon as any standby before had acknowledged that far. In C++ a checkpoint taken while that one is seeded can so remove what it needs next: it is told to reseed again. Rust counts only what the standby that is linked has shown | C++ defect, open | nothing is lost, the standby needs another seed (`tests/test_seed_link.py kept`) |
 | D-22 | A node that asks for the seed of one space takes that of another in C++, if the other end says yes to it. No primary does | C++ defect, open | Rust compares the two (`tests/test_seed_link.py fetch`) |
+| D-23 | A primary lets a standby serve reads (`--standby-reads`) from its first request on. In C++ one that starts again with less than its primary has acknowledged, after a new seed say, so answers from old data until it has caught up. Rust waits until that link has shown everything from before it came up | C++ defect, open | nothing is lost, reads on the standby are old for that time (`tests/test_primary_link.py lends stale`) |
 | D-21 | C++ takes how far a standby's log goes, from its answer to a ping, as an acknowledgement before its disk has shown that the last record is the primary's own: a synchronous write can so be answered before a second node has it | C++ defect, corrected in PR 907 | found by Codex in PR 904; Rust waits for the disk (`tests/test_primary_link.py claimed`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |

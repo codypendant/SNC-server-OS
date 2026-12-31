@@ -114,7 +114,7 @@ jobs:
       - name: The C++ engine on what a killed first start leaves, and in a pair with a Rust node
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
-            cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed -- --ignored
+            cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed --test takeover -- --ignored
 
   ring-loom:
     name: ring under every interleaving (loom, test only)

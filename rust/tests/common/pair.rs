@@ -32,6 +32,7 @@ pub struct Node {
 
 impl Node {
     pub fn spawn(bin: &Path, dir: &Path, port: u16, auth: &Authority, flags: &[&str], env: &[(&str, String)]) -> Node {
+        let log = fs::OpenOptions::new().create(true).append(true).open(dir.with_extension("log")).unwrap();
         let child = Command::new(bin)
             .args(["--shards", &SHARDS.to_string(), "--port", &port.to_string()])
             .args(["--admin-port", &(port + SHARDS).to_string(), "--data-dir"])
@@ -39,8 +40,9 @@ impl Node {
             .args(["--leases", &format!("127.0.0.1:{}", auth.port), "--lease-authority", &auth.id])
             .args(flags)
             .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdout(Stdio::null())
-            .stderr(fs::OpenOptions::new().create(true).append(true).open(dir.with_extension("log")).unwrap())
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
             .spawn()
             .unwrap();
         Node { child, port, dir: dir.into() }

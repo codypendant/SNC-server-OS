@@ -37,14 +37,14 @@ test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : pass
 test_net_bench_rate.py : pass
 test_net_bench_verify.py : pass
-test_index_wire.py : needs promotion, debug hooks; seen "PROMOTE", 10) == "OK"
+test_index_wire.py : needs clusters, debug hooks
 
 test_snc_bench_cli.py : pass
-test_lease_witness.py : needs promotion, clusters; seen "PROMOTE") == "OK"
+test_lease_witness.py : needs clusters
 test_lease_growth.py : needs witnesses, failover
-test_refound_state.py : needs promotion, clusters; seen NO PROMOTE is not built yet
-test_backup_restore.py : needs promotion, witnesses, failover
-test_afr_r33.py : needs debug hooks
+test_refound_state.py : needs clusters
+test_backup_restore.py : needs witnesses, failover; seen a start as a primary is not built yet
+test_afr_r33.py : pass
 test_async_failover.py : needs witnesses, failover
 test_two_copy.py : needs witnesses, failover, debug hooks
 test_primary_lease.py : needs witnesses, failover, debug hooks
