@@ -58,7 +58,7 @@ pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
     Admission, Adopt, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Probe,
-    Rebind, Reply, Shard, Stats, init, init_with, owner, read_superblock, recover, replay,
+    Rebind, Reply, Shard, Stats, init, init_with, lock, owner, read_superblock, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

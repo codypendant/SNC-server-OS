@@ -3,6 +3,7 @@ use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
 use std::net::{SocketAddrV4, TcpListener};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
@@ -647,12 +648,16 @@ fn take_over(dir: &Path, cfg: &Config, sb: &Superblock, legacy: bool, verified: 
 }
 
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
-fn lock(dir: &Path) -> Result<fs::File, OpenError> {
+/// It holds until the file is closed, also when the directory gets another name.
+pub fn lock(dir: &Path) -> Result<fs::File, OpenError> {
     let d = fs::File::open(dir)?;
-    if !d.metadata()?.is_dir() {
+    let was = d.metadata()?;
+    if !was.is_dir() {
         return Err(OpenError::Unsupported(format!("data directory {} is not a directory", dir.display())));
     }
     match d.try_lock() {
+        // Moved away between the two: it is not the directory of that name any more.
+        Ok(()) if fs::metadata(dir)?.ino() != was.ino() => Err(OpenError::InUse),
         Ok(()) => Ok(d),
         Err(TryLockError::WouldBlock) => Err(OpenError::InUse),
         Err(TryLockError::Error(e)) => Err(e.into()),
