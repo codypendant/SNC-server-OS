@@ -196,3 +196,14 @@ that wait for Stage 5: `field.snc_server.HEALTH.ckpt_sync_writes`, `gauge.ckpt_s
 `gauge.ckpt_sync_writes_total`, `text.shard.snapshot-e940`, `text.snc_server.dsync-legacy-776d`,
 `config.followup_wal_cap_bytes`, `const.snc.kMaxEmitArgs`, `const.session.kSessionCreateOp`,
 `const.gauges.kPublishNs`, `contract.shard.gauges.publish-interval`, `time.gauges.read` and `time.admin_loop.run`.
+
+## The C++ corrections of Stage 4 (2026-12-30 and 31)
+
+- 2026-12-30 19:32:43 UTC: cody chose "Yes to both" on a card that asked "Merge PR 900, and make C++ refuse a standby
+  without a data directory?". The second is PR 903.
+- 22:26:57 UTC: cody chose "Merge PR 903".
+- 22:58:01 UTC: cody chose "Yes, both refuse" on a card that asked "Make both servers refuse a primary that names a standby
+  it cannot use?". That is `--replica-of` without a data directory or with an empty host (PR 907).
+- 2026-12-31 00:13:16 UTC: cody chose "Merge PR 907" on a card that asked "Merge PR 907, the C++ correction for writes
+  confirmed too early?". The card said: "C++ no longer confirms a write before the standby's copy is checked, and both
+  servers refuse a standby they cannot use."
