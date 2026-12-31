@@ -168,9 +168,6 @@ def case_kept(work, auth):
     while checkpoints(p.dir)[-1] < later[1].seq + 2:
         assert pl.answered(p.ask(OPEN))[0] == pl.OK
     n = p.fresh(next_lsn=end + 1)
-    if not pl.rust():  # what the one before had counts for this one too
-        p.says("standby shard 0 needs WAL records no longer on disk: reseed it")
-        return p
     while (f := n.frame())[0] != pl.RECORDS:
         n.ack(end, f[1])
     assert f[1] == end + 1, f[:3]
@@ -196,11 +193,13 @@ def case_kept(work, auth):
     seq = checkpoints(p.dir)[-1]
     at = got = last
     while checkpoints(p.dir)[-1] < seq + 2:
-        p.ask(OPEN)
-        f = n.frame()
-        got = f[2] if f[0] == pl.RECORDS else got
+        time.sleep(0.01)
         at = min(at + 1, got)  # slowly
-        n.ack(at, f[1] if f[0] == pl.PING else 0)
+        n.ack(at)
+        while not pl.waits(n.s):
+            f = n.frame()
+            got = f[2] if f[0] == pl.RECORDS else got
+            n.ack(at, f[1] if f[0] == pl.PING else 0)
     assert pl.segments(p)[0] <= at + 1 < now, (pl.segments(p), at, now)
     return p
 
@@ -264,7 +263,7 @@ def case_fetch(work, auth):
         (dict(term=2**64 - 1), whole, "seed: the primary's term is not a valid one"),
         (dict(next_lease=2), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
         (dict(next_lease=2**32), whole, "seed: the primary minted IDs from its own counter (AD-1): not seeded from it"),
-        *([(dict(uuid=bytes(16 * [7])), whole, "seed: the primary is another space")] if pl.rust() else []),  # D-22
+        (dict(uuid=bytes(16 * [7])), whole, "seed: the primary is another space"),
         *([(dict(files=good.files + 1), whole + packed([(b".x", 0, b"")]), cut)] if pl.rust() else []),
         (dict(history=bytes(16)), whole, "seed: the primary sent no history (AFR-R-33)"),
         ({}, whole[:-1], cut), ({}, whole[:20], cut), ({}, b"", cut),

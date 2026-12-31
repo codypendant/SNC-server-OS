@@ -2296,9 +2296,11 @@ int main(int argc, char** argv) {
   };
   // NOTREADY: records NOT READY at a fresh version; true once chosen.
   // Pessimistic first: if the reply is lost, NOT READY may be on record
-  // anyway, so this process owes READY again.
+  // anyway, and later than a READY that names an older one: this process
+  // owes READY again, on a new base.
   auto not_ready = [&](const std::string& tail, std::string& reply) {
     owe_synced = true;
+    ready_base = 0;
     if (!ask_witness("NOTREADY" + tail + " after=" + std::to_string(known_v), reply)) return false;
     if (reply.rfind("NO ready since v=", 0) == 0) {
       // READY at a version this process was not answered (a lost reply):

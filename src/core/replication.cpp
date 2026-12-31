@@ -594,6 +594,7 @@ bool Sender::read_acks(u64 now_ns) {
       }
       verify_ack_ = 0;
       link_acked_ = 0;
+      link_from_ = next_expected_ - 1;
       // Below what this primary already counted as acknowledged: the
       // standby lost records it had acked (docs/SYNC_READINESS.md 4).
       if (a.next_lsn > 0 && a.next_lsn - 1 < acked_) {
@@ -626,7 +627,7 @@ bool Sender::read_acks(u64 now_ns) {
         }
         link_acked_ = std::max(link_acked_, k.durable_lsn);
       }
-      if (k.lease_ts != 0 && in_sync_) {
+      if (k.lease_ts != 0 && in_sync_ && link_acked_ >= link_from_) {
         // From processing, not from the poll's earlier clock sample.
         lease_until_ = std::max(lease_until_, lease_now() + k.lease_ns);
         echo_ts_ = std::max(echo_ts_, k.lease_ts);

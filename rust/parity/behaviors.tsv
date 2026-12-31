@@ -142,7 +142,7 @@ const.object_id.kLeaseMask	kLeaseMask = (u64{1} << 56) - 1	include/snc/object_id
 const.object_id.kObjectIdFormat	kObjectIdFormat = 0x01	include/snc/object_id.h:14	none	test_object_id.cpp	yes	1		
 const.registry.kFirstUserTypeId	kFirstUserTypeId = 256	include/snc/registry.h:79	none	none	partial	1		
 const.registry.kMaxOpId	kMaxOpId = 1u << 16	src/core/registry.cpp:13	none	none	no	none		
-const.replication.kAdopting	kAdopting = ~u32{0}	src/core/replication.cpp:877	none	none	no	4		
+const.replication.kAdopting	kAdopting = ~u32{0}	src/core/replication.cpp:878	none	none	no	4		
 const.replication.kDiskFrame	kDiskFrame = 1u << 20	src/core/replication.cpp:143	REPLICATION	none	no	4		
 const.replication.kDiskQueued	kDiskQueued = 16u << 20	src/core/replication.cpp:144	REPLICATION	none	no	4		
 const.replication.kFrameLease	kFrameLease = 1	src/core/replication.h:68	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
@@ -150,10 +150,10 @@ const.replication.kFramePing	kFramePing = 2	src/core/replication.h:71	REPLICATIO
 const.replication.kFrameProven	kFrameProven = 3	src/core/replication.h:74	REPLICATION	test_lease_wire.cpp	no	4		
 const.replication.kFrameRecords	kFrameRecords = 0	src/core/replication.h:67	REPLICATION	none	no	4		
 const.replication.kGroupRecords	kGroupRecords = 4	src/core/replication.cpp:41	REPLICATION	test_standby_link.py	no	4		
-const.replication.kHelloNs	kHelloNs = 1'000'000'000	src/core/replication.h:379	REPLICATION	test_afr_r42.cpp	no	4		
+const.replication.kHelloNs	kHelloNs = 1'000'000'000	src/core/replication.h:381	REPLICATION	test_afr_r42.cpp	no	4		
 const.replication.kLeaseNs	kLeaseNs = 1'000'000'000	src/core/replication.h:35	AFR_LEASE_BLOCKS_FIRST_START	test_lease_wire.cpp	no	4		
 const.replication.kMagic	kMagic = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '6'}	src/core/replication.h:31	REPLICATION	test_afr_r42.cpp test_lease_authority.cpp +1	no	4		
-const.replication.kMaxPending	kMaxPending = 4	src/core/replication.h:378	REPLICATION	test_afr_r42.cpp	no	4		
+const.replication.kMaxPending	kMaxPending = 4	src/core/replication.h:380	REPLICATION	test_afr_r42.cpp	no	4		
 const.replication.kPingNs	kPingNs = kLeaseNs / 4	src/core/replication.h:36	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 const.replication.kReceiveBuffer	kReceiveBuffer = 5u << 20	src/core/replication.cpp:42	REPLICATION	none	no	4		
 const.replication.kReceiveTurn	kReceiveTurn = 1u << 20	src/core/replication.cpp:43	REPLICATION	none	no	4		
@@ -167,10 +167,10 @@ const.session.kRequestHashed	kRequestHashed = 1	src/core/session.h:16	RETRIES	te
 const.session.kSessionCreateOp	kSessionCreateOp = 1	src/core/session.h:14	RETRIES	none	partial	exempt		
 const.session.kSessionIndexId	kSessionIndexId = 0x80000001	src/core/session.h:15	RETRIES	none	no	exempt		
 const.session.kSessionTypeId	kSessionTypeId = 1	src/core/session.h:13	RETRIES	none	yes	3		
-const.shard.kCheckpointChunk	kCheckpointChunk = 1u << 20	src/core/shard.h:975	none	none	partial	2		
-const.shard.kCheckpointChunkMax	kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096	src/core/shard.h:977	none	test_s3_writeback.cpp	no	2		
+const.shard.kCheckpointChunk	kCheckpointChunk = 1u << 20	src/core/shard.h:976	none	none	partial	2		
+const.shard.kCheckpointChunkMax	kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096	src/core/shard.h:978	none	test_s3_writeback.cpp	no	2		
 const.shard.kCheckpointSlice	kCheckpointSlice = 256	src/core/shard.cpp:24	none	none	yes	2		
-const.shard.kEmitBacklog	kEmitBacklog = 1024	src/core/shard.h:477	none	test_intake.cpp test_s1_admission.cpp	yes	3		
+const.shard.kEmitBacklog	kEmitBacklog = 1024	src/core/shard.h:478	none	test_intake.cpp test_s1_admission.cpp	yes	3		
 const.slot_map.kSlots	kSlots = 4096	include/snc/slot_map.h:12	MIGRATION_FAIL_CLOSED	test_cluster.cpp test_intake.cpp +9	yes	1		
 const.slot_state.kSlotStateCreateOp	kSlotStateCreateOp = 2	src/core/slot_state.h:15	MIGRATION_FAIL_CLOSED	none	no	5		
 const.slot_state.kSlotStateIndexId	kSlotStateIndexId = 0x80000002	src/core/slot_state.h:16	MIGRATION_FAIL_CLOSED	none	no	5		
@@ -275,27 +275,27 @@ contract.control.node.stored-map	A node starts on its stored map when no control
 contract.control.sync.malformed-stops	A linearizable read that returns no placement or a malformed one fails and does not try another member	tools/control.h:123	CONTROL_PLANE	test_control.py	no	5		why = "no placement (or a malformed one) in the control plane"; return false;
 contract.engine.adopt.durable-before-answer	A standby that takes on its primary's newer term first writes it to its superblock, then ends the link of the older term on every shard, and only then lets any shard answer the new primary	src/core/engine.cpp:857	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		run_on_all_([&](u16) { current_shard()->adopt_term(term); });
 contract.engine.adopt.takes-turns	Taking on a term, a checkpoint and a promotion run one at a time. A standby promoted first does not take on the term; one that took it on first refuses the promotion decided for its older term	src/core/engine.cpp:848	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		if (!standby_() || term <= sb_.term) return true;
-contract.engine.ckpt.commit-order	A checkpoint counts only once its parts, manifest and then the superblock are durable, in that order	src/core/engine.cpp:2023	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		sb_.active_ckpt = seq;
-contract.engine.ckpt.log-kept-for-standby	Log a standby or a running seed still needs is kept up to a disk budget; beyond it the standby must be reseeded	src/core/engine.cpp:2071	REPLICATION	test_replication.cpp	no	4		if (needed && held > budget) {
-contract.engine.ckpt.old-kept-until-commit	The previous checkpoint and the log it needs are deleted only after the new one counts	src/core/engine.cpp:2047	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		else remove_tree(ckpt_dir(dir, old));
+contract.engine.ckpt.commit-order	A checkpoint counts only once its parts, manifest and then the superblock are durable, in that order	src/core/engine.cpp:2026	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		sb_.active_ckpt = seq;
+contract.engine.ckpt.log-kept-for-standby	Log a standby or a running seed still needs is kept up to a disk budget; beyond it the standby must be reseeded	src/core/engine.cpp:2074	REPLICATION	test_replication.cpp	no	4		if (needed && held > budget) {
+contract.engine.ckpt.old-kept-until-commit	The previous checkpoint and the log it needs are deleted only after the new one counts	src/core/engine.cpp:2050	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		else remove_tree(ckpt_dir(dir, old));
 contract.engine.ckpt.one-at-a-time	One checkpoint runs at a time and never beside a promotion	src/core/engine.cpp:1944	CORE_CONTRACTS 13A	test_ckpt_failover.py	partial	2		u64 seq = sb_.active_ckpt + 1;
-contract.engine.ckpt.segment-delete-needs-next	A log segment is deleted only if the next one is a real segment	src/core/engine.cpp:2077	WAL_FORMAT_V1	test_persistence.cpp	yes	2		if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
+contract.engine.ckpt.segment-delete-needs-next	A log segment is deleted only if the next one is a real segment	src/core/engine.cpp:2080	WAL_FORMAT_V1	test_persistence.cpp	yes	2		if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
 contract.engine.ckpt.sessions-after-serving-ttl	Sessions expire only after this node has served for the whole time to live, so downtime does not expire them	src/core/engine.cpp:1957	AFR_SESSION_EXPIRY	test_net.cpp	yes	3		boot_ns() >= serving_since_ns_ + cfg_.session_ttl_s * 1'000'000'000ull) {
-contract.engine.map.epoch-only-forward	A running node adopts a placement map only at a higher epoch than the one it holds. The first placement read of a start barrier also takes the map at an equal epoch	src/core/engine.cpp:2137	MIGRATION	test_migrate.cpp	no	5		if (epoch <= cur->epoch) return false;
-contract.engine.map.hint-refresh	A node asks for the map every placement_poll_ms, and within about 50 ms once a node link shows a newer epoch	src/core/engine.cpp:2165	MIGRATION	test_migrate.cpp	no	5		const bool hinted = epoch_seen() != 0 && since_last >= std::chrono::milliseconds(50);
-contract.engine.move.block-ids-only	Objects whose IDs were not minted from lease blocks do not move: the stage answers E_LINEAGE	src/core/engine.cpp:2222	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		if (o.id.lease() < kFirstBlockLease) return false;
-contract.engine.move.final-export-durable	A final export is answered only once the seal is durable	src/core/engine.cpp:2266	MIGRATION	test_migrate.cpp	no	5		if (r.phase == static_cast<u8>(SlotPhase::SEALED) && r.move_id == move && !r.durable) {
-contract.engine.move.one-lineage	A seal or a stage from a group on another lease authority, or on none, answers E_LINEAGE and changes nothing	src/core/engine.cpp:2217	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		static bool same_lineage(u64 own, u64 peer) { return own != 0 && own == peer; }
+contract.engine.map.epoch-only-forward	A running node adopts a placement map only at a higher epoch than the one it holds. The first placement read of a start barrier also takes the map at an equal epoch	src/core/engine.cpp:2140	MIGRATION	test_migrate.cpp	no	5		if (epoch <= cur->epoch) return false;
+contract.engine.map.hint-refresh	A node asks for the map every placement_poll_ms, and within about 50 ms once a node link shows a newer epoch	src/core/engine.cpp:2168	MIGRATION	test_migrate.cpp	no	5		const bool hinted = epoch_seen() != 0 && since_last >= std::chrono::milliseconds(50);
+contract.engine.move.block-ids-only	Objects whose IDs were not minted from lease blocks do not move: the stage answers E_LINEAGE	src/core/engine.cpp:2225	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		if (o.id.lease() < kFirstBlockLease) return false;
+contract.engine.move.final-export-durable	A final export is answered only once the seal is durable	src/core/engine.cpp:2269	MIGRATION	test_migrate.cpp	no	5		if (r.phase == static_cast<u8>(SlotPhase::SEALED) && r.move_id == move && !r.durable) {
+contract.engine.move.one-lineage	A seal or a stage from a group on another lease authority, or on none, answers E_LINEAGE and changes nothing	src/core/engine.cpp:2220	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		static bool same_lineage(u64 own, u64 peer) { return own != 0 && own == peer; }
 contract.engine.promote.authorized-term	A promotion runs exactly the term it was asked for, checked under the control lock before anything changes: any other than this node's term plus one is refused, PROMOTE FORCE included. A node at term 2^64 - 2 can not be promoted at all	src/core/engine.cpp:1821	AFR_R60_Owner_Decision	test_lifecycle.cpp	no	4		if (term > kMaxTerm || term != sb_.term + 1) {
 contract.engine.promote.checks-before-change	A promotion that cannot read the placement, prove its authority or get a lease block changes nothing: the node stays a standby	src/core/engine.cpp:1845	REPLICATION	test_promote_guard.py	no	4		throw std::runtime_error("promote: this standby never verified its lease authority with a primary "
 contract.engine.promote.settles-log	A promotion waits until every record the standby received is durable	src/core/engine.cpp:1861	REPLICATION	test_replication.cpp	no	4		if (!current_shard()->standby_settled()) settled = false;
 contract.engine.promote.term-durable-first	The new term and lease block are durable before the new primary answers anything	src/core/engine.cpp:1901	REPLICATION	test_replication.cpp	no	4		sb_.next_lease = base + n; sb_.term = term;
 contract.engine.promote.waits-grants	A promotion waits until every grant the standby gave the old primary has run out	src/core/engine.cpp:1874	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		wait_for_lease(grant.load());
-contract.engine.rebind.rerun	--rebind-authority can be run again after a crash and finishes; on a directory already rebound it changes nothing	src/core/engine.cpp:2515	AFR_AUTHORITY_REFOUND	test_refound_state.py	yes	3		if (sb_.lease_authority != old_id && !(has_file && file == old_id)) return false;
-contract.engine.served-objects	The served-objects walk visits only slots this node serves, and nothing on a standby or a withdrawn node	src/core/engine.cpp:2670	MIGRATION	test_migrate.cpp	no	none		if (sh->serving(slot_of(h.id))) fn(h);
-contract.engine.stage.in-units	A stage request runs in bounded units, so the shard answers other requests in between	src/core/engine.cpp:2355	MIGRATION_STAGING	test_stage_chain.cpp	no	5		return r != Status::OK || c.phase == StageChain::DONE || c.pending_bytes > c.window_bytes ||
-contract.engine.stage.ok-after-durable	A stage answers OK only after everything it wrote is durable	src/core/engine.cpp:2395	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK) st = wait_lsn(sh, c.lsn, timeout_s);
-contract.engine.stage.window	A stage waits while more than move_window_bytes of its records are not yet durable	src/core/engine.cpp:2367	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK && c.pending_bytes > c.window_bytes && !c.pending.empty()) {
+contract.engine.rebind.rerun	--rebind-authority can be run again after a crash and finishes; on a directory already rebound it changes nothing	src/core/engine.cpp:2518	AFR_AUTHORITY_REFOUND	test_refound_state.py	yes	3		if (sb_.lease_authority != old_id && !(has_file && file == old_id)) return false;
+contract.engine.served-objects	The served-objects walk visits only slots this node serves, and nothing on a standby or a withdrawn node	src/core/engine.cpp:2673	MIGRATION	test_migrate.cpp	no	none		if (sh->serving(slot_of(h.id))) fn(h);
+contract.engine.stage.in-units	A stage request runs in bounded units, so the shard answers other requests in between	src/core/engine.cpp:2358	MIGRATION_STAGING	test_stage_chain.cpp	no	5		return r != Status::OK || c.phase == StageChain::DONE || c.pending_bytes > c.window_bytes ||
+contract.engine.stage.ok-after-durable	A stage answers OK only after everything it wrote is durable	src/core/engine.cpp:2398	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK) st = wait_lsn(sh, c.lsn, timeout_s);
+contract.engine.stage.window	A stage waits while more than move_window_bytes of its records are not yet durable	src/core/engine.cpp:2370	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK && c.pending_bytes > c.window_bytes && !c.pending.empty()) {
 contract.engine.start.barrier-role-last	A directory that was a standby's becomes a primary's only after an open move away from this group is sealed durably. With a control plane, a start reads the placement a second time for this; a promotion reads it once, before it begins	src/core/engine.cpp:1795	MIGRATION	test_control.py	no	5		write_role(cfg_.data_dir, DirRole::PRIMARY); std::fprintf(stderr, "snc: start barrier done: serving as a primary\n");
 contract.engine.start.checkpoint-before-serving	New, redistributed and repaired directories, and any without a checkpoint, are checkpointed before the node serves	src/core/engine.cpp:1679	CORE_CONTRACTS 13A	test_persistence.cpp test_missing_log.py	partial	2	Rust refuses a directory without a checkpoint unless its first start provably never finished (rust/README.md D-12)	if (recovery_.remapped || !m || hole_above_ckpt || seeded) {
 contract.engine.start.cut-shard-count-change	A change of the shard count killed after any step starts afterwards with the old and with the new count, with every object and none of the deleted	src/core/engine.cpp:1560	RUST_STAGE2_DESIGN	test_missing_log.py	yes	2		remove_covered(dir, s, m->start_lsn[s], end_lsn[s], uuid_);
@@ -317,10 +317,10 @@ contract.engine.start.type-catalog	A checkpoint whose types this program does no
 contract.engine.start.uuid-not-supplied	A new primary makes its own space UUID; one given on the command line is refused before the directory is made	src/core/engine.cpp:1071	AFR_SPACE_LINEAGE	test_space_n1.py	yes	1		if (supplied && !read_superblock(dir)) refuse_supplied();
 contract.engine.start.wait-old-grant	A restarted member of a pair waits out the longest grant it may have given or held before it serves	src/core/engine.cpp:1643	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
 contract.engine.start.wrong-shard-record	A record in another shard's log stops the start	src/core/engine.cpp:1460	CORE_CONTRACTS 13A	test_persistence.cpp	yes	1		if (slots_.owner_of(r.id) != s) storage_fatal("record in the wrong shard's stream");
-contract.engine.stats.stopped	Statistics of a stopped engine are the values at the stop; while it starts or stops they are zero	src/core/engine.cpp:2637	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		if (lifecycle() == Lifecycle::STOPPED) return state_->final_stats.at(shard);
-contract.engine.status.proven-one-term	If the term changes while the shards are asked, none of them counts as proven, so STATUS never shows a proof beside another term	src/core/engine.cpp:2597	AFR_R60_Build_Go	test_standby_term.cpp	no	4		if (term() != st.term) st.proven = 0;
+contract.engine.stats.stopped	Statistics of a stopped engine are the values at the stop; while it starts or stops they are zero	src/core/engine.cpp:2640	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		if (lifecycle() == Lifecycle::STOPPED) return state_->final_stats.at(shard);
+contract.engine.status.proven-one-term	If the term changes while the shards are asked, none of them counts as proven, so STATUS never shows a proof beside another term	src/core/engine.cpp:2600	AFR_R60_Build_Go	test_standby_term.cpp	no	4		if (term() != st.term) st.proven = 0;
 contract.engine.stop.adoption	A stop waits for a term that is being taken on	src/core/engine.cpp:949	AFR_R60_Build_Go	test_standby_term.cpp	no	4		if (adopter_.joinable()) adopter_.join();
-contract.engine.wait-lsn.withdrawn	A seal, unseal or stage that waits for durability answers E_FENCED if the node is withdrawn, and E_OVERLOADED on timeout	src/core/engine.cpp:2187	MIGRATION	test_migrate.cpp	no	5		if (r == 2) return Status::E_FENCED;
+contract.engine.wait-lsn.withdrawn	A seal, unseal or stage that waits for durability answers E_FENCED if the node is withdrawn, and E_OVERLOADED on timeout	src/core/engine.cpp:2190	MIGRATION	test_migrate.cpp	no	5		if (r == 2) return Status::E_FENCED;
 contract.migrate.activate.refreshes	ACTIVATE fetches the newest map first and answers OK only if the node now serves the slot	tools/migrate.h:300	MIGRATION	test_migrate.cpp	no	5		return (r.serving ? "OK " : "NO ") + report_text(r);
 contract.migrate.authority-tag	A SEAL or STAGE without the authority field, as an old driver sends it, answers NO bad request	tools/migrate.h:129	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		if (!(in >> t) || t.rfind("authority=", 0) != 0 || t.size() == 10 || t.size() > 26 ||
 contract.migrate.driver.abort-until-commit	A move can be aborted until its commit and only finished after it	tools/migrate.h:591	MIGRATION	test_migrate.cpp	no	none		if (P.move.state == PlacementMove::State::COMMITTED) return "NO committed";
@@ -370,55 +370,57 @@ contract.paxos.prepare.late	A request for a decided version is told the newest d
 contract.paxos.promise-durable	A witness promises and accepts only after its state file is durable	tools/paxos.h:184	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		a.promised = ballot; save();
 contract.paxos.read-never-creates	READ never changes the state file	tools/paxos.h:144	PAXOS_BALLOTS	test_witness_state.py	yes	4		reply = "STATE " + (it == acc_.end() ? Value{} : it->second.chosen).str();
 contract.paxos.self-serialised	One witness runs one proposal at a time	tools/paxos.h:337	PAXOS_BALLOTS	test_paxos_ballots.py	partial	4		ha::Caller tag("propose"); std::lock_guard<std::mutex> serial(one_at_a_time_);
-contract.replication.ack-durable-only	A standby acknowledges only records durable on its own disk	src/core/replication.cpp:1121	REPLICATION	test_replication.cpp	no	4		Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
-contract.replication.ack-timeout	A standby that owes an acknowledgement or a ping answer and stays silent for the timeout is treated as down from its last progress	src/core/replication.cpp:717	REPLICATION	test_replication.cpp	no	4		} else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
-contract.replication.admit.authority	A primary that names another lease authority is refused with code 5	src/core/replication.cpp:891	REPLICATION	test_replication.cpp	no	4		} else if (!same_authority(h.lease_authority)) {
-contract.replication.admit.checked-before-switch	A stray or refused connection does not disturb the replication link in use	src/core/replication.cpp:959	REPLICATION	test_replication.cpp	no	4		if (status == 0) { drop();
-contract.replication.admit.highest-term	A primary at term 2^64 - 1 is refused with code 1: that is not a term, and the standby neither follows nor fences it. 2^64 - 2 is a valid term	src/core/replication.cpp:886	AFR_R60_Owner_Decision	test_lease_wire.cpp	no	4		} else if (h.term > kMaxTerm) {
-contract.replication.admit.history	A primary on another history is refused with code 4; the standby must be reseeded	src/core/replication.cpp:893	REPLICATION	test_replication.cpp	no	4		} else if (!same_history(h.history)) {
-contract.replication.admit.identity-first	A standby refuses another version, space, shard or slot map with code 1 before any other check	src/core/replication.cpp:882	REPLICATION	test_replication.cpp	no	4		h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
-contract.replication.admit.newer-term	A primary of a newer term, however high, that passes every other check gets no answer on any shard until that term is this standby's. If that takes longer than the second a Hello may wait, the connection is closed without an answer and the primary dials again. A Hello refused for another reason changes no term	src/core/replication.cpp:896	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		cfg_.node_term->want(h.term);
-contract.replication.admit.old-term	A primary of an older term is refused with code 3 and fences itself	src/core/replication.cpp:884	REPLICATION	test_replication.cpp	no	4		} else if (h.term < cfg_.term) {
-contract.replication.authority-from-ping	The primary counts its authority from when it sent the ping, for 90% of the grant	src/core/replication.cpp:635	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
-contract.replication.bad-record-drops-link	A damaged or out-of-order record, a group with one in it, or a group of more than 4 records drops the link; nothing of that group or after it is applied	src/core/replication.cpp:1113	REPLICATION	test_replication.cpp test_standby_link.py	no	4		if (!good) std::fprintf(
+contract.replication.ack-durable-only	A standby acknowledges only records durable on its own disk	src/core/replication.cpp:1122	REPLICATION	test_replication.cpp	no	4		Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
+contract.replication.ack-timeout	A standby that owes an acknowledgement or a ping answer and stays silent for the timeout is treated as down from its last progress	src/core/replication.cpp:718	REPLICATION	test_replication.cpp	no	4		} else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
+contract.replication.admit.authority	A primary that names another lease authority is refused with code 5	src/core/replication.cpp:892	REPLICATION	test_replication.cpp	no	4		} else if (!same_authority(h.lease_authority)) {
+contract.replication.admit.checked-before-switch	A stray or refused connection does not disturb the replication link in use	src/core/replication.cpp:960	REPLICATION	test_replication.cpp	no	4		if (status == 0) { drop();
+contract.replication.admit.highest-term	A primary at term 2^64 - 1 is refused with code 1: that is not a term, and the standby neither follows nor fences it. 2^64 - 2 is a valid term	src/core/replication.cpp:887	AFR_R60_Owner_Decision	test_lease_wire.cpp	no	4		} else if (h.term > kMaxTerm) {
+contract.replication.admit.history	A primary on another history is refused with code 4; the standby must be reseeded	src/core/replication.cpp:894	REPLICATION	test_replication.cpp	no	4		} else if (!same_history(h.history)) {
+contract.replication.admit.identity-first	A standby refuses another version, space, shard or slot map with code 1 before any other check	src/core/replication.cpp:883	REPLICATION	test_replication.cpp	no	4		h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
+contract.replication.admit.newer-term	A primary of a newer term, however high, that passes every other check gets no answer on any shard until that term is this standby's. If that takes longer than the second a Hello may wait, the connection is closed without an answer and the primary dials again. A Hello refused for another reason changes no term	src/core/replication.cpp:897	AFR_R60_Owner_Decision	test_standby_term.cpp	no	4		cfg_.node_term->want(h.term);
+contract.replication.admit.old-term	A primary of an older term is refused with code 3 and fences itself	src/core/replication.cpp:885	REPLICATION	test_replication.cpp	no	4		} else if (h.term < cfg_.term) {
+contract.replication.authority-from-ping	The primary counts its authority from when it sent the ping, for 90% of the grant	src/core/replication.cpp:636	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
+contract.replication.bad-record-drops-link	A damaged or out-of-order record, a group with one in it, or a group of more than 4 records drops the link; nothing of that group or after it is applied	src/core/replication.cpp:1114	REPLICATION	test_replication.cpp test_standby_link.py	no	4		if (!good) std::fprintf(
 contract.replication.behind-reseed	A standby that is behind is brought up from the primary's log on disk, then from memory, without a gap	src/core/replication.cpp:536	REPLICATION	test_replication.cpp	no	4		start_disk(next_lsn, mem_first()); return;
 contract.replication.catchup-off-shard-cpu	Catch-up reading runs at low priority away from the shards' CPUs	src/core/replication.cpp:189	REPLICATION	test_replication.cpp	no	4		::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
 contract.replication.catchup-rate	Catch-up can be held to a configured rate, with pings still sent between frames	src/core/replication.cpp:314	REPLICATION	test_replication.cpp	no	4		if (disk_tokens_ == 0) {
 contract.replication.catchup-readahead-bound	Catch-up reads ahead 16 MiB per shard, over by at most about one frame, and stops at once when the link drops	src/core/replication.cpp:219	REPLICATION	test_replication.cpp	no	4		d->cv.wait(g, [&] { return d->bytes < kDiskQueued || cancelled(); });
-contract.replication.dial-timeout	A dial the standby's host leaves unanswered (its SYN dropped) for the ack timeout is given up, and the primary dials again	src/core/replication.cpp:679	REPLICATION	test_replication.cpp	no	4		if (hello_off_ < sizeof(hello_)) {
+contract.replication.dial-timeout	A dial the standby's host leaves unanswered (its SYN dropped) for the ack timeout is given up, and the primary dials again	src/core/replication.cpp:680	REPLICATION	test_replication.cpp	no	4		if (hello_off_ < sizeof(hello_)) {
 contract.replication.diverged-reseed	A standby whose last record differs from the primary's, or that is ahead of it, is reported lost and must be reseeded	src/core/replication.cpp:522	REPLICATION	test_replication.cpp	no	4		if (r.crc32c != tail_crc) return diverged(now_ns, tail - 1);
 contract.replication.fenced-stops	A primary told its term is old stops for good; other refusals are retried every second	src/core/replication.cpp:583	REPLICATION	test_replication.cpp	no	4		if (a.status == kRefusedTerm) fenced_ = true;
 contract.replication.frame-keeps-groups	An atomic group is never split between two catch-up frames	src/core/replication.cpp:246	REPLICATION	test_replication.cpp	no	4		if (f.size() >= frame && !(flags & kRecGroupNext)) return push();
-contract.replication.grant-per-ping	Each ping from the primary extends the standby's grant to it by one second	src/core/replication.cpp:1046	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
-contract.replication.hello-ack-after-durable	A standby answers a new link only once everything it holds is durable	src/core/replication.cpp:1087	REPLICATION	test_replication.cpp	no	4		if (durable_lsn + 1 < next_lsn) return true;
-contract.replication.hello-timeout	A standby that takes the Hello and leaves it unanswered for the ack timeout is treated as down, and the primary dials again	src/core/replication.cpp:692	REPLICATION	test_replication.cpp	no	4		if (state_ == State::HELLO && cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
+contract.replication.grant-per-ping	Each ping from the primary extends the standby's grant to it by one second	src/core/replication.cpp:1047	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
+contract.replication.hello-ack-after-durable	A standby answers a new link only once everything it holds is durable	src/core/replication.cpp:1088	REPLICATION	test_replication.cpp	no	4		if (durable_lsn + 1 < next_lsn) return true;
+contract.replication.hello-timeout	A standby that takes the Hello and leaves it unanswered for the ack timeout is treated as down, and the primary dials again	src/core/replication.cpp:693	REPLICATION	test_replication.cpp	no	4		if (state_ == State::HELLO && cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
 contract.replication.log-gone-reseed	A standby that needs log the primary no longer has is reported lost and must be reseeded	src/core/replication.cpp:361	REPLICATION	test_replication.cpp	no	4		if (ok) apply_verified(advanced); if (!ok) {
 contract.replication.loopback-without-tls	Without TLS the primary dials only a loopback standby	src/core/replication.cpp:465	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (!tls::may_dial(ip_)) {
-contract.replication.pending-bound	At most four unproven connections wait, each for at most one second; a flood pushes out strangers first	src/core/replication.cpp:1069	REPLICATION	test_replication.cpp	no	4		if (pending_.size() == kMaxPending) {
+contract.replication.pending-bound	At most four unproven connections wait, each for at most one second; a flood pushes out strangers first	src/core/replication.cpp:1070	REPLICATION	test_replication.cpp	no	4		if (pending_.size() == kMaxPending) {
 contract.replication.port-per-shard	Shard s of a standby listens for its primary on the standby port plus s	src/core/engine.cpp:1030	REPLICATION	test_replication.cpp	no	4		rc.sender.port = static_cast<u16>(cfg_.replica_port + s);
-contract.replication.proven-frame	A standby is proven only by a primary of its own term and only if it holds the named position durably	src/core/replication.cpp:1049	SYNC_READINESS	test_proven.py	no	4		if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
-contract.replication.read-lease	A standby's read lease runs from its own request time for 90% of the lease	src/core/replication.cpp:1053	REPLICATION	test_replication.cpp	no	4		if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
-contract.replication.receive-bounded	A standby takes the stream one atomic group at a time, and one receive buffer more while its log has its budget waiting for the disk, and of its answers one waits for a primary that does not read: so what it keeps in memory does not depend on its primary	src/core/replication.cpp:1021	REPLICATION	test_standby_link.py test_two_copy.py standby.rs	no	4		if (full()) return true;
+contract.replication.proven-frame	A standby is proven only by a primary of its own term and only if it holds the named position durably	src/core/replication.cpp:1050	SYNC_READINESS	test_proven.py	no	4		if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
+contract.replication.read-lease	A standby's read lease runs from its own request time for 90% of the lease	src/core/replication.cpp:1054	REPLICATION	test_replication.cpp	no	4		if (cfg_.lease_ns) lease_until_ = std::max(lease_until_, h.first_lsn + cfg_.lease_ns / 10 * 9);
+contract.replication.read-lease-after-link	A primary lets a standby serve reads only once this link has shown that it holds everything logged before the link came up	src/core/replication.cpp:630	REPLICATION	test_primary_link.py	no	4		if (k.lease_ts != 0 && in_sync_ && link_acked_ >= link_from_) {
+contract.replication.receive-bounded	A standby takes the stream one atomic group at a time, and one receive buffer more while its log has its budget waiting for the disk, and of its answers one waits for a primary that does not read: so what it keeps in memory does not depend on its primary	src/core/replication.cpp:1022	REPLICATION	test_standby_link.py test_two_copy.py standby.rs	no	4		if (full()) return true;
 contract.replication.retained-memory-bound	Records kept in memory for a slow standby are bounded; beyond it they are read from disk	src/core/replication.cpp:396	REPLICATION	test_replication.cpp	no	4		while (retained_ > cfg_.retain_bytes && chunks_.size() > 1) {
-contract.replication.returned-behind-ack	A standby that returns below what it had acknowledged is flagged and is not ready until it catches up	src/core/replication.cpp:599	SYNC_READINESS	test_sync_readiness.py	no	4		if (a.next_lsn > 0 && a.next_lsn - 1 < acked_) {
+contract.replication.returned-behind-ack	A standby that returns below what it had acknowledged is flagged and is not ready until it catches up	src/core/replication.cpp:600	SYNC_READINESS	test_sync_readiness.py	no	4		if (a.next_lsn > 0 && a.next_lsn - 1 < acked_) {
 contract.runtime.stop.known-defect	A clean stop flushes the log, answers what it holds and returns. KNOWN C++ DEFECT, do not match: a shard can stop while requests from another shard are on their way, and that shard then waits forever	src/native/runtime.cpp:386	ENGINE_LIFECYCLE	test_lifecycle.cpp	yes	1		(hooks.quiesced == nullptr || hooks.quiesced(hooks.user)) && w.io_inflight == 0 &&
 contract.seed.fetch.counter-history	A node is not seeded from a primary that minted IDs from a local counter	src/core/seed.cpp:274	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	4		if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
 contract.seed.fetch.retry	A new standby waits for a primary that is starting or not ready yet, for about a minute each way	src/core/seed.cpp:256	REPLICATION	test_replication.cpp	no	4		if (h.status != 3) break;
-contract.seed.fetch.superblock-last	A seeded directory gets its superblock only after all files, the history and the authority are durable: a crash before that seeds again	src/core/seed.cpp:327	REPLICATION	test_replication.cpp	no	4		sb.active_ckpt = h.seq;
+contract.seed.fetch.superblock-last	A seeded directory gets its superblock only after all files, the history and the authority are durable: a crash before that seeds again	src/core/seed.cpp:330	REPLICATION	test_replication.cpp	no	4		sb.active_ckpt = h.seq;
 contract.seed.serve.authority	A seed is refused to a node with another lease authority or none	src/core/seed.cpp:154	REPLICATION	test_replication.cpp	no	4		h.status = 4;
 contract.seed.serve.no-checkpoint	A primary without a checkpoint refuses seeds	src/core/seed.cpp:158	REPLICATION	test_replication.cpp	no	4		h.status = 2;
 contract.seed.serve.not-ready-first	A primary serves a seed only after the witnesses recorded it NOT READY	src/core/seed.cpp:159	SYNC_READINESS	test_sync_readiness.py	no	4		} else if (cfg_.seed_gate && !cfg_.seed_gate()) {
-contract.seed.serve.pins	The seeded checkpoint is kept until the transfer ends, and the log from its start until the standby caught up, for at most an hour	src/core/seed.cpp:166	REPLICATION	test_replication.cpp	no	4		++sd.ckpt_pins[seq];
+contract.seed.serve.pins	The seeded checkpoint is kept until the transfer ends, and the log from its start until the standby that is linked has shown to hold that far, for at most an hour. What an earlier link showed does not count	src/core/seed.cpp:166	REPLICATION	test_replication.cpp test_seed_link.py	no	4		++sd.ckpt_pins[seq];
 contract.seed.serve.space	A seed is refused to a node that asks for another space	src/core/seed.cpp:152	REPLICATION	test_replication.cpp	no	4		h.status = 1;
 contract.server.cluster.unclustered-empty	CLUSTER on a node without a cluster map answers OK with zero groups and zero members, whatever flags the request carries	src/net/server.cpp:79	ROUTING	test_net.cpp	yes	0		const ClusterMap* m = cluster_map();
 contract.server.create-near	CREATE with a target makes the object in the target's slot; without one the node chooses	src/net/server.cpp:164	ROUTING	test_net.cpp	yes	1		create_near(h.target, h.op, args, opts, on_done, r);
 contract.server.forwarded-flag	An answer carries FORWARDED when the target's owner is another shard than the connection's; never for OPEN or for a create without a target	src/net/server.cpp:155	ROUTING	test_net.cpp	yes	1		owner_of(h.target) != sri_shard_id();
 contract.server.index.argument-rules	INDEX that is sequenced, short, asks for 0 or more than the maximum results, or sets the reserved field answers E_BAD_ARGS	src/net/server.cpp:113	ROUTING	test_net.cpp	yes	3		q.max_results > wire::kMaxIndexResults || q.reserved != 0) {
-contract.server.index.no-partial-answer	An INDEX whose gather failed on any shard answers that error with no IDs, never a shorter list	src/net/server.cpp:201	ROUTING	test_net.cpp	yes	3		const u32 len = s == Status::OK ? n * static_cast<u32>(sizeof(ObjectID)) : 0;
+contract.server.index.no-partial-answer	An INDEX whose gather failed on any shard answers that error with no IDs, never a shorter list	src/net/server.cpp:203	ROUTING	test_net.cpp	yes	3		const u32 len = s == Status::OK ? n * static_cast<u32>(sizeof(ObjectID)) : 0;
 contract.server.open.takes-nothing	OPEN with flags or a body answers E_BAD_ARGS and makes no session	src/net/server.cpp:128	ROUTING	test_net.cpp	yes	3		if (h.kind == wire::Kind::OPEN && (h.flags != 0 || args.len != 0)) {
-contract.server.port-per-shard	Shard s serves clients on the base port plus s	src/net/server.cpp:209	ROUTING	test_net.cpp	yes	1		shards_.push_back(std::make_unique<PerShard>(cfg.host, static_cast<u16>(cfg.base_port + s)));
+contract.server.port-per-shard	Shard s serves clients on the base port plus s	src/net/server.cpp:211	ROUTING	test_net.cpp	yes	1		shards_.push_back(std::make_unique<PerShard>(cfg.host, static_cast<u16>(cfg.base_port + s)));
 contract.server.response-names-owner	Every answer names the owner shard of its ID and the slot map epoch, so a client can follow a change	src/net/server.cpp:59	ROUTING	test_net.cpp	yes	1		h.owner = owner_of(id);
 contract.server.sequenced.newest-connection	A shard of a primary runs a session's sequenced requests only from the newest of its connections that has used the session. An older one that sends another is closed without an answer and the request does not run. The newer one counts from its first such request on, also if that request was refused or the connection has closed since. Newer means taken later by the shard. After a restart the first connection that uses the session counts as the newest. Only sessions the shard holds count: a standby remembers no connection, and a sequenced read in a session the shard does not hold runs from any connection	src/net/server.cpp:143	RETRIES	test_late_copy.cpp test_two_copy.py	yes	3		if (!newest_connection(sp.session, ConnSet::number(c))) return ps->cs.close(c);
+contract.server.sequenced.none-after-stale	Once a sequenced request is answered E_STALE, no later one of its session runs on that connection: it is closed without an answer	src/net/server.cpp:188	RETRIES	test_witness_talk.py	no	4		if (!q->session.is_null() && r.status == Status::E_STALE) (void)newest_connection(q->session, ConnSet::number(q->conn) + 1);
 contract.server.sequenced.prefix-required	A sequenced request with a short prefix or a null session answers E_BAD_ARGS and is not run	src/net/server.cpp:139	ROUTING	test_net.cpp	yes	3		if (sp.session.is_null()) {
 contract.server.topology.any-connection	TOPOLOGY is answered at once by any shard, also on a standby or a fenced node, with the slot map, its epoch and the shard count	src/net/server.cpp:69	ROUTING	test_net.cpp	partial	1		if (h.kind == wire::Kind::TOPOLOGY) {
 contract.server.unknown-kind	A well-framed request of an unknown kind answers E_BAD_ARGS and keeps the connection	src/net/server.cpp:171	ROUTING	test_net.cpp	yes	0		bad.status = Status::E_BAD_ARGS;
@@ -525,12 +527,12 @@ contract.shard.waiters.lsn-order	Waiting answers are released in log order, equa
 contract.shard.withdraw.answers-fenced	A fenced primary answers every waiting request E_FENCED with no result, version 0 and the null ID for creates	src/core/shard.cpp:2423	REPLICATION	test_replication.cpp	no	4		w.r.status = Status::E_FENCED;
 contract.shard.withdraw.links-closed	A fenced primary closes its node links and stops running follow-ups; the new primary takes them over	src/core/shard.cpp:2414	CLUSTER	test_cluster.cpp	no	5		emits_paused_ = true;
 contract.snc_server.audit.file	AUDIT NAME writes a temporary file with a random name in --audit-dir and renames it to NAME, so NAME holds the old or the whole new list. It is not synced	tools/snc_server.cpp:352	none	none	partial	3		if (ok && ::renameat(audit_dir, tmp.c_str(), audit_dir, name.c_str()) != 0) ok = false;
-contract.snc_server.ckpt.own-thread	Periodic checkpoints run beside the witness work, so a failover during one is not delayed; the interval counts from the end of the last	tools/snc_server.cpp:2544	CHECKPOINT_FAILOVER	test_ckpt_failover.py	partial	4		ckpt_thread = std::thread([&] {
+contract.snc_server.ckpt.own-thread	Periodic checkpoints run beside the witness work, so a failover during one is not delayed; the interval counts from the end of the last	tools/snc_server.cpp:2546	CHECKPOINT_FAILOVER	test_ckpt_failover.py	partial	4		ckpt_thread = std::thread([&] {
 contract.snc_server.default-shards	Without --shards a node runs one shard per CPU in --cpus, else one per CPU the process may use. In a cluster it runs its group's number, and another number is refused	tools/snc_server.cpp:1066	CPU_PLACEMENT_R1	none	partial	1		if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) n = static_cast<unsigned>(CPU_COUNT(&allowed));
-contract.snc_server.main-loop-tick	The main loop wakes at least every 100 ms when nothing holds it; a witness request or a promotion can hold it longer. HEALTH reports the time since the last turn as main_ms	tools/snc_server.cpp:2357	HEALTH_DECOUPLING	test_health.py	no	4		auto wake = now + std::chrono::milliseconds(100);
+contract.snc_server.main-loop-tick	The main loop wakes at least every 100 ms when nothing holds it; a witness request or a promotion can hold it longer. HEALTH reports the time since the last turn as main_ms	tools/snc_server.cpp:2359	HEALTH_DECOUPLING	test_health.py	no	4		auto wake = now + std::chrono::milliseconds(100);
 contract.snc_server.move-role-letter	MOVE ROLE answers m while a promotion runs, then s for a standby, f for a fenced node and p for a primary	tools/snc_server.cpp:1946	MIGRATION	test_fail_closed.py	no	5		return promoting.load() ? 'm' : is_standby.load() ? 's' : eng.fenced() ? 'f' : 'p';
-contract.snc_server.promote.guard	A witnessed standby promotes only on an accepted request for its term plus one, proven, with the witnesses naming it primary at that term. PROMOTE FORCE skips only the proof, and may lose acknowledged writes	tools/snc_server.cpp:2378	AFR_RESTART_YIELD_DESIGN	test_promote_guard.py	no	4		why = "SIGUSR1 without an accepted PROMOTE request";
-contract.snc_server.promote.refusal-stays-standby	A refused promotion leaves a standby that can be asked again. After the one refusal that comes late, a replicated ID in the fresh lease block, it no longer receives records	tools/snc_server.cpp:2415	REPLICATION	test_promote_guard.py	no	4		promoting.store(false); std::printf("promote refused: %s\n", e.what());
+contract.snc_server.promote.guard	A witnessed standby promotes only on an accepted request for its term plus one, proven, with the witnesses naming it primary at that term. PROMOTE FORCE skips only the proof, and may lose acknowledged writes	tools/snc_server.cpp:2380	AFR_RESTART_YIELD_DESIGN	test_promote_guard.py	no	4		why = "SIGUSR1 without an accepted PROMOTE request";
+contract.snc_server.promote.refusal-stays-standby	A refused promotion leaves a standby that can be asked again. After the one refusal that comes late, a replicated ID in the fresh lease block, it no longer receives records	tools/snc_server.cpp:2417	REPLICATION	test_promote_guard.py	no	4		promoting.store(false); std::printf("promote refused: %s\n", e.what());
 contract.snc_server.promote.request-form	On a standby with witnesses, the term in PROMOTE is 1 to 20 decimal digits; anything else, a missing field or an extra one is refused with the usage text. A number above 2^64 - 1 is read as 2^64 - 1, which is never the next term	tools/snc_server.cpp:2191	AFR_RESTART_YIELD_DESIGN	test_promote_guard.py	no	4		if (t_s.empty() || t_s.size() > 20 || t_s.find_first_not_of("0123456789") != std::string::npos ||
 contract.snc_server.promote.without-witnesses	A standby without witnesses promotes at once, with no check of proof. PROMOTE asks for the term this node had when it answered plus one; SIGUSR1 names no term and takes the current one plus one. PROMOTE with any field answers NO unknown request	tools/snc_server.cpp:2179	REPLICATION	test_afr_r33.py	no	4		if (line != "PROMOTE") return "NO unknown request";
 contract.snc_server.rejoin.move-aside	When --rejoin finds the other node serving as primary of the same space, it renames its own data directory to .stale-TIME and starts as a standby seeded from that node. Otherwise it starts as primary on its own data	tools/snc_server.cpp:1337	CONTROL_PLANE	none	no	4		std::string aside = cfg.data_dir + ".stale-" + std::to_string(::time(nullptr));
@@ -538,15 +540,16 @@ contract.snc_server.rejoin.record-decides	With witnesses --rejoin follows their 
 contract.snc_server.restart.classify	A primary that restarts with a standby under witnesses compares each shard with it first. A conflict on any shard wins (held, exit 10), then a standby that is ahead (exit 9), then a shard that did not answer (exit 11, unless --resume-single-copy). Only then does it serve	tools/restart_classify.h:46	AFR_RESTART_YIELD_DESIGN	test_restart_classify.cpp	no	4		} else if (v.unanswered > 0 && !resume) {
 contract.snc_server.restart.hold	A restart that finds a conflict makes the ha-hold file durable first and then records NOT READY; every later start with witnesses is refused until an operator removes the file. A start without --witness does not look at the file	tools/snc_server.cpp:1460	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
 contract.snc_server.role-letter	role= in STATUS and HEALTH is s for a standby, also while it is being promoted, f for a fenced node, p for a primary with a standby configured and n for one without. p does not say that the standby is connected or in sync	tools/snc_server.cpp:1764	CONTROL_PLANE	test_health.py	partial	3		if (is_standby.load()) return 's'; if (eng.fenced()) return 'f'; if (p_from_status) return status_role == 1 ? 'p' : 'n'; return eng.replicating() ? 'p' : 'n';
-contract.snc_server.seed.not-ready-recorded	A seed request makes the primary record NOT READY first	tools/snc_server.cpp:2472	SYNC_READINESS	test_sync_readiness.py	no	4		const bool seed = seed_wanted.load() && !not_ready_on_record.load();
+contract.snc_server.seed.not-ready-recorded	A seed request makes the primary record NOT READY first	tools/snc_server.cpp:2474	SYNC_READINESS	test_sync_readiness.py	no	4		const bool seed = seed_wanted.load() && !not_ready_on_record.load();
 contract.snc_server.start.empty-primary	With --control and witnesses, a primary whose data directory has no superblock asks the witnesses before it writes a superblock, a role or a log. No answer from a majority exits 5; a record that names this node primary exits 12, also with --rejoin; one that names the other node exits 6, and with --rejoin it is followed if it serves at the recorded term. Only when they have no primary on record does the node found the group. Without --control they are asked only with --rejoin	tools/snc_server.cpp:1393	AFR_R59_Owner_Decision	test_empty_primary.py	no	4		if (!own && rec->uuid != "-" && rec->primary == rec->slot) return emptied(*rec);
-contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2586	ENGINE_LIFECYCLE	test_ckpt_cli.py	partial	3		if (admin_owner) admin_owner->stop();
+contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2588	ENGINE_LIFECYCLE	test_ckpt_cli.py	partial	3		if (admin_owner) admin_owner->stop();
+contract.snc_server.witness.lost-not-ready	A primary that asked for NOT READY and does not know that it was chosen has a new one chosen before READY, so READY names no older one	tools/snc_server.cpp:2303	SYNC_READINESS	test_witness_talk.py	no	4		ready_base = 0; if (!ask_witness("NOTREADY" + tail + " after=" + std::to_string(known_v), reply)) return false;
 contract.snc_server.witness.next-on-unknown	A witness too old to know a request is skipped and the next one asked	tools/snc_server.cpp:2283	SYNC_READINESS	test_witness.py	no	4		if (ok && reply.rfind("NO unknown request", 0) == 0) {
-contract.snc_server.witness.not-ready-at-start	A primary records NOT READY at its start and after a promotion before it can become ready	tools/snc_server.cpp:2473	SYNC_READINESS	test_sync_readiness.py	no	4		const bool no_base = owe_synced && ready_base == 0;
-contract.snc_server.witness.ready-names-base	READY names the NOT READY it follows, so a later NOT READY wins	tools/snc_server.cpp:2512	SYNC_READINESS	test_ready_order.py	no	4		if (ask_witness("READY" + tail + " after=" + std::to_string(ready_base), reply) &&
-contract.snc_server.witness.recorded-first	A synchronous primary with witnesses whose start found no record counts as recorded only once a NOT READY it asked for is chosen and a SLOT read through a majority of the witnesses then names its space, its term and this node. Until then it has no authority, also after a crash and restart. A start that found this node in the record and recorded NOT READY on it, and a promotion, count at once	tools/snc_server.cpp:2323	AFR_EMPTY_PRIMARY	test_empty_primary.py	no	4		recorded = rec && rec->uuid == uuid_hex && rec->term == eng.term() && rec->primary == rec->slot;
-contract.snc_server.witness.replaced-withdraws	A primary whose term the witnesses replaced stops serving	tools/snc_server.cpp:2453	SYNC_READINESS	test_sync_readiness.py	no	4		std::printf("witness: refused (%s); durable writes wait\n", reply.c_str());
-contract.snc_server.witness.writes-wait-for-grant	When the standby is lost writes wait until a majority of witnesses recorded NOT READY	tools/snc_server.cpp:2445	SYNC_READINESS	test_sync_readiness.py	no	4		if (!granted && st.blocked > 0) {
+contract.snc_server.witness.not-ready-at-start	A primary records NOT READY at its start and after a promotion before it can become ready	tools/snc_server.cpp:2475	SYNC_READINESS	test_sync_readiness.py	no	4		const bool no_base = owe_synced && ready_base == 0;
+contract.snc_server.witness.ready-names-base	READY names the NOT READY it follows, so a later NOT READY wins	tools/snc_server.cpp:2514	SYNC_READINESS	test_ready_order.py	no	4		if (ask_witness("READY" + tail + " after=" + std::to_string(ready_base), reply) &&
+contract.snc_server.witness.recorded-first	A synchronous primary with witnesses whose start found no record counts as recorded only once a NOT READY it asked for is chosen and a SLOT read through a majority of the witnesses then names its space, its term and this node. Until then it has no authority, also after a crash and restart. A start that found this node in the record and recorded NOT READY on it, and a promotion, count at once	tools/snc_server.cpp:2325	AFR_EMPTY_PRIMARY	test_empty_primary.py	no	4		recorded = rec && rec->uuid == uuid_hex && rec->term == eng.term() && rec->primary == rec->slot;
+contract.snc_server.witness.replaced-withdraws	A primary whose term the witnesses replaced stops serving	tools/snc_server.cpp:2455	SYNC_READINESS	test_sync_readiness.py	no	4		std::printf("witness: refused (%s); durable writes wait\n", reply.c_str());
+contract.snc_server.witness.writes-wait-for-grant	When the standby is lost writes wait until a majority of witnesses recorded NOT READY	tools/snc_server.cpp:2447	SYNC_READINESS	test_sync_readiness.py	no	4		if (!granted && st.blocked > 0) {
 contract.snc_witness.health.busy-node-alive	A primary busy with a checkpoint or a slow shard still counts as alive	tools/snc_witness.cpp:1125	HEALTH_DECOUPLING	test_health.py	yes	4		if ((f["role"] == "p" || f["role"] == "n") && term == st.term) {
 contract.snc_witness.health.fallback	A node that does not know HEALTH is polled with STATUS and tried again every 10 s; silence is not a reason to fall back	tools/snc_witness.cpp:1072	HEALTH_DECOUPLING	test_health_baseline.py	partial	4		retry_health[node] = now + std::chrono::seconds(10);
 contract.snc_witness.kept-per-peer	At most 8 kept connections per address, and none past its certificate's end	tools/snc_witness.cpp:602	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (kept_from[addr] >= kKeptPerPeer || until <= std::chrono::system_clock::now()) {
@@ -813,11 +816,11 @@ exit.ctl.2.snc-ctl-tls-9de1	ctl exits 2 after: snc_ctl: TLS: %s	tools/snc_ctl.cp
 exit.ctl.2.usage-snc-ctl-control-host-port-89ea	ctl exits 2 after: usage: snc_ctl --control HOST:PORT,... get | lease-authority snc_ctl --control HOST:PORT,... init --nodes ID@HOST:ADMIN,... --groups SHARDS:NODE/LINK/CLIENT+...,... snc_ctl --control HOST:PORT,... [--placement-v2] move [--stop-after STEP] [--chunk N] SLOT GROUP | move --abort SLOT snc_ctl --control HOST:PORT,... --placement-v2 placement backfill STEP (for crash tests): prepared copying copied sealed staged committed activated N: objects per request when copying ahead of the seal (default 8) snc_ctl witness-state FILE | high-water DIR snc_ctl refound-state IN OUT --from B --lineage L --new NEW|random --floor F --version V	tools/snc_ctl.cpp:113	AFR_AUTHORITY_REFOUND	none	no	none		
 exit.engine.9.adopt-role-data-directory-already-has-98c2	engine exits 9 after: --adopt-role …: data directory … already has role … (a recorded role is never overridden)	src/core/engine.cpp:1131	LEGACY_ROLE	none	no	4		
 exit.engine.9.debug-crash-before-role-primary-0056	engine exits 9 after: debug: crash before role primary	src/core/engine.cpp:1793	LEGACY_ROLE	none	no	4		
-exit.engine.9.debug-stage-chain-crash-before-unit-4d4f	engine exits 9 after: debug: stage chain crash before %s unit %u	src/core/engine.cpp:2492	none	none	no	none		
+exit.engine.9.debug-stage-chain-crash-before-unit-4d4f	engine exits 9 after: debug: stage chain crash before %s unit %u	src/core/engine.cpp:2495	none	none	no	none		
 exit.engine.9.write-role-dir-dirrole-standby-if-e3fd	engine exits 9 after: ; write_role(dir, DirRole::STANDBY); if (entering && cfg_.debug_role_crash == 2) ::	src/core/engine.cpp:1133	LISTENER_EXPOSURE	none	no	4		
 exit.paxos.2.paxos-state-file-not-starting-docs-5cf2	paxos exits 2 after: paxos: state file %s: %s; not starting (docs/PAXOS_BALLOTS.md 9)	tools/paxos.h:642	PAXOS_BALLOTS	none	yes	4		
 exit.paxos.3.paxos-cannot-save-state-stopping-before-e031	paxos exits 3 after: paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:569	PAXOS_BALLOTS	none	yes	4		
-exit.server.0.total-requests-forwarded-frames-recv-frames-f801	server exits 0 after: total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2631	none	none	no	none		
+exit.server.0.total-requests-forwarded-frames-recv-frames-f801	server exits 0 after: total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2633	none	none	no	none		
 exit.server.0.versions-5e30	server exits 0 after: --versions	tools/snc_server.cpp:532	none	none	no	none		
 exit.server.1.cannot-listen-on-admin-port-7416	server exits 1 after: cannot listen on admin port %s:%u: %s	tools/snc_server.cpp:1961	HEALTH_DECOUPLING	none	yes	3		
 exit.server.1.control-3fbf	server exits 1 after: control: %s	tools/snc_server.cpp:973	CONTROL_PLANE	test_cluster.cpp test_control.py +9	no	5		
@@ -978,10 +981,10 @@ fatal.registry.type-already-has-an-index-v0-0b11	type already has an index (v0.1
 fatal.registry.type-has-no-create-op-0581	type has no create op	src/core/registry.cpp:27	none	none	no	none		
 fatal.registry.type-id-0-738b	type id 0	src/core/registry.cpp:22	none	none	no	none		
 fatal.registry.type-id-in-reserved-range-23f9	type id in reserved range	src/core/registry.cpp:17	none	none	no	none		
-fatal.seed.seed-cannot-create-29c9	seed: cannot create	src/core/seed.cpp:293	REPLICATION	none	no	4		
-fatal.seed.seed-fsync-failed-fc4f	seed: fsync failed	src/core/seed.cpp:301	REPLICATION	none	no	4		
-fatal.seed.seed-the-primary-sent-no-history-254a	seed: the primary sent no history (AFR-R-33)	src/core/seed.cpp:309	REPLICATION	none	no	4		
-fatal.seed.seed-write-failed-c690	seed: write failed	src/core/seed.cpp:298	REPLICATION	none	no	4		
+fatal.seed.seed-cannot-create-29c9	seed: cannot create	src/core/seed.cpp:296	REPLICATION	none	no	4		
+fatal.seed.seed-fsync-failed-fc4f	seed: fsync failed	src/core/seed.cpp:304	REPLICATION	none	no	4		
+fatal.seed.seed-the-primary-sent-no-history-254a	seed: the primary sent no history (AFR-R-33)	src/core/seed.cpp:312	REPLICATION	none	no	4		
+fatal.seed.seed-write-failed-c690	seed: write failed	src/core/seed.cpp:301	REPLICATION	none	no	4		
 fatal.shard.a-follow-up-emitted-more-than-ef0f	a follow-up emitted more than once	src/core/shard.cpp:3217	FOLLOWUP_INTAKE_DESIGN	none	no	exempt		
 fatal.shard.a-follow-up-emitted-to-a-3341	a follow-up emitted to a target other than its source	src/core/shard.cpp:3216	FOLLOWUP_INTAKE_DESIGN	none	no	exempt		
 fatal.shard.a-follow-up-was-emitted-to-546e	a follow-up was emitted to an op not declared followup	src/core/shard.cpp:3228	FOLLOWUP_INTAKE_DESIGN	none	no	exempt		
@@ -1196,7 +1199,7 @@ file./role	file or directory /role (2 places)	src/core/engine.cpp:193	none	test_
 file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1420	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	yes	2		
 file./superblock.a	file or directory /superblock.a	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +4	yes	0		
 file./superblock.b	file or directory /superblock.b	src/core/storage.cpp:456	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +3	yes	0		
-file./wal	file or directory /wal (4 places)	src/core/engine.cpp:2085	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +9	yes	0		
+file./wal	file or directory /wal (4 places)	src/core/engine.cpp:2088	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +9	yes	0		
 flag.ctl.--abort	snc_ctl --abort	tools/snc_ctl.cpp:408	none	test_fail_closed.py test_startup_errors.py	no	none		
 flag.ctl.--chunk	snc_ctl --chunk (2 places)	tools/snc_ctl.cpp:400	none	test_s1.py	no	none		
 flag.ctl.--cluster-name	snc_ctl --cluster-name	tools/snc_ctl.cpp:341	CLUSTER	test_listen_exposure.py test_port_auth.py +1	no	4		
@@ -1584,39 +1587,39 @@ layout.wire.RespHeader	RespHeader is 48 bytes: u32 len; Kind kind; u8 flags; u16
 layout.wire.SeqPrefix	SeqPrefix: ObjectID session; u64 seq	include/snc/wire.h:30	RETRIES	none	yes	3		
 layout.wire.TopologyBody	TopologyBody: u32 map_epoch; u16 n_shards; u16 reserved; u16 owner[kSlots]	include/snc/wire.h:90	ROUTING	none	yes	1		
 print.snc_server.adopt-group-member-is-role-at-3c3d	adopt: group member %s is role %s at term %llu (not newer)	tools/snc_server.cpp:1600	LEGACY_ROLE	none	no	4		
-print.snc_server.checkpoint-objects-in-wal-segments-deleted-18e2	checkpoint: %llu objects in %.2fs, %llu WAL segments deleted	tools/snc_server.cpp:2349	CORE_CONTRACTS 13A	test_s6.py	yes	2		
+print.snc_server.checkpoint-objects-in-wal-segments-deleted-18e2	checkpoint: %llu objects in %.2fs, %llu WAL segments deleted	tools/snc_server.cpp:2351	CORE_CONTRACTS 13A	test_s6.py	yes	2		
 print.snc_server.ckpt-pacing-pacing-batch-min-us-35d4	ckpt_pacing: pacing=%s batch=%u min_us=%llu max_us=%llu ceiling_us=%llu step_us=%llu update_us=%llu target_ms=%llu max_age_ms=%llu …on…off	tools/snc_server.cpp:1702	CORE_CONTRACTS 13A	none	yes	2		
 print.snc_server.cluster-group-of-member-slots-node-e760	cluster: group %u of %zu (member %u), slots %u-%u, node links on ports %u-%u while primary (map crc %08x, placement epoch %llu)	tools/snc_server.cpp:1717	MIGRATION_FAIL_CLOSED	none	no	5		
 print.snc_server.control-node-group-member-placement-epoch-d703	control: node %lld, group %u member %u, placement epoch %llu%s … (stored map: the control plane did not answer; provisional)…	tools/snc_server.cpp:1002	CONTROL_PLANE	none	no	5		
-print.snc_server.promote-force-promoting-to-term-without-bcc7	PROMOTE FORCE: promoting to term %llu without proof; acknowledged writes may be lost	tools/snc_server.cpp:2401	REPLICATION	none	no	4		
-print.snc_server.promote-refused-0816	promote refused: %s (2 places)	tools/snc_server.cpp:2395	REPLICATION	test_lease_witness.py test_promote_guard.py	no	4		
-print.snc_server.promoted-to-primary-term-in-649e	promoted to primary: term %llu, in %.3fs	tools/snc_server.cpp:2430	REPLICATION	none	no	4		
+print.snc_server.promote-force-promoting-to-term-without-bcc7	PROMOTE FORCE: promoting to term %llu without proof; acknowledged writes may be lost	tools/snc_server.cpp:2403	REPLICATION	none	no	4		
+print.snc_server.promote-refused-0816	promote refused: %s (2 places)	tools/snc_server.cpp:2397	REPLICATION	test_lease_witness.py test_promote_guard.py	no	4		
+print.snc_server.promoted-to-primary-term-in-649e	promoted to primary: term %llu, in %.3fs	tools/snc_server.cpp:2432	REPLICATION	none	no	4		
 print.snc_server.recovery-checkpoint-before-serving-in-shard-8340	recovery: checkpoint before serving%s in %.2fs … (shard count changed)…	tools/snc_server.cpp:1686	CORE_CONTRACTS 13A	none	partial	none		
 print.snc_server.rejoin-starting-as-its-standby-seeded-79ae	rejoin: starting as its standby, seeded from %s	tools/snc_server.cpp:1348	REPLICATION	none	no	4		
 print.snc_server.rejoin-the-other-node-is-primary-fdd8	rejoin: the other node is primary; old data moved to %s	tools/snc_server.cpp:1342	MIGRATION_FAIL_CLOSED	none	no	4		
 print.snc_server.rejoin-the-other-node-is-starting-4ba4	rejoin: the other node is %s; starting as primary	tools/snc_server.cpp:1350	none	none	no	4		
 print.snc_server.replicating-to-sync-async-c61d	replicating to %s:%u (%s)…sync…async	tools/snc_server.cpp:1728	REPLICATION	test_restart_yield.py	no	4		
 print.snc_server.replicating-without-witnesses-a-failover-can-e079	replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)	tools/snc_server.cpp:942	AFR_TWO_COPY_DEFAULT	none	no	4		
-print.snc_server.report-t-live-lost-lag-shipped-ae18	report t=%.2f live=%d lost=%d lag=%llu shipped_mib=%.1f from_disk_mib=%.1f	tools/snc_server.cpp:2572	none	none	no	none		
-print.snc_server.report-t-standby-live-records-78d7	report t=%.2f standby live=%d records=%llu	tools/snc_server.cpp:2569	REPLICATION	none	no	none		
+print.snc_server.report-t-live-lost-lag-shipped-ae18	report t=%.2f live=%d lost=%d lag=%llu shipped_mib=%.1f from_disk_mib=%.1f	tools/snc_server.cpp:2574	none	none	no	none		
+print.snc_server.report-t-standby-live-records-78d7	report t=%.2f standby live=%d records=%llu	tools/snc_server.cpp:2571	REPLICATION	none	no	none		
 print.snc_server.restart-resume-single-copy-with-the-9aa7	restart: --resume-single-copy with the standby unanswered on %u of %zu shards and behind or equal on the rest: serving as a single copy; acknowledged writes may be lost (G-35)	tools/snc_server.cpp:1489	AFR_RESTART_YIELD_DESIGN	none	no	4		
-print.snc_server.shard-replication-primary-acked-lsn-mib-364c	shard %u: replication primary, %s%s%s, acked LSN %llu, %.1f MiB shipped, %llu connects …live…down…, degraded……, LOST…	tools/snc_server.cpp:2616	REPLICATION	none	no	none		
-print.snc_server.shard-requests-forwarded-ops-local-ops-2e3b	shard %u: requests %llu forwarded %.1f%% ops_local %llu ops_remote %llu served %llu index parts %llu held %llu	tools/snc_server.cpp:2599	AFR_R36_INDEX_DESIGN	none	no	none		
-print.snc_server.shard-standby-records-applied-connects-8dcd	shard %u: standby, %llu records applied, %llu connects	tools/snc_server.cpp:2622	REPLICATION	none	no	none		
+print.snc_server.shard-replication-primary-acked-lsn-mib-364c	shard %u: replication primary, %s%s%s, acked LSN %llu, %.1f MiB shipped, %llu connects …live…down…, degraded……, LOST…	tools/snc_server.cpp:2618	REPLICATION	none	no	none		
+print.snc_server.shard-requests-forwarded-ops-local-ops-2e3b	shard %u: requests %llu forwarded %.1f%% ops_local %llu ops_remote %llu served %llu index parts %llu held %llu	tools/snc_server.cpp:2601	AFR_R36_INDEX_DESIGN	none	no	none		
+print.snc_server.shard-standby-records-applied-connects-8dcd	shard %u: standby, %llu records applied, %llu connects	tools/snc_server.cpp:2624	REPLICATION	none	no	none		
 print.snc_server.snc-server-listening-on-host-loopback-4617	snc_server: listening on %s%s (--host)%s …, loopback only…0.0.0.0…, every interface……, standby replication on …	tools/snc_server.cpp:1206	REPLICATION	none	partial	4		
 print.snc_server.snc-server-shards-ports-durability-mint-c93b	snc_server shards=%u ports %s durability=%s mint_local=%d …none (in memory)…DURABLE (WAL, RWF_DSYNC)	tools/snc_server.cpp:1697	WAL_FORMAT_V1	none	partial	0		
 print.snc_server.space-uuid-0d59	space uuid	tools/snc_server.cpp:1723	none	test_space_n1.py	yes	1		
 print.snc_server.standby-listening-on-b7f9	standby, listening on %u-%u	tools/snc_server.cpp:1725	REPLICATION	none	no	4		
 print.snc_server.tls-as-certificate-valid-more-days-1a6f	tls: %s as %s, certificate valid %ld more days, %s	tools/snc_server.cpp:878	PORT_AUTHENTICATION_DESIGN	none	no	4		
 print.snc_server.witness-does-not-know-an-older-aaeb	witness %s:%u does not know %s (an older binary): asking the next one; this group's readiness is not protected until every witness is upgraded	tools/snc_server.cpp:2286	CONTROL_PLANE	none	no	4		
-print.snc_server.witness-not-ready-recorded-writes-wait-0c9c	witness: NOT READY recorded; writes wait for the standby	tools/snc_server.cpp:2450	CONTROL_PLANE	test_ckpt_failover.py test_ready_order.py +1	no	4		
-print.snc_server.witness-ready-after-v-refused-not-28f1	witness: READY after v=%llu refused (%s); NOT READY again first	tools/snc_server.cpp:2521	CONTROL_PLANE	test_ready_order.py	no	4		
-print.snc_server.witness-recorded-not-ready-at-v-d20c	witness: recorded NOT READY (%s) at v=%llu …the standby lost acknowledged records…a seed is asked for…this primary started…this primary was promoted	tools/snc_server.cpp:2479	CONTROL_PLANE	none	no	4		
+print.snc_server.witness-not-ready-recorded-writes-wait-0c9c	witness: NOT READY recorded; writes wait for the standby	tools/snc_server.cpp:2452	CONTROL_PLANE	test_ckpt_failover.py test_ready_order.py +1	no	4		
+print.snc_server.witness-ready-after-v-refused-not-28f1	witness: READY after v=%llu refused (%s); NOT READY again first	tools/snc_server.cpp:2523	CONTROL_PLANE	test_ready_order.py	no	4		
+print.snc_server.witness-recorded-not-ready-at-v-d20c	witness: recorded NOT READY (%s) at v=%llu …the standby lost acknowledged records…a seed is asked for…this primary started…this primary was promoted	tools/snc_server.cpp:2481	CONTROL_PLANE	none	no	4		
 print.snc_server.witness-recorded-not-ready-this-primary-2563	witness: recorded NOT READY (this primary started) at v=%llu	tools/snc_server.cpp:1508	CONTROL_PLANE	none	no	4		
-print.snc_server.witness-refused-durable-writes-wait-4ff6	witness: refused (%s); durable writes wait	tools/snc_server.cpp:2453	CONTROL_PLANE	none	no	4		
-print.snc_server.witness-standby-back-in-sync-ready-36f9	witness: standby back in sync (READY after v=%llu)	tools/snc_server.cpp:2516	CONTROL_PLANE	test_ready_order.py	no	4		
-print.snc_server.witness-this-primary-is-not-on-532b	witness: this primary is not on record yet (%s); no client is answered until it is …no answer	tools/snc_server.cpp:2491	AFR_EMPTY_PRIMARY	none	no	4		
-print.snc_server.witness-this-primary-s-term-was-03a3	witness: this primary's term was replaced; withdrawn (2 places)	tools/snc_server.cpp:2457	CONTROL_PLANE	none	no	4		
+print.snc_server.witness-refused-durable-writes-wait-4ff6	witness: refused (%s); durable writes wait	tools/snc_server.cpp:2455	CONTROL_PLANE	none	no	4		
+print.snc_server.witness-standby-back-in-sync-ready-36f9	witness: standby back in sync (READY after v=%llu)	tools/snc_server.cpp:2518	CONTROL_PLANE	test_ready_order.py	no	4		
+print.snc_server.witness-this-primary-is-not-on-532b	witness: this primary is not on record yet (%s); no client is answered until it is …no answer	tools/snc_server.cpp:2493	AFR_EMPTY_PRIMARY	none	no	4		
+print.snc_server.witness-this-primary-s-term-was-03a3	witness: this primary's term was replaced; withdrawn (2 places)	tools/snc_server.cpp:2459	CONTROL_PLANE	none	no	4		
 print.snc_witness.snc-witness-group-state-version-term-307d	snc_witness: group %u: state version %llu, term %llu, primary node %u%s …, running without its standby…	tools/snc_witness.cpp:985	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-listening-on-host-loopback-3b7e	snc_witness: listening on %s%s (--host) …, loopback only…0.0.0.0…, every interface…	tools/snc_witness.cpp:981	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-liveness-polled-with-health-c2cc	snc_witness: liveness polled with %s …HEALTH (STATUS for nodes without it)…STATUS (--health-verb status)	tools/snc_witness.cpp:989	HEALTH_DECOUPLING	none	partial	4		
@@ -1661,13 +1664,13 @@ refuse.engine.cluster-data-directory-holds-shards-but-cb1b	cluster: data directo
 refuse.engine.cluster-group-id-or-member-out-48f5	cluster: group_id or member out of range, or the group's shard count is not runtime.n_shards	src/core/engine.cpp:688	CLUSTER	none	no	5		
 refuse.engine.damaged-lease-authority-file-in-reseed-d213	damaged lease_authority file in …: reseed this directory (2 places)	src/core/engine.cpp:1192	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.data-directory-is-in-use-by-a0b3	data directory … is in use by another engine (its lock is held)	src/core/engine.cpp:1084	none	none	partial	0		
-refuse.engine.debug-mint-from-not-running-9643	debug_mint_from: not running	src/core/engine.cpp:2464	none	none	no	none		
+refuse.engine.debug-mint-from-not-running-9643	debug_mint_from: not running	src/core/engine.cpp:2467	none	none	no	none		
 refuse.engine.engine-start-restart-is-not-supported-f704	Engine::start: restart is not supported (state …); construct a new Engine	src/core/engine.cpp:751	AFR_RESTART_YIELD_DESIGN	none	no	none		
 refuse.engine.follow-up-intake-exchange-budget-must-87ed	follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)	src/core/engine.cpp:627	CROSS_NODE_EXCHANGE_DESIGN	none	partial	5		
 refuse.engine.follow-up-intake-followup-wal-cap-23ed	follow-up intake: followup_wal_cap_bytes must be at least wal_buffer_budget_bytes + R	src/core/engine.cpp:633	FOLLOWUP_INTAKE_DESIGN	none	no	exempt		
 refuse.engine.legacy-data-directory-no-role-file-113f	legacy data directory …: no role file and no role tracking (written by a binary from before role files), so it may hold a standby's prefix and does not start as a primary. Start it once with --standby [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's own disk (checked against the group's other members, then started through the start barrier)	src/core/engine.cpp:1235	LEGACY_ROLE	none	no	4		
 refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:601	none	none	yes	3		
-refuse.engine.no-mint-lease-block-from-the-1553	no mint lease block from the lease authority	src/core/engine.cpp:2527	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+refuse.engine.no-mint-lease-block-from-the-1553	no mint lease block from the lease authority	src/core/engine.cpp:2530	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.no-named-lease-authority-an-snc-781e	no named lease authority: an SNC node mints only from lease blocks of the lease authority it names (--lease-authority)	src/core/engine.cpp:798	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.no-valid-snc-superblock-in-data-bcd0	no valid SNC superblock in … (data present: refusing to initialize, spec C13)… (start with init to create it)	src/core/engine.cpp:1160	WAL_FORMAT_V1	none	partial	0		
 refuse.engine.node-link-timers-need-0-t-ab1f	node-link timers: need 0 < T_hb < T_dead < T_release, T_dead >= 3 T_hb and T_block >= T_dead (xnode_hb_ms …, xnode_dead_ms …, xnode_release_ms …, xnode_block_ms …)	src/core/engine.cpp:678	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -1676,8 +1679,8 @@ refuse.engine.promote-no-linearizable-placement-read-start-3115	promote: no line
 refuse.engine.promote-not-a-running-standby-89dd	promote: not a running standby (2 places)	src/core/engine.cpp:1812	REPLICATION	none	no	4		
 refuse.engine.promote-term-is-not-the-one-9156	promote: term … is not the one after this node's,	src/core/engine.cpp:1822	AFR_R60_Owner_Decision	test_lifecycle.cpp	no	4		
 refuse.engine.promote-this-standby-never-verified-its-6f36	promote: this standby never verified its lease authority with a primary (no handshake or seed): not promoted	src/core/engine.cpp:1845	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	no	4		
-refuse.engine.rebind-authority-this-directory-records-another-f08e	--rebind-authority: this directory records another lease authority	src/core/engine.cpp:2511	AFR_AUTHORITY_REFOUND	none	yes	3		
-refuse.engine.rebind-authority-this-directory-used-leases-c924	--rebind-authority: this directory used leases above the refound floor: reseed it	src/core/engine.cpp:2517	AFR_AUTHORITY_REFOUND	none	yes	3		
+refuse.engine.rebind-authority-this-directory-records-another-f08e	--rebind-authority: this directory records another lease authority	src/core/engine.cpp:2514	AFR_AUTHORITY_REFOUND	none	yes	3		
+refuse.engine.rebind-authority-this-directory-used-leases-c924	--rebind-authority: this directory used leases above the refound floor: reseed it	src/core/engine.cpp:2520	AFR_AUTHORITY_REFOUND	none	yes	3		
 refuse.engine.seed-from-has-data-but-no-7868	seed_from: … has data but no superblock; clear it first	src/core/engine.cpp:1148	WAL_FORMAT_V1	none	no	4		
 refuse.engine.snc-ckpt-io-must-be-legacy-6e83	SNC_CKPT_IO must be legacy or dsync	src/core/engine.cpp:576	CORE_CONTRACTS 13A	test_startup_errors.py	no	exempt		
 refuse.engine.snc-ckpt-sync-tokens-must-be-c5a2	SNC_CKPT_SYNC_TOKENS must be 0..256	src/core/engine.cpp:586	CORE_CONTRACTS 13A	test_startup_errors.py	yes	2		
@@ -1695,9 +1698,9 @@ refuse.engine.standby-cannot-listen-on-0b0f	standby cannot listen on …:…:	sr
 refuse.engine.standby-data-directory-holds-data-but-9e96	standby data directory … holds data but …no history file…a damaged history file… (written before AFR-R-33, or damaged), so it may hold another history than its primary's. Reseed it: clear the directory and start with --seed-from	src/core/engine.cpp:1330	REPLICATION	none	no	4		
 refuse.engine.start-barrier-the-control-plane-stopped-50c2	start barrier: the control plane stopped answering before this node could serve	src/core/engine.cpp:1771	CONTROL_PLANE	none	no	4		
 refuse.engine.start-barrier-this-data-directory-has-1822	start barrier: this data directory …has no recorded role (a legacy directory may hold a standby's lossy prefix)…was last a standby (its records may be a lossy prefix)…, so the placement must be read linearizably before it serves, and the control plane did not answer	src/core/engine.cpp:1265	LEGACY_ROLE	none	no	4		
-refuse.engine.the-lease-authority-gave-a-block-9ac7	the lease authority gave a block below one this directory used	src/core/engine.cpp:2538	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
-refuse.engine.the-lease-authority-has-no-identity-6b52	the lease authority has no identity	src/core/engine.cpp:2529	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
-refuse.engine.the-lease-authority-is-not-the-2e1b	the lease authority is not the one this cluster names	src/core/engine.cpp:2531	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+refuse.engine.the-lease-authority-gave-a-block-9ac7	the lease authority gave a block below one this directory used	src/core/engine.cpp:2541	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+refuse.engine.the-lease-authority-has-no-identity-6b52	the lease authority has no identity	src/core/engine.cpp:2532	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+refuse.engine.the-lease-authority-is-not-the-2e1b	the lease authority is not the one this cluster names	src/core/engine.cpp:2534	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.the-lease-authority-is-not-the-3d43	the lease authority is not the one this directory took blocks from (3 places)	src/core/engine.cpp:1197	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.the-shard-count-of-changed-too-4df4	the shard count of … changed too often	src/core/engine.cpp:1314	none	none	partial	2		
 refuse.engine.the-superblock-s-term-is-not-1cd8	the superblock's term is not a valid one	src/core/engine.cpp:1170	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
@@ -1723,9 +1726,9 @@ refuse.paxos.paxos-state-file-not-starting-docs-5cf2	paxos: state file %s: %s; n
 refuse.placement.placement-unknown-or-repeated-node-b47c	placement: unknown or repeated node	src/core/placement.cpp:77	CONTROL_PLANE	none	no	5		
 refuse.placement.placement-v1-cannot-carry-arrivals-8b81	placement: v1 cannot carry arrivals	src/core/placement.cpp:85	CONTROL_PLANE	none	no	5		
 refuse.registry.snc-registry-7fcc	snc registry: %s (%u)	src/core/registry.cpp:10	none	none	no	none		
-refuse.replication.snc-standby-cannot-listen-on-8891	snc: standby cannot listen on %s:%u: %s	src/core/replication.cpp:807	REPLICATION	none	no	4		
-refuse.replication.snc-standby-shard-the-primary-is-70db	snc: standby shard %u: the primary is on another history (AFR-R-33): reseed this standby	src/core/replication.cpp:859	REPLICATION	none	no	4		
-refuse.replication.snc-standby-shard-the-primary-names-3177	snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)	src/core/replication.cpp:869	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
+refuse.replication.snc-standby-cannot-listen-on-8891	snc: standby cannot listen on %s:%u: %s	src/core/replication.cpp:808	REPLICATION	none	no	4		
+refuse.replication.snc-standby-shard-the-primary-is-70db	snc: standby shard %u: the primary is on another history (AFR-R-33): reseed this standby	src/core/replication.cpp:860	REPLICATION	none	no	4		
+refuse.replication.snc-standby-shard-the-primary-names-3177	snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)	src/core/replication.cpp:870	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.runtime.snc-n-shards-must-be-1-cbeb	snc: n_shards must be 1..%u	src/native/runtime.cpp:559	none	none	no	none		
 refuse.runtime.snc-ring-slots-must-be-a-058c	snc: ring_slots must be a power of two	src/native/runtime.cpp:563	MIGRATION_FAIL_CLOSED	none	no	none		
 refuse.seed.seed-cannot-connect-to-or-it-16b0	seed: cannot connect to … (or it never served a seed)	src/core/seed.cpp:262	REPLICATION	none	no	4		
@@ -1733,12 +1736,13 @@ refuse.seed.seed-cannot-resolve-00e3	seed: cannot resolve	src/core/seed.cpp:219	
 refuse.seed.seed-from-takes-host-port-868a	seed_from takes host:port	src/core/seed.cpp:212	REPLICATION	none	no	4		
 refuse.seed.seed-is-not-loopback-and-without-4e91	seed: … is not loopback, and without --tls-dir every channel is loopback only	src/core/seed.cpp:223	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.seed.seed-no-answer-from-b490	seed: no answer from	src/core/seed.cpp:254	REPLICATION	none	no	4		
+refuse.seed.seed-the-primary-is-another-space-55dd	seed: the primary is another space	src/core/seed.cpp:278	REPLICATION	test_seed_link.py	no	4		
 refuse.seed.seed-the-primary-is-another-space-fb3b	seed: the primary is another space…seed: the primary names another lease authority (L1-E)…seed: the primary has no checkpoint yet	src/core/seed.cpp:265	CORE_CONTRACTS 13A	none	no	4		
 refuse.seed.seed-the-primary-minted-ids-from-ad7e	seed: the primary minted IDs from its own counter (AD-1): not seeded from it	src/core/seed.cpp:275	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.seed.seed-the-primary-names-another-lease-2360	seed: the primary names another lease authority (L1-E)	src/core/seed.cpp:270	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.seed.seed-the-primary-s-term-is-3eed	seed: the primary's term is not a valid one	src/core/seed.cpp:272	AFR_R60_Owner_Decision	test_lease_authority.cpp	no	4		
 refuse.seed.seed-tls-to-9d5f	seed: TLS to …:	src/core/seed.cpp:243	PORT_AUTHENTICATION_DESIGN	none	no	4		
-refuse.seed.seed-transfer-failed-9950	seed: transfer failed (4 places)	src/core/seed.cpp:285	REPLICATION	none	no	4		
+refuse.seed.seed-transfer-failed-9950	seed: transfer failed (4 places)	src/core/seed.cpp:288	REPLICATION	none	no	4		
 refuse.shard.snc-batched-response-for-unknown-request-4067	snc: batched response for unknown request on shard %u	src/core/shard.cpp:1888	none	none	no	1		
 refuse.shard.snc-checkpoint-write-completed-twice-chunk-239a	snc: checkpoint write completed twice (chunk %llu)	src/core/shard.cpp:2733	CORE_CONTRACTS 13A	none	no	2		
 refuse.shard.snc-handler-contract-violated-op-5022	snc: handler contract violated: %s (op %s) …?	src/core/shard.cpp:58	none	none	partial	1		
@@ -1869,9 +1873,9 @@ refuse.snc_server.takes-1-to-microseconds-3d5b	%s takes 1 to %llu microseconds	t
 refuse.snc_server.takes-a-number-of-milliseconds-e343	%s takes a number of milliseconds	tools/snc_server.cpp:683	none	none	yes	2		
 refuse.snc_server.takes-a-positive-number-8d08	%s takes a positive number (2 places)	tools/snc_server.cpp:637	none	none	no	5		
 refuse.snc_server.takes-name-host-port-a9ee	%s takes [NAME@]HOST:PORT[,...]	tools/snc_server.cpp:779	none	none	no	4		
-refuse.snc_server.total-requests-forwarded-frames-recv-frames-f801	total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2626	none	none	no	none		
+refuse.snc_server.total-requests-forwarded-frames-recv-frames-f801	total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2628	none	none	no	none		
 refuse.snc_server.unknown-flag-526d	unknown flag %s	tools/snc_server.cpp:853	none	none	yes	1		
-refuse.snc_server.witness-notready-answered-with-v-not-3552	witness: NOTREADY answered with v=%llu, not above v=%llu; asking again	tools/snc_server.cpp:2313	CONTROL_PLANE	none	no	4		
+refuse.snc_server.witness-notready-answered-with-v-not-3552	witness: NOTREADY answered with v=%llu, not above v=%llu; asking again	tools/snc_server.cpp:2315	CONTROL_PLANE	none	no	4		
 refuse.snc_witness.bad-flag-c464	bad flag %s %s	tools/snc_witness.cpp:760	CONTROL_PLANE	test_net_bench_rate.py	yes	4		
 refuse.snc_witness.bad-peer-fb1b	bad peer %s	tools/snc_witness.cpp:845	CONTROL_PLANE	test_startup_errors.py	yes	4		
 refuse.snc_witness.bad-peer-list-empty-leave-peers-bad2	bad peer list '' (empty; leave --peers out for a lone witness)	tools/snc_witness.cpp:747	CONTROL_PLANE	none	yes	4		
@@ -2057,12 +2061,12 @@ reply.snc_server.ok-dropped-c65e	OK dropped=	tools/snc_server.cpp:2053	none	none
 reply.snc_server.rejoin-dials-this-node-4782	--rejoin … dials this node	tools/snc_server.cpp:1159	none	none	no	4		
 reply.snc_server.replica-of-fetches-seeds-from-seed-e4ff	--replica-of … fetches seeds from --seed-port	tools/snc_server.cpp:1150	REPLICATION	none	no	4		
 reply.snc_server.seed-from-is-the-primary-which-69d4	--seed-from … is the primary, which dials this standby	tools/snc_server.cpp:1156	REPLICATION	none	no	4		
-reply.snc_server.sigusr1-without-an-accepted-promote-request-30bd	SIGUSR1 without an accepted PROMOTE request	tools/snc_server.cpp:2378	REPLICATION	test_promote_guard.py	no	4		
-reply.snc_server.term-is-not-this-node-s-24c1	term … is not this node's term + 1	tools/snc_server.cpp:2380	none	none	no	4		
-reply.snc_server.the-record-names-another-primary-4298	the record names another primary	tools/snc_server.cpp:2325	AFR_EMPTY_PRIMARY	none	no	4		
+reply.snc_server.sigusr1-without-an-accepted-promote-request-30bd	SIGUSR1 without an accepted PROMOTE request	tools/snc_server.cpp:2380	REPLICATION	test_promote_guard.py	no	4		
+reply.snc_server.term-is-not-this-node-s-24c1	term … is not this node's term + 1	tools/snc_server.cpp:2382	none	none	no	4		
+reply.snc_server.the-record-names-another-primary-4298	the record names another primary	tools/snc_server.cpp:2327	AFR_EMPTY_PRIMARY	none	no	4		
 reply.snc_server.the-witnesses-disagree-on-this-group-991a	the witnesses disagree on this group's node endpoints	tools/snc_server.cpp:434	CONTROL_PLANE	none	no	4		
-reply.snc_server.the-witnesses-do-not-name-this-2fb6	the witnesses do not name this node primary at term	tools/snc_server.cpp:2389	CONTROL_PLANE	test_promote_guard.py	no	4		
-reply.snc_server.unproven-no-primary-of-this-term-0b6e	unproven: no primary of this term proved this standby in this process	tools/snc_server.cpp:2383	REPLICATION	none	no	4		
+reply.snc_server.the-witnesses-do-not-name-this-2fb6	the witnesses do not name this node primary at term	tools/snc_server.cpp:2391	CONTROL_PLANE	test_promote_guard.py	no	4		
+reply.snc_server.unproven-no-primary-of-this-term-0b6e	unproven: no primary of this term proved this standby in this process	tools/snc_server.cpp:2385	REPLICATION	none	no	4		
 reply.snc_server.witness-polls-this-node-s-admin-e3f2	--witness … polls this node's admin port	tools/snc_server.cpp:1147	CONTROL_PLANE	none	no	4		
 reply.snc_witness.already-initialised-5819	already initialised	tools/snc_witness.cpp:245	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.another-space-92d8	another space	tools/snc_witness.cpp:533	CONTROL_PLANE	test_lease_authority.cpp test_space_n1.py	yes	4		
@@ -2113,23 +2117,24 @@ status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_
 status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:97	ROUTING	none	yes	1		
 status.client.is_primary	is_primary uses, in order: E_NOT_FOUND E_MOVED E_MIGRATING E_OVERLOADED	src/net/client.cpp:100	RETRIES	test_late_copy.cpp	no	none		
 status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:336	RETRIES	none	no	none		
-status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2257	MIGRATION_FAIL_CLOSED	none	no	5		
-status.engine.seal_slot	seal_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2227	MIGRATION_FAIL_CLOSED	none	no	5		
-status.engine.slot_objects	slot_objects uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2281	MIGRATION_FAIL_CLOSED	none	no	5		
-status.engine.stage_slot	stage_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK OK OK OK OK OK OK	src/core/engine.cpp:2296	MIGRATION_FAIL_CLOSED	none	no	5		
-status.engine.unseal_slot	unseal_slot uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2246	MIGRATION_FAIL_CLOSED	none	no	5		
-status.engine.wait_lsn	wait_lsn uses, in order: OK E_FENCED E_OVERLOADED	src/core/engine.cpp:2178	ENGINE_LIFECYCLE	none	no	1		
+status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2260	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.seal_slot	seal_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2230	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.slot_objects	slot_objects uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2284	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.stage_slot	stage_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK OK OK OK OK OK OK	src/core/engine.cpp:2299	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.unseal_slot	unseal_slot uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2249	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.wait_lsn	wait_lsn uses, in order: OK E_FENCED E_OVERLOADED	src/core/engine.cpp:2181	ENGINE_LIFECYCLE	none	no	1		
 status.migrate.handle	handle uses, in order: OK OK OK	tools/migrate.h:217	MIGRATION_FAIL_CLOSED	none	no	5		
 status.migrate.unseal	unseal uses, in order: OK	tools/migrate.h:332	MIGRATION_FAIL_CLOSED	none	no	none		
 status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP E_BAD_ARGS E_VERSION_CONFLICT E_APP E_TOO_LARGE E_NO_MEMORY E_OVERLOADED E_SHUTTING_DOWN E_STANDBY E_STALE E_REPLAYED_OLD E_NOT_OWNER E_WRONG_NODE E_MOVED E_FENCED E_MIGRATING E_LINEAGE E_SESSION_EXPIRED	src/core/object_id.cpp:48	ROUTING	none	no	5		
-status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:879	REPLICATION	none	no	4		
+status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:880	REPLICATION	none	no	4		
 status.replication.read_acks	read_acks uses, in order: kRefusedTerm kRefusedHistory kRefusedAuthority kRefusedTerm	src/core/replication.cpp:558	REPLICATION	none	no	4		
-status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:911	REPLICATION	none	no	4		
-status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:196	ROUTING	none	yes	3		
+status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:912	REPLICATION	none	no	4		
+status.server.on_done	on_done uses, in order: E_STALE	src/net/server.cpp:178	RETRIES	test_witness_talk.py	no	4		
+status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:198	ROUTING	none	yes	3		
 status.server.on_request	on_request uses, in order: OK OK E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS	src/net/server.cpp:65	ROUTING	none	yes	1		
 status.session.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/session.cpp:12	RETRIES	none	yes	3		
 status.shard.admit	admit uses, in order: OK E_OVERLOADED E_OVERLOADED OK	src/core/shard.cpp:283	S1_ADMISSION	none	yes	1		
-status.shard.alloc	alloc uses, in order: OK	src/core/shard.h:362	none	none	no	1		
+status.shard.alloc	alloc uses, in order: OK	src/core/shard.h:363	none	none	no	1		
 status.shard.apply_reseal	apply_reseal uses, in order: OK	src/core/shard.cpp:4304	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.complete	complete uses, in order: OK	src/core/shard.cpp:1985	ROUTING	none	yes	1		
 status.shard.complete_local	complete_local uses, in order: OK	src/core/shard.cpp:468	ROUTING	none	yes	1		
@@ -2244,9 +2249,9 @@ text.engine.missing-5a01	missing	src/core/engine.cpp:184	LEGACY_ROLE	none	no	4
 text.engine.off-on-ff49	off…on (2 places)	src/core/engine.cpp:608	CORE_CONTRACTS 13A	none	no	2		
 text.engine.primary-e3b7	primary (2 places)	src/core/engine.cpp:185	LEGACY_ROLE	none	no	4		
 text.engine.rebind-authority-this-directory-records-no-9044	--rebind-authority: this directory records no lease authority to rebind	src/core/engine.cpp:277	AFR_AUTHORITY_REFOUND	none	yes	3		
-text.engine.reply-a5df	reply	src/core/engine.cpp:2488	none	none	no	none		
+text.engine.reply-a5df	reply	src/core/engine.cpp:2491	none	none	no	none		
 text.engine.running-3c49	running	src/core/engine.cpp:397	ENGINE_LIFECYCLE	none	no	none		
-text.engine.stage-chain-slot-move-objs-status-975e	stage_chain slot=%u move=%llx objs=%zu status=%s units=%llu (check %llu put %llu scan %llu drop %llu stage %llu) unit_ms p50=%.3f p95=%.3f p99=%.3f max=%.3f (%s) put=%llu dropped=%llu bytes=%llu window_hw=%llu window_waits=%llu scan_restarts=%llu shard_ms=%.1f chain_ms=%.1f wait_ms=%.1f listed_entries=%zu gone=%zu report_units=%llu report_restarts=%llu runs=%llu	src/core/engine.cpp:2431	none	test_s1.py	no	none		
+text.engine.stage-chain-slot-move-objs-status-975e	stage_chain slot=%u move=%llx objs=%zu status=%s units=%llu (check %llu put %llu scan %llu drop %llu stage %llu) unit_ms p50=%.3f p95=%.3f p99=%.3f max=%.3f (%s) put=%llu dropped=%llu bytes=%llu window_hw=%llu window_waits=%llu scan_restarts=%llu shard_ms=%.1f chain_ms=%.1f wait_ms=%.1f listed_entries=%zu gone=%zu report_units=%llu report_restarts=%llu runs=%llu	src/core/engine.cpp:2434	none	test_s1.py	no	none		
 text.engine.standby-863a	standby (2 places)	src/core/engine.cpp:186	LEGACY_ROLE	none	no	4		
 text.engine.starting-9493	starting	src/core/engine.cpp:396	ENGINE_LIFECYCLE	none	no	none		
 text.engine.stopped-5acf	stopped	src/core/engine.cpp:399	ENGINE_LIFECYCLE	none	no	none		
@@ -2406,8 +2411,8 @@ text.placement.slots-d1e5	slots=	src/core/placement.cpp:98	CONTROL_PLANE	none	no
 text.placement.staged-17e2	staged	src/core/placement.cpp:128	CONTROL_PLANE	none	no	5		
 text.placement.v1-v2-d6c5	v1…v2	src/core/placement.cpp:137	CONTROL_PLANE	none	no	5		
 text.placement.v2-v1-e5bb	v2…v1	src/core/placement.cpp:86	CONTROL_PLANE	none	no	5		
-text.replication.127-0-0-1-4b84	127.0.0.1	src/core/replication.h:321	REPLICATION	none	no	4		
-text.replication.handshake-deadline-0863	handshake deadline	src/core/replication.cpp:922	REPLICATION	none	no	4		
+text.replication.127-0-0-1-4b84	127.0.0.1	src/core/replication.h:323	REPLICATION	none	no	4		
+text.replication.handshake-deadline-0863	handshake deadline	src/core/replication.cpp:923	REPLICATION	none	no	4		
 text.replication.plaintext-mode-dials-loopback-only-5864	plaintext mode dials loopback only	src/core/replication.cpp:467	REPLICATION	none	no	4		
 text.replication.replication-7ddb	replication (3 places)	src/core/replication.cpp:467	REPLICATION	none	no	4		
 text.restart_classify.at-lsn-standby-71e3	at LSN … (standby …)	tools/restart_classify.h:33	AFR_RESTART_YIELD_DESIGN	none	no	4		
@@ -2490,24 +2495,24 @@ text.snc_server.legacy-dsync-467a	legacy…dsync	tools/snc_server.cpp:716	none	n
 text.snc_server.m-s-p-61e8	m…s…p	tools/snc_server.cpp:1582	MIGRATION_FAIL_CLOSED	none	no	5		
 text.snc_server.move-role-4285	MOVE ROLE	tools/snc_server.cpp:1580	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_fail_closed.py +3	no	5		
 text.snc_server.no-ambiguous-identity-3bd2	NO ambiguous identity (2 places)	tools/snc_server.cpp:417	CONTROL_PLANE	test_promote_guard.py	no	4		
-text.snc_server.no-not-ready-since-ca7d	NO not ready since	tools/snc_server.cpp:2518	CONTROL_PLANE	test_fail_closed.py test_ready_order.py +1	no	4		
-text.snc_server.no-ready-since-v-a7d9	NO ready since v=	tools/snc_server.cpp:2303	CONTROL_PLANE	test_witness.py	no	4		
+text.snc_server.no-not-ready-since-ca7d	NO not ready since	tools/snc_server.cpp:2520	CONTROL_PLANE	test_fail_closed.py test_ready_order.py +1	no	4		
+text.snc_server.no-ready-since-v-a7d9	NO ready since v=	tools/snc_server.cpp:2305	CONTROL_PLANE	test_witness.py	no	4		
 text.snc_server.no-term-4d7b	NO term (4 places)	tools/snc_server.cpp:1505	CONTROL_PLANE	test_promote_guard.py test_sync_readiness.py +1	no	4		
 text.snc_server.no-unknown-request-e8df	NO unknown request	tools/snc_server.cpp:2283	HEALTH_DECOUPLING	test_admin_loop.cpp test_health.py +2	partial	4		
 text.snc_server.none-22d4	-…none	tools/snc_server.cpp:1694	none	none	no	4		
 text.snc_server.none-71f8	none (3 places)	tools/snc_server.cpp:1370	CONTROL_PLANE	none	no	4		
 text.snc_server.none-wait-ha-local-e653	none…wait…ha…local	tools/snc_server.cpp:2121	CONTROL_PLANE	none	no	4		
-text.snc_server.notready-after-69bf	NOTREADY… after=	tools/snc_server.cpp:2302	CONTROL_PLANE	test_health.py test_ready_order.py +1	no	4		
+text.snc_server.notready-after-69bf	NOTREADY… after=	tools/snc_server.cpp:2304	CONTROL_PLANE	test_health.py test_ready_order.py +1	no	4		
 text.snc_server.notready-after-ab6a	NOTREADY … …… … after=	tools/snc_server.cpp:1412	CONTROL_PLANE	test_health.py test_ready_order.py +1	no	4		
 text.snc_server.ok-v-ab2e	OK v= (3 places)	tools/snc_server.cpp:1502	CONTROL_PLANE	none	no	4		
 text.snc_server.on-off-0da7	on…off (2 places)	tools/snc_server.cpp:626	MIGRATION	none	no	5		
 text.snc_server.p-n-m-cff5	p…n…m	tools/snc_server.cpp:1584	MIGRATION_FAIL_CLOSED	none	no	5		
 text.snc_server.primary-e3b7	primary	tools/snc_server.cpp:748	LEGACY_ROLE	none	no	4		
 text.snc_server.proc-self-status-3d71	/proc/self/status	tools/snc_server.cpp:2150	none	none	yes	3		
-text.snc_server.promote-aa87	promote	tools/snc_server.cpp:2410	CONTROL_PLANE	none	no	4		
+text.snc_server.promote-aa87	promote	tools/snc_server.cpp:2412	CONTROL_PLANE	none	no	4		
 text.snc_server.promote-e566	PROMOTE	tools/snc_server.cpp:2179	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +8	no	4		
 text.snc_server.put-132a	put	tools/snc_server.cpp:2084	none	none	no	none		
-text.snc_server.ready-after-b994	READY… after=	tools/snc_server.cpp:2512	CONTROL_PLANE	test_fail_closed.py test_health.py +5	no	4		
+text.snc_server.ready-after-b994	READY… after=	tools/snc_server.cpp:2514	CONTROL_PLANE	test_fail_closed.py test_health.py +5	no	4		
 text.snc_server.rejoin-cannot-move-the-data-directory-8d0f	rejoin: cannot move the data directory aside	tools/snc_server.cpp:1339	CONTROL_PLANE	none	no	4		
 text.snc_server.reply-a5df	reply	tools/snc_server.cpp:2084	none	none	no	none		
 text.snc_server.role-1631	ROLE	tools/snc_server.cpp:1580	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_fail_closed.py +3	no	5		
@@ -2647,8 +2652,8 @@ time.engine.start	start waits or counts, in order: milliseconds(1)	src/core/engi
 time.engine.start_	start_ waits or counts, in order: milliseconds(5)	src/core/engine.cpp:782	none	none	no	4		
 time.engine.stop	stop waits or counts, in order: seconds(5), milliseconds(1)	src/core/engine.cpp:909	ENGINE_LIFECYCLE	none	no	1		
 time.engine.wait_emits	wait_emits waits or counts, in order: milliseconds(1)	src/core/engine.cpp:891	none	none	no	none		
-time.engine.wait_lsn	wait_lsn waits or counts, in order: milliseconds(1)	src/core/engine.cpp:2178	ENGINE_LIFECYCLE	none	no	1		
-time.engine.watch_placement	watch_placement waits or counts, in order: hours(1), milliseconds(10), milliseconds(50)	src/core/engine.cpp:2158	CONTROL_PLANE	none	no	5		
+time.engine.wait_lsn	wait_lsn waits or counts, in order: milliseconds(1)	src/core/engine.cpp:2181	ENGINE_LIFECYCLE	none	no	1		
+time.engine.watch_placement	watch_placement waits or counts, in order: hours(1), milliseconds(10), milliseconds(50)	src/core/engine.cpp:2161	CONTROL_PLANE	none	no	5		
 time.gauges.read	read waits or counts, in order: microseconds(100)	include/snc/gauges.h:414	CORE_CONTRACTS 13A	none	partial	exempt		
 time.ha.keep_until	keep_until waits or counts, in order: hours(1)	tools/ha.h:404	none	none	no	4		
 time.migrate.pause	pause waits or counts, in order: milliseconds(50)	tools/migrate.h:739	MIGRATION_FAIL_CLOSED	none	no	none		

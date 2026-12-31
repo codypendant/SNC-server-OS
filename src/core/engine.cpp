@@ -2006,16 +2006,19 @@ CheckpointReport Engine::checkpoint() {
   }
   // Replication: the first LSN each shard's standby may still need, and
   // seeds in progress (docs/REPLICATION.md). WAL from there is kept.
-  std::vector<u64> keep_from(n, 0);
-  run_on_all_([&](u16 s) { keep_from[s] = current_shard()->repl_retain_from(); });
+  std::vector<u64> keep_from(n, 0), link_acked(n, 0);
+  run_on_all_([&](u16 s) {
+    keep_from[s] = current_shard()->repl_retain_from();
+    link_acked[s] = current_shard()->repl_link_acked();
+  });
   std::unique_lock<std::mutex> seed_lock;
   if (seed_) {
     seed_lock = std::unique_lock<std::mutex>(seed_->mu);
     const bool expired = std::chrono::steady_clock::now() > seed_->wal_pin_until;
     for (u16 s = 0; s < n; ++s) {
       u64& pin = seed_->wal_pin[s];
-      // Released once the standby is past it.
-      if (pin != 0 && (expired || keep_from[s] > pin)) pin = 0;
+      // Released once the standby linked now is past it.
+      if (pin != 0 && (expired || link_acked[s] >= pin)) pin = 0;
       if (pin != 0 && (keep_from[s] == 0 || pin < keep_from[s])) keep_from[s] = pin;
     }
   }
