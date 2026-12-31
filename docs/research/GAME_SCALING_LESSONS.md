@@ -13,7 +13,7 @@ The game team supplied this field report. Game A is a creature game and Game B i
 The results describe PostgreSQL-backed applications with synthetic players. The [SNC workload proposals](GAME_WORKLOADS.md)
 are a separate interpretation for design review. No SNC performance or deployment claim follows from these numbers.
 
-Keep three environments separate. The architecture table describes the test cluster and the live topology.
+Keep three environments separate. The architecture table describes the test cluster.
 The throughput tables come from a separate single-VM experiment. The failure drills used direct addresses
 in the cluster. All three cluster VMs share one physical failure domain.
 
@@ -23,10 +23,10 @@ in the cluster. All three cluster VMs share one physical failure domain.
 |---|---|
 | Kubernetes | 1.37, three nodes, all three control planes. Each is a virtual machine with 4 cores and 15 GB. All run on **one physical host** |
 | Game servers in the cluster | Rust, equal copies on different nodes. An early test ran three per game, later ones two. **Test copies only** |
-| Live games | One server and one database per game, on the storage server beside the cluster |
+| Live deployment | Separate from these experiments. No live player traffic was measured. |
 | Database in the test cluster | PostgreSQL 19.0 under CloudNativePG 1.31. One writer, two streaming followers, one per node, 1 GB memory limit, 50 connections, at most 20 for the game |
 | When a write is confirmed | After the writer **and any one follower** have it on disk (`ANY 1`, durability `required`). Without a follower, writes wait. A follower is promoted only when enough copies prove it has every confirmed write |
-| F5 load balancer | The websites are shared round robin over four machines. **Game traffic still goes to one server.** Planned: health, guest start, read and command requests to all four. Login, purchases, deletion and account linking stay on one |
+| Load balancing | The game tests used direct server addresses. End-to-end game failover through the load balancer remains open. |
 
 The app sends a command with an operation ID and the revision it knows. In one transaction the server checks the
 revision, saves the player and stores a receipt under that ID. While the receipt is kept, the same ID returns the stored
@@ -75,8 +75,11 @@ For example, 2 × 32 means 64 players in total.
 | 2 × 32 | before | 56.6% | 377 | 736 | 814 | 947 | 83 |
 | 2 × 32 | after | 100% | 30 | 50 | 59 | 109 | 128 |
 
-One copy went from about 45 to about 70 moves per second at its limit. The fix cost more database calls, not fewer:
-23 per move instead of 18.
+Before the change, one copy sustained about 42–45 moves/s at the higher offered loads. Two copies
+delivered 83 moves/s at 2 × 32. That is the evidence for scaling under saturation.
+After the change, one copy reached 73 moves/s at 64 players. At 2 × 32 the two copies delivered all
+128 moves/s offered. That establishes a lower bound on throughput for those windows. Finding the
+two-copy limit requires a higher offered load. Database calls per move rose from 18 to 23.
 
 Game B on the same setup, before its own repair (lesson 9):
 
@@ -98,7 +101,7 @@ per line. It measures the benefit of separate per-player queues in this workload
 | Input | Value |
 |---|---|
 | Machine | One virtual machine, 64 cores of an Intel Xeon Platinum 8272CL at 2.60 GHz, 188 GB memory, Linux 7.0. Client, servers and all databases share it, with other work running beside them |
-| Not used in this measurement | Kubernetes, F5, network between machines |
+| Not used in this measurement | Kubernetes, load balancer, network between machines |
 | Servers | Two request servers and one background process. Two database connections per request server in Game A, three in Game B. Encrypted database connections |
 | Database | PostgreSQL 19.0, one writer and two streaming followers in containers with their own volumes, `fsync` on, one follower must confirm |
 | Player | A new guest with an own address and session. Game A finishes the island start. Game B plants one strawberry |
@@ -109,17 +112,22 @@ per line. It measures the benefit of separate per-player queues in this workload
 | Load of one Game A move | 23 database calls, 13 rows, about 12 KB of write-ahead log. Before the change: 18 calls |
 | Check after the run | The number of saved revisions equals the number of confirmed saving commands, the setup included. Saves and receipts are equal in all three databases. The last command of every player is repeated, mostly on the other server, and must return the stored answer |
 
-Source revisions in the game team’s repositories — Game A `148e9df172d1` before and `b91ddaef7a74` after, Game B `768a2b26706f`. Every request
-that was sent got its answer.
+### Which runs the counts cover
 
-| Run | Planned calls | Of these moves | Saved revisions, all matched |
-|---|---:|---:|---:|
-| Game A before | 23,904 | 10,848 | 9,155 |
-| Game A after | 23,904 | 10,848 | 10,428 |
-| Game B | 12,144 | 7,200 | 6,094 |
+Each listed player has eight planned moves per four-second window and three windows per configuration.
+Multiply copies by players per copy before summing. These counts include skipped moves and exclude
+setup, reads and replay checks. The team reports that every sent request received an answer.
 
-The other calls are reads and one or two single actions per player. The revisions of Game A include 192 island
-starts outside the schedule.
+| Displayed configurations | Players summed across configurations per round | Planned moves across three rounds |
+|---|---:|---:|
+| Game A before | 16 + 32 + 40 + 48 + 64 + 64 = 264 | 6,336 |
+| Game A after | 264 | 6,336 |
+| Game B before its repair | 16 + 20 + 32 + 32 = 100 | 2,400 |
+
+The source report also gives aggregate call, move and revision counts without a run manifest that
+reconciles them to the displayed rows. We exclude those aggregates from this comparison. Before using
+them, obtain the included configurations, window IDs and per-window counters from the game team.
+The planned counts above come from the schedule. They cannot establish how many moves committed.
 
 **A fair race** between SNC, PostgreSQL and SpacetimeDB also needs:
 
@@ -220,7 +228,7 @@ copies must stop first.
 | Milestone | Now |
 |---|---|
 | Four copies at once | OPEN. Three in an early test, two in the later ones |
-| Reconnect through the F5 after a killed server | Partly. By direct addresses, not through the F5 |
+| Reconnect through the load balancer after a killed server | Partly. By direct addresses, not through the load balancer |
 | Changes to the same player on several copies | Partly, both games. Two commands with different IDs but the same action and revision, sent to two copies at once: one saved, one refused. OPEN: two different actions, and under load |
 | Purchase repeated while a server dies | Partly. A repeated made-up purchase notice on two Game A servers gave one purchase. Nothing was killed during it |
 | Background job moves to another machine | OPEN. Only stopped and restarted |
@@ -231,7 +239,7 @@ copies must stop first.
 ## Not shown yet
 
 - Loss of a whole node, of the physical host, of a disk or of the network between copies.
-- Game traffic through the F5, and its behaviour when a server dies.
+- Game traffic through the load balancer, and its behaviour when a server dies.
 - Real players, real phones, the internet, old accounts with large saves, a mix of all commands.
 - Four game servers, a second building, or a database in another house.
 - Hours of load, growth of the database, backups during load.
@@ -254,6 +262,6 @@ and simulators that run the real code with injected faults:
 
 Adapted from the game team’s 31 December 2026 report, `GAME_SCALING_LESSONS.md`.
 The team maintains the scaling notes, the two game reports, the backup-store notes and the per-player queue experiment
-in its own repositories. The source revisions above refer to those repositories. Raw logs and load drivers were
+in its own repositories. Raw logs and load drivers were
 offered on request and are not included here. Preserve those inputs and the per-window counts before using these
 figures as a reproducible baseline. Add later runs as dated observations with their own conditions.
