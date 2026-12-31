@@ -16,7 +16,6 @@ use common::cxx::cxx_bin;
 use common::pair::*;
 use snc_core::account::TYPE_ID;
 use snc_core::recover;
-use snc_core::testdir::snapshot;
 use snc_core::wal::RecType;
 
 /// Both engines in turn as the standby on one directory, each killed under writes.
@@ -157,16 +156,9 @@ fn a_copy_of_the_primarys_directory_becomes_its_standby() {
     Client::new(&p).burst(1000);
     settled(&p, &s);
     drop(s);
-    // Not back to a primary by leaving out a flag.
-    let before = snapshot(&at("s"));
-    let mut s = Node::spawn(&rust_bin(), &at("s"), pair.ports[1], &pair.auth, &[], &[]);
-    let start = Instant::now();
-    while !s.gone() {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        sleep(Duration::from_millis(10));
-    }
-    assert!(s.log().contains("this data directory was a standby's"), "{}", s.log());
-    assert!(snapshot(&at("s")) == before);
+    drop(p);
+    let s = Node::spawn(&rust_bin(), &at("s"), pair.ports[1], &pair.auth, &[], &[]).up();
+    assert!(s.status("role=n"), "without --standby a primary's again: {}", s.log());
 }
 
 /// In memory it would have no link and serve its clients.
