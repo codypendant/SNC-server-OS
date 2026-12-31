@@ -2351,6 +2351,11 @@ fn transfers_are_paid_once_across_kills_and_engines() {
             });
         }
         let mut e = Client::start(Path::new(RUST), &dir, &auth, shards);
+        // Too many of them under way, and it begins no other.
+        for (shard, _, from, _) in &clients {
+            e.entry = *shard;
+            e.settle(from);
+        }
         let mut want = vec![0; 7];
         let mut done = 0;
         for (shard, session, from, next) in &clients {

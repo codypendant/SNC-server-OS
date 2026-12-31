@@ -134,6 +134,11 @@ impl Talk {
         *self = Talk { not_ready: true, newest: self.newest, known: self.known, ..Talk::default() };
     }
 
+    /// It starts with that NOT READY on record; 0: with none that it knows.
+    pub fn started(not_ready: u64) -> Talk {
+        Talk { not_ready: not_ready != 0, base: not_ready, newest: not_ready, known: not_ready, ..Talk::default() }
+    }
+
     pub fn newest(&self) -> u64 {
         self.newest
     }

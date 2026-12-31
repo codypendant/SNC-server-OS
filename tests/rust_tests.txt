@@ -15,25 +15,26 @@ test_standby_link.py : pass
 test_primary_link.py : pass
 test_seed_link.py : pass
 test_witness_talk.py : pass
+test_starts.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
 test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : pass
-test_startup_errors.py : needs clusters, witnesses
+test_startup_errors.py : needs clusters
 test_default_shards.py : pass
 test_ckpt_cli.py : pass
 test_ckpt_errors.py : pass
 test_listen_exposure.py l1_defaults : needs clusters
 test_listen_exposure.py l2_explicit : needs TLS
 test_listen_exposure.py l3_audit : pass
-test_listen_exposure.py l4_refusals : needs clusters, witnesses
+test_listen_exposure.py l4_refusals : needs clusters
 test_listen_exposure.py l5_control : needs clusters
 test_space_n1.py : needs clusters
 test_system_objects.py session : pass
 test_system_objects.py slot : needs clusters
-test_system_objects.py failover : needs clusters, failover
+test_system_objects.py failover : needs clusters
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : pass
 test_net_bench_rate.py : pass
@@ -42,38 +43,40 @@ test_index_wire.py : needs clusters, debug hooks
 
 test_snc_bench_cli.py : pass
 test_lease_witness.py : needs clusters
-test_lease_growth.py : needs guarded promotion
+test_lease_growth.py : pass
 test_refound_state.py : needs clusters
-test_backup_restore.py : needs witnesses, failover; seen a start as a primary is not built yet
+test_backup_restore.py : pass
 test_afr_r33.py : pass
 test_async_failover.py : pass
-test_two_copy.py : needs guarded promotion
-test_primary_lease.py : needs guarded promotion
-test_proven.py : needs guarded promotion
-test_standby_term_pair.py : needs guarded promotion
-test_empty_primary.py : needs clusters, witnesses, failover, debug hooks
-test_promote_guard.py : needs guarded promotion
-test_restart_yield.py : needs guarded promotion
-test_ready_order.py : needs guarded promotion
-test_sync_readiness.py : needs guarded promotion
-test_health.py : needs guarded promotion
-test_ckpt_failover.py : needs guarded promotion
-test_baseline_ha.py : needs guarded promotion, reports
-test_baseline_retry.py : needs guarded promotion
+test_two_copy.py s1 s2 s5 s6 s7 t1 t2 t3 t4 t5 t6a t6b t7a t7b t7c t7c_ckpt t7d t7d_fewer t8 t9 t11 t12 : pass
+test_two_copy.py t10 : needs clusters
+test_primary_lease.py : pass
+test_proven.py : pass
+test_standby_term_pair.py : pass
+test_empty_primary.py : needs clusters
+test_promote_guard.py : pass
+test_restart_yield.py : pass
+test_ready_order.py : pass
+test_sync_readiness.py : pass
+test_health.py : pass
+test_ckpt_failover.py : pass
+test_baseline_ha.py : needs reports
+# Not q1_blocked: it fails on C++ too. Its client gives up after 30 s, and no node may answer in the 40 s it waits.
+test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q5_kill_kill q5_kill_stop q5_catchup_race q5_catchup_race_late b3_stalled_catchup r11_guard : pass
 
 test_cluster_shards.py : needs clusters
-test_control.py : needs clusters, witnesses, failover
-test_health_baseline.py : needs clusters, witnesses, failover, debug hooks, trace lines
+test_control.py : needs clusters
+test_health_baseline.py : needs clusters, debug hooks, trace lines
 test_fail_closed.py : needs clusters, debug hooks
 test_lineage_move.py : needs clusters, debug hooks
 test_s1.py : needs clusters, debug hooks
 test_xnode_proc.py : needs clusters, debug hooks
 
-test_port_auth.py : needs TLS, witnesses
-test_port_auth_admin.py : needs TLS, witnesses, failover
-test_port_auth_client.py : needs TLS, witnesses
-test_baseline_move.py : needs clusters, witnesses, failover
-test_lab_witness_guard.py : needs clusters, witnesses
+test_port_auth.py : needs TLS
+test_port_auth_admin.py : needs TLS
+test_port_auth_client.py : needs TLS
+test_baseline_move.py : needs clusters
+test_lab_witness_guard.py : needs clusters
 
 test_kept_move.py : starts no server
 test_witness.py : starts no server

@@ -16,10 +16,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, balance};
-use snc_core::{Order, PAUSED, Progress, READS, STALLED, trace};
+use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, trace};
 
 use crate::audit::{self, AuditDir};
-use crate::control::Timed;
+use crate::control::{Desks, Timed};
 use crate::gauges::{self, Snapshot};
 use crate::worker::{Desk, State};
 
@@ -40,10 +40,13 @@ const QUEUE_MAX: u64 = 16;
 /// An answer that took this long is traced (`SNC_TRACE`).
 const SLOW: Duration = Duration::from_millis(20);
 
+/// A witness's PROMOTE is refused (tests).
+static HOLD: AtomicBool = AtomicBool::new(false);
+
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "PROMOTE-HOLD", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -501,10 +504,14 @@ impl Node {
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
                 ("PROMOTE", _) if !self.progress.standby.load(Relaxed) => "NO not a standby".into(),
-                ("PROMOTE", None) => {
-                    let _ = self.orders.as_ref().map(|to| to.send(Order::Promote)); // nobody is there once it stops
-                    "OK".into()
-                }
+                ("PROMOTE", _) => match self.may_promote(arg) {
+                    Err(no) => format!("NO {no}"),
+                    Ok((term, force)) => {
+                        let order = Order::Promote { term, force };
+                        let _ = self.orders.as_ref().map(|to| to.send(order)); // nobody is there once it stops
+                        "OK".into()
+                    }
+                },
                 _ => "NO unknown request".into(),
             };
             if since.elapsed() >= SLOW {
@@ -517,6 +524,36 @@ impl Node {
         };
         self.queue.fetch_sub(1, Relaxed);
         (reply, Some(serving))
+    }
+
+    /// With witnesses, a request is of one of them, `<term> <uuid>`, or of an operator, `FORCE <term>`.
+    fn may_promote(&self, arg: Option<&str>) -> Result<(u64, bool), String> {
+        let next = self.progress.term.load(Relaxed) + 1;
+        if !self.progress.record.asked.load(Relaxed) {
+            return if arg.is_none() { Ok((next, false)) } else { Err("unknown request".into()) };
+        }
+        let words: Vec<&str> = arg.unwrap_or_default().split_ascii_whitespace().collect();
+        let (force, named, space) = match words[..] {
+            ["FORCE", term] => (true, term, None),
+            [term, space] => (false, term, Some(space)),
+            _ => (false, "", None),
+        };
+        if !(1..=20).contains(&named.len()) || !named.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("PROMOTE <term> <uuid>, or PROMOTE FORCE <term>".into());
+        }
+        if named.parse() != Ok(next) || next == u64::MAX {
+            return Err(format!("term {named} is not this node's term + 1"));
+        }
+        if space.is_some_and(|s| s != self.uuid) {
+            return Err("another space".into());
+        }
+        if !force && HOLD.load(Relaxed) {
+            return Err("held (DEBUG PROMOTE-HOLD)".into());
+        }
+        if !force && !crate::control::is_proven(&Desks(self.desks.clone())) {
+            return Err(crate::control::UNPROVEN.into());
+        }
+        Ok((next, force))
     }
 
     fn health(&self) -> String {
@@ -768,9 +805,11 @@ impl Node {
     }
 
     fn debug(&self, what: &str) -> String {
-        for (verb, to, said) in
-            [("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])), ("CATCHUP-STALL", &STALLED, None)]
-        {
+        for (verb, to, said) in [
+            ("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])),
+            ("CATCHUP-STALL", &STALLED, None),
+            ("PROMOTE-HOLD", &HOLD, None),
+        ] {
             let on = what.strip_prefix(verb).and_then(|on| [" 0", " 1"].iter().position(|o| *o == on));
             if let Some(on) = on {
                 to.store(on == 1, Relaxed);
@@ -779,6 +818,15 @@ impl Node {
                 }
                 return "OK".into();
             }
+        }
+        if let Some(what) = what.strip_prefix("CKPT-HOLD ") {
+            match what {
+                "commit 1" | "commit 0" => HELD.commit.store(what.ends_with('1'), Relaxed),
+                "sync 1" | "sync 0" => HELD.sync.store(what.ends_with('1'), Relaxed),
+                "?" => {}
+                _ => return "NO DEBUG CKPT-HOLD commit|sync 1|0, or ?".into(),
+            }
+            return format!("OK at_commit={}", u8::from(HELD.reached.load(Relaxed)));
         }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));

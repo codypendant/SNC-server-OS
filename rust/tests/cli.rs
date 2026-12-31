@@ -16,7 +16,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 49] = [
+const BUILT: [(&str, Option<&str>); 52] = [
     ("--standby-reads", Some("500")),
     ("--seed-port", Some("1")),
     ("--seed-from", Some("a@127.0.0.1:1")),
@@ -65,6 +65,9 @@ const BUILT: [(&str, Option<&str>); 49] = [
     ("--leases", Some("127.0.0.1:1")),
     ("--witness", Some("127.0.0.1:1")),
     ("--admin-endpoint", Some("127.0.0.1:1")),
+    ("--rejoin", Some("1,127.0.0.1:1,127.0.0.1:1")),
+    ("--resume-single-copy", Some("1")),
+    ("--adopt-role", Some("primary")),
     ("--lease-authority", Some("1")),
 ];
 

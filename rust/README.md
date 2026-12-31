@@ -86,7 +86,7 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   only what its own disk holds. It takes the stream one atomic group at a time and stops reading while
   `--wal-buffer-budget-bytes` wait for its disk, so its memory is bounded whatever the primary sends (S4-2). Clients get
   `E_STANDBY`. A newer term it takes on: the superblock names it, and every shard has left the older primary, before
-  any answers the new one (AFR-R-60). Not built yet: witnesses.
+  any answers the new one (AFR-R-60).
 - **A primary** (`src/sender.rs`, `--replica-of HOST:PORT`) with a standby of either engine: each shard sends its records
   as their flush begins, from memory or, for a standby that comes late, from its log. While an OK stands for both copies,
   `Shard::safe` is the lower of what this disk and the standby hold, and everything that can show a write asks it: answers,
@@ -109,6 +109,13 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   anybody; a write needs both copies in either case. It says READY once every shard's standby holds all, naming the
   NOT READY that this follows. What it asks next is a function without a clock or a socket, tried in every order against
   a model of the rest (`src/readiness/model.rs`, 11 million states; `tests/test_witness_talk.py` for the process).
+- **Guarded promotion**: a witness promotes only a standby whose primary has just shown that it lacks nothing and holds the
+  same (`proven` of STATUS), and names both ends; `FORCE` leaves the proof out (`docs/SYNC_READINESS.md`).
+- **How a node starts** (`src/bin/snc_rs_server/start.rs`, `docs/AFR_RESTART_YIELD_BUILD_PLAN.md`): with witnesses their
+  record says who is primary, and without a majority of them nobody starts. A primary asks its standby before it serves,
+  and gives way if that holds more or something else (`ha-hold`). `--rejoin` moves this node's data aside and seeds it from
+  the other node, only when that is the primary of this very space. `--resume-single-copy TERM` lets a primary serve
+  alone. The exit statuses are those of C++, as are their texts (`tests/test_starts.py`).
 - **Reads on a standby** (`--standby-reads MS`): only while its primary acknowledges nothing that it lacks. The primary
   goes on alone only once that leave is over.
 
@@ -159,6 +166,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-23 | A primary lets a standby serve reads (`--standby-reads`) from its first request on. In C++ one that starts again with less than its primary has acknowledged, after a new seed say, so answers from old data until it has caught up. Rust waits until that link has shown everything from before it came up | C++ defect, corrected in PR 916 | nothing is lost, reads on the standby are old for that time (`tests/test_primary_link.py lends stale`) |
 | D-25 | With witnesses, a primary may stop serving for a moment and then go on. In C++ it can so refuse one numbered request with `E_STALE` and run the next of the same connection. The first, sent again, is then answered `E_REPLAYED_OLD`, as one that was decided, though it never ran. Rust asks once for each request whether it may serve, runs nothing more of a session on the connection where it refused one, and closes that | C++ defect, corrected in PR 916 | no confirmed write is lost, but `net_bench` counts such a deposit as made (12 of 8.7 million in a CI run of Rust before the correction) (`tests/test_witness_talk.py lapsed, between`) |
 | D-26 | A standby that comes back with less than an earlier one had acknowledged, has every record again and acknowledges them slowly: in C++ its progress counts only above that older point, so after `--replica-timeout-ms` it is taken as down and dialed again from where it is. In Rust each step on the link counts | C++ difference, open | nothing is lost (READ; seen with 400 ms in `tests/test_seed_link.py kept` before it stopped writing meanwhile) |
+| D-27 | `--rejoin` moves the data directory aside before it looks whether a server runs in it. Started a second time with other ports while the other node is the primary, C++ moves the directory from under the running server, which goes on by the old name, now of another directory. Rust takes the directory's lock first and refuses | C++ defect, open | an operator's mistake is needed (`tests/test_starts.py rejoin`; found by Codex in PR 911) |
 | D-21 | C++ takes how far a standby's log goes, from its answer to a ping, as an acknowledgement before its disk has shown that the last record is the primary's own: a synchronous write can so be answered before a second node has it | C++ defect, corrected in PR 907 | found by Codex in PR 904; Rust waits for the disk (`tests/test_primary_link.py claimed`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
@@ -183,7 +191,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: --witness is not built yet: needs witnesses`.
+  status): `snc_rs_server: --control is not built yet: needs clusters`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the

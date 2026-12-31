@@ -27,7 +27,7 @@ pub(crate) const HEADER: usize = 24;
 pub(crate) const RECORDS: u32 = 0;
 pub(crate) const LEASE: u32 = 1;
 pub(crate) const PING: u32 = 2;
-const PROVEN: u32 = 3;
+pub(crate) const PROVEN: u32 = 3;
 
 /// Why a Hello is refused.
 const SPACE: u32 = 1;

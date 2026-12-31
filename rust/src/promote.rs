@@ -10,7 +10,7 @@ use crate::ckpt::Checkpointer;
 use crate::lease::Leases;
 use crate::node;
 use crate::sender::Replica;
-use crate::shard::{OpenError, Shard, refuse_counter};
+use crate::shard::{OpenError, Shard, one_copy, refuse_counter};
 use crate::space;
 use crate::sys::boot_ns;
 use crate::wal::fatal;
@@ -20,8 +20,11 @@ use crate::wal::fatal;
 pub enum Order {
     /// Take on this term of a primary.
     Adopt(u64),
-    /// Become the primary.
-    Promote,
+    /// Become the primary of `term`; 0: a signal, which names none. `force`: without the proof that nothing is lost.
+    Promote {
+        term: u64,
+        force: bool,
+    },
     Stop,
 }
 
@@ -68,11 +71,7 @@ impl Checkpointer {
         };
         refuse_counter(&self.sb)?;
         if !space::both_copies(&self.dir)? {
-            return Err(OpenError::Unsupported(format!(
-                "a superblock copy in {} is missing or damaged, and a first lease block needs both (AD-2): if it is a \
-                 standby whose role file reads \"standby\", restart it once as one to rewrite it; otherwise reseed it",
-                self.dir.display()
-            )));
+            return Err(one_copy(&self.dir));
         }
         if !self.line.known.lock().unwrap().verified {
             return refuse(
@@ -105,6 +104,9 @@ impl Checkpointer {
         space::write(&self.dir, &mut self.sb).unwrap_or_else(|e| fatal(DOING, e));
         node::write_role(&self.dir, false).unwrap_or_else(|e| fatal(DOING, e));
         self.progress.seeds.open(self.sb);
+        // The witnesses chose it, and hold NOT READY of this term.
+        self.progress.record.name(term);
+        self.progress.record.alone(term, true);
         // A transfer that is resumed reaches other shards, so none is before each keeps its log as a primary does.
         team.each(move |s| s.lead(term, block, to.clone()));
         self.progress.term.store(term, Release);
