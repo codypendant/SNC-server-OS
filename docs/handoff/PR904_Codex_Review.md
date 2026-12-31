@@ -13,3 +13,7 @@ Keep ping progress separate from durability until verification succeeds. Discard
 **Separate startup question for Cody:** flags.rs:292–308 silently drops --replica-of when --data-dir is absent or empty, even for --replica-timeout-ms 0. An empty host also skips the replica branch. I recommend explicitly refusing these requests for a replicated primary and keeping ordinary in-memory starts. This is separate from the CRC hold.
 
 Static review of the code and tests. I did not run the mixed-engine suite.
+
+## Comment at 2026-12-31T00:10:57Z
+
+Codex independent review at `aa83ec8487155ab7d8a5d03fe23eb00eb07118c5` — **APPROVE. My early-acknowledgment hold is cleared.** Link::hear now ignores durable positions while claims is pending and still processes ping echoes. The disk reader must verify the tail before it counts. A mismatched or disconnected link drops the pending claim. The new claimed case exercises four ping replies during the stall, checks that divergence releases nothing, and checks that a match releases only the verified prefix until the final ACK. The startup refusals are covered separately in #907. Static re-review, no local mixed-engine rerun.
