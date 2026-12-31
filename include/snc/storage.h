@@ -35,6 +35,8 @@ std::string ckpt_dir(const std::string& data_dir, u64 seq);
 std::string part_path(const std::string& data_dir, u64 seq, u16 stream);
 void fsync_dir(const std::string& path);
 void make_dirs(const std::string& path);  // mkdir -p, then fsync parents
+// Invariant M: one engine per data directory, until the fd is closed, also under another name. Throws if in use.
+int lock_data_dir(const std::string& dir);
 
 // AFR-R-49 (docs/AFR_R49_FIX_DESIGN.md). Every file a ring writes is locked by
 // its writer, never unlocked: the lock lasts as long as any of its I/O.

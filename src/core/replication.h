@@ -199,7 +199,7 @@ class Sender {
   // First LSN the standby may still need from disk (0: none, it is lost):
   // its next record, and the one before it, which proves its log is ours.
   // Checkpoints keep the WAL segments from here on.
-  u64 retain_from() const { return lost_ ? 0 : std::max<u64>(live() ? link_acked_ : acked_, 1); }
+  u64 retain_from() const { return lost_ ? 0 : std::max<u64>(live() ? link_acked_ : left_acked_, 1); }
   bool catching_up() const { return disk_ != nullptr; }
   // Whether this primary currently holds client acks for the standby (sync,
   // not degraded): only then does it grant read leases, and only once the
@@ -288,6 +288,7 @@ class Sender {
   bool fenced_ = false;
   u64 acked_ = 0;
   u64 link_acked_ = 0;     // proven on the current link (see link_acked_lsn)
+  u64 left_acked_ = 0;     // link_acked_ when the last link ended
   u64 link_from_ = 0;      // the log's last LSN when the link came up
   bool regressed_ = false;
   std::deque<Chunk> chunks_;

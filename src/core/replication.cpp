@@ -432,6 +432,7 @@ void Sender::sent_frame(const std::vector<u8>& frame) {
 void Sender::close_link(u64 now_ns) {
   stop_disk();
   owed_ = 0;
+  if (state_ == State::LIVE && verify_ack_ == 0) left_acked_ = link_acked_;
   link_acked_ = 0;
   if (job_) tls::drop(job_);
   else if (fd_ >= 0) tls::close(fd_);
@@ -698,6 +699,7 @@ bool Sender::poll(u64 now_ns) {
     case State::LIVE:
       break;
   }
+  const u64 had = link_acked_;
   advanced |= read_acks(now_ns);
   if (state_ != State::LIVE) return advanced;
   if (debug_paused()) {
@@ -713,7 +715,7 @@ bool Sender::poll(u64 now_ns) {
   // A ping is owed too, so an idle link to a silent standby times out; a
   // ping answered counts only while no durable ack is owed.
   const bool pinged = std::exchange(pinged_, false);
-  if (advanced || ((acked_ >= owed_ || acked_ + 1 >= next_expected_) && (pinged || ping_acked_ >= ping_sent_))) {
+  if (link_acked_ > had || ((link_acked_ >= owed_ || link_acked_ + 1 >= next_expected_) && (pinged || ping_acked_ >= ping_sent_))) {
     progress_ns_ = now_ns;
   } else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
     std::fprintf(stderr, "snc: standby shard %u stopped acking: treating it as down\n", cfg_.shard);

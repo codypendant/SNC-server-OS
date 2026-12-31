@@ -870,6 +870,36 @@ def case_stale(work, auth):
     return p
 
 
+def case_clocks(work, auth):
+    """How often it pings and dials, and how long it waits for a silent standby when nobody says."""
+    p = Primary(work, auth, "--accept-acked-write-loss")
+
+    def middle(each, n):
+        at = [each() or time.monotonic() for _ in range(n + 1)]
+        return sorted(b - a for a, b in zip(at, at[1:]))[n // 2]
+
+    n = p.linked()
+
+    def ping():
+        while (f := n.frame())[0] != PING:
+            pass
+        n.ack(0, f[1])
+
+    assert 0.24 < (took := middle(ping, 9)) < 0.3, took
+
+    def silent():
+        n, since = p.linked(), time.monotonic()
+        while not n.closed():
+            pass
+        return time.monotonic() - since
+
+    n.s.close()
+    assert 1.9 < (took := min(silent() for _ in range(3))) < 2.3, took
+    assert 0.09 < (took := middle(lambda: p.dialed().s.close(), 9)) < 0.15, took
+    assert 0.9 < (took := middle(lambda: p.linked(status=1).s.close(), 3)) < 1.2, took
+    return p
+
+
 def main():
     names = sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]
     for name in names:

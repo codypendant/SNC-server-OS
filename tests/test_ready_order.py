@@ -38,6 +38,7 @@ Usage: test_ready_order.py BUILD_DIR [SCENARIO ...] [--json DIR]
 """
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -231,6 +232,9 @@ def c2_restart_held(pr):
     assert wait_until(lambda: held_total(pr) >= 1, 30), pr.nodes[0].lines[-10:]
     old_base = [l for l in pr.nodes[0].lines if "recorded NOT READY" in l or GRANTED in l]
     pr.nodes[1].signal(signal.SIGSTOP)
+    # What the standby was sent is on the primary's disk too: else that one, back without it, must have it reseeded.
+    time.sleep(0.2)
+    assert wait_until(lambda: re.findall(r"\.wal_undurable=(\d+)", th.ask(pr.adm[0], "GAUGES", 3)[0] or "") == ["0", "0"], 10)
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     pr.old_nodes.append(pr.nodes[0])

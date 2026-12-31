@@ -217,6 +217,17 @@ std::vector<std::string> list_dir(const std::string& path, bool dirs_only, bool*
 }
 }  // namespace
 
+int lock_data_dir(const std::string& dir) {
+  const int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  struct stat was, now;
+  if (fd < 0 || ::flock(fd, LOCK_EX | LOCK_NB) != 0 || ::fstat(fd, &was) != 0 || ::stat(dir.c_str(), &now) != 0 ||
+      was.st_ino != now.st_ino) {  // moved away since the open
+    if (fd >= 0) ::close(fd);
+    throw std::runtime_error("data directory " + dir + " is in use by another engine (its lock is held)");
+  }
+  return fd;
+}
+
 void lock_ring_file(int fd, const std::string& path) {
   if (::flock(fd, LOCK_EX | LOCK_NB) != 0) storage_fatal("cannot lock " + path);
 }
