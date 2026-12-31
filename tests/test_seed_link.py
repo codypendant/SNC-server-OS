@@ -335,7 +335,7 @@ def case_fetch(work, auth):
     assert codes == {i: -6 if "history" in why else 1 for i, (_, _, why) in enumerate(bad)}, codes
 
     for at, why in [("nowhere", "seed_from takes host:port"), ("no.such.host.invalid:1", "seed: cannot resolve no.such"),
-                    ("192.0.2.1:1", "seed: 192.0.2.1:1 is not loopback, and without --tls-dir every channel is loopback")]:
+                    ("192.0.2.1:1", "seed: 192.0.2.1:1 is not loopback, and without --tls-dir every channel is loopback only\n")]:
         f = Fetch(work, auth, f"at{len(at)}", extra=["--seed-from", at, "--standby-host", "127.0.0.1"])
         assert f.proc.wait(20) == 1 and why in f.text(), (at, f.text())
     f = Fetch(work, auth, "new", p.uuid)  # it has not minted an ID yet

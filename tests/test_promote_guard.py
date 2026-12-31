@@ -76,12 +76,13 @@ def g1():
         pr.nodes[1].signal(signal.SIGUSR1)
         assert pr.nodes[1].wait_for(r"promote refused: SIGUSR1 without an accepted PROMOTE request", 10), \
             pr.nodes[1].text()
-        for line, want in (("PROMOTE", "NO PROMOTE <term>"), (f"PROMOTE 0 {pr.uuid}", "NO term"),
-                           (f"PROMOTE 2 {pr.uuid}", "NO term"), (f"PROMOTE 1 {0:032x}", "NO another space"),
-                           ("PROMOTE FORCE 0", "NO term"),
-                           ("PROMOTE FORCE +1", "NO PROMOTE <term>"), ("PROMOTE FORCE " + "1".zfill(21), "NO PROMOTE <term>")):
+        form, other = "NO PROMOTE <term> <uuid>, or PROMOTE FORCE <term>", "NO term {} is not this node's term + 1"
+        for line, want in (("PROMOTE", form), (f"PROMOTE 1 {pr.uuid} x", form), (f"PROMOTE 1 {0:032x}", "NO another space"),
+                           ("PROMOTE FORCE", form), ("PROMOTE FORCE +1", form), ("PROMOTE FORCE " + "1".zfill(21), form),
+                           *((f"PROMOTE {t} {pr.uuid}", other.format(t)) for t in (0, 2, 2**64 - 1, 2**64, 10**20 - 1)),
+                           ("PROMOTE FORCE 0", other.format(0)), (f"PROMOTE FORCE {2**64 + 1}", other.format(2**64 + 1))):
             r = th.ask(pr.adm[1], line)[0]
-            assert r.startswith(want), (line, r)
+            assert r == want, (line, r)
         assert th.ask(pr.adm[1], "DEBUG PROMOTE-HOLD 1")[0] == "OK"
         assert th.ask(pr.adm[1], f"PROMOTE 1 {pr.uuid}")[0].startswith("NO held")
         assert th.ask(pr.adm[1], "PROMOTE FORCE 1")[0] == "OK"
@@ -129,7 +130,7 @@ def g7():
         pr.nodes[1] = th.Proc(standby_args(pr))
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
         assert th.ask(pr.adm[1], "PROMOTE FORCE 1")[0] == "OK"
-        assert pr.nodes[1].wait_for(r"PROMOTE FORCE: promoting to term 1 without proof", 10), pr.nodes[1].text()
+        assert pr.nodes[1].wait_for(r"PROMOTE FORCE: promoting to term 1 without proof; acknowledged writes may be lost$", 10), pr.nodes[1].text()
         assert pr.wait_promoted(30), pr.nodes[1].text()
         got = fc.balance(pr.cli[1], oid)
         assert got == want, (got, want, pr.nodes[1].text()[-1500:])
@@ -371,7 +372,7 @@ def g18():
         pr.nodes[0].signal(signal.SIGKILL)
         pr.nodes[0].p.wait()
         out = exits([f"{th.BUILD}/snc_server"] + pr.args[0], 5)
-        assert "disagree on this group's node endpoints" in out, out
+        assert "the witnesses disagree on this group's node endpoints" in out, out
         print("g18: witnesses configured (A, B) and (A, C): node A's --rejoin refused (5)")
     finally:
         pr.stop()

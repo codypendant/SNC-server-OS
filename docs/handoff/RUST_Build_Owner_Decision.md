@@ -214,3 +214,7 @@ that wait for Stage 5: `field.snc_server.HEALTH.ckpt_sync_writes`, `gauge.ckpt_s
 server, the way Rust already does?". The five are D-19, D-20, D-22, D-23 and D-25 of the table in `rust/README.md`; both
 reviewers had said yes to each. They are one pull request (PR 916), with a test for each, both reviews and cody's merge
 tap.
+- 07:11:57 UTC: cody chose "Merge PR 916" on a card that asked "Merge PR 916, the five C++ corrections you approved?".
+- 17:01:50 UTC: cody chose "Yes, correct and merge PR 921" on a card that asked "Correct the last three small C++ defects
+  and merge PR 921?". These are D-26, D-27 and D-28; both reviewers had said yes to each. The card said: "PR 921 goes to
+  main right after 911 and 913. Both servers then treat a returning standby, and a restart by mistake, the same way."
