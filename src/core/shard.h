@@ -334,6 +334,7 @@ class Shard {
   }
   // Primary: first LSN its standby may still need from WAL files (0: none).
   u64 repl_retain_from() const { return sender_ ? sender_->retain_from() : 0; }
+  u64 repl_link_acked() const { return sender_ ? sender_->link_acked_lsn() : 0; }
 
   struct CheckpointResult {
     u64 start_lsn = 0, objects = 0, bytes = 0, digest = 0;
