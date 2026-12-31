@@ -131,7 +131,7 @@ fn a_full_port_gives_up_silent_connections_and_none_lasts_longer_than_a_second()
         ("4 of a member", silent(6, |_| known), 2),
         ("4 of a stranger", silent(6, |_| stranger(1)), 2),
         ("64 strangers", silent(67, stranger), 3),
-        ("both", silent(8, |i| if i % 2 == 0 { known } else { stranger(1) }), 0),
+        ("a member among 64 strangers", silent(68, |i| if i < 4 { known } else { stranger(i) }), 0),
     ] {
         for (i, t) in ended.iter().map(Duration::as_millis).enumerate() {
             assert!(if i < lost { t < 700 } else { (950..2000).contains(&t) }, "{what}: {i} after {t} ms");
