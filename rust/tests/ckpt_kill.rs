@@ -297,7 +297,14 @@ fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
     let points: Vec<_> = (1..).map_while(|n| cut("", 1, &format!("any:{n}:kill")).1).collect();
     assert!(["reclaim", "stream-remove"].iter().all(|p| points.iter().any(|q| q == p)), "{points:?}");
     // A power cut may keep any removal that is not synced, and rule L refuses a gap.
-    assert!(points.windows(2).all(|p| p[0] != "reclaim" || p[1] == "sync-dir"), "{points:?}");
+    // Seen in one run and one thread: `points` is of many runs, and the next segment is made at the same time.
+    let traced = cut("", 1, "trace").0;
+    let steps: Vec<_> = traced.lines().filter_map(|l| l.split_once("step ")?.1.split_once(' ')).collect();
+    let mut reclaimed = steps.iter().enumerate().filter(|(_, s)| s.1 == "reclaim").peekable();
+    assert!(reclaimed.peek().is_some(), "{steps:?}");
+    for (i, (who, _)) in reclaimed {
+        assert_eq!(steps[i + 1..].iter().find(|s| s.0 == *who).map(|s| s.1), Some("sync-dir"), "{steps:?}");
+    }
     for plain in ["rename:3:kill", "dir-sync:3:kill", "header-write:3:kill", "header-write:3", "header-sync:3:kill"] {
         for to in [1, 2] {
             assert_eq!(cut(plain, to, "stream-remove:1:kill").1.as_deref(), Some("stream-remove"), "{plain}, {to}");

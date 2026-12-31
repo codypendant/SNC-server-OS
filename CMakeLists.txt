@@ -158,6 +158,7 @@ if(PYTHON3)
     add_test(NAME ${t}_tls COMMAND ${CMAKE_SOURCE_DIR}/tests/tls_variant.sh $<TARGET_FILE:${t}>)
   endforeach()
   add_test(NAME test_port_auth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_tls_edges COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_tls_edges.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_admin COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_admin.py
            ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_client COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_client.py
@@ -211,6 +212,7 @@ if(PYTHON3)
   add_test(NAME test_primary_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_seed_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_seed_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_witness_talk COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_witness_talk.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_starts COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_starts.py ${CMAKE_BINARY_DIR})
   # Room for refunds, and a received transfer whose source is gone (docs/TRANSFERS.md).
   add_test(NAME test_transfer_room COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_transfer_room.py ${CMAKE_BINARY_DIR})
   # LB-T4, T4b, T4c: one node on one witness grows to a pair.

@@ -4,8 +4,8 @@
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{Acquire, Relaxed},
@@ -13,13 +13,14 @@ use std::sync::atomic::{
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use snc_core::account::{self, balance};
-use snc_core::{Order, PAUSED, Progress, READS, STALLED, trace};
+use snc_core::tls::{self, Accepted, Chan, Port, Stream};
+use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, boot_ns, trace};
 
 use crate::audit::{self, AuditDir};
-use crate::control::Timed;
+use crate::control::{Desks, Timed};
 use crate::gauges::{self, Snapshot};
 use crate::worker::{Desk, State};
 
@@ -34,16 +35,24 @@ const OUT_MAX: usize = 64;
 const IDLE: Duration = Duration::from_secs(30);
 /// The most kept connections without a request, whatever the descriptor limit.
 const IDLE_MAX: usize = 64;
+/// Of those from one address, with TLS.
+const KEPT_EACH: usize = 8;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
 
 /// An answer that took this long is traced (`SNC_TRACE`).
 const SLOW: Duration = Duration::from_millis(20);
 
+/// A witness's PROMOTE is refused (tests).
+static HOLD: AtomicBool = AtomicBool::new(false);
+
+/// Until when no connection is accepted (tests).
+static ACCEPT_HOLD: AtomicU64 = AtomicU64::new(0);
+
 const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["ACCEPT-HOLD", "PROMOTE-HOLD", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+const NOT_BUILT: &[&str] = &["DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -98,6 +107,7 @@ struct Kept {
 
 struct KeptConn {
     id: u64,
+    from: Ipv4Addr,
     s: Arc<TcpStream>,
     idle: bool,
 }
@@ -120,12 +130,14 @@ impl Kept {
         }
     }
 
-    /// False if there are too many, busy ones included.
-    fn enter(&self, id: u64, s: &Arc<TcpStream>) -> bool {
+    /// False if there are too many, busy ones included, or with TLS too many from there, or its certificate ends soon.
+    fn enter(&self, id: u64, c: &Accepted) -> bool {
         let mut all = self.all.lock().unwrap();
-        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max);
+        let from = || all.iter().filter(|k| k.from == c.from).count();
+        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max)
+            && (!tls::on() || from() < KEPT_EACH && c.s.kept_until() > SystemTime::now());
         if room {
-            all.push(KeptConn { id, s: s.clone(), idle: false });
+            all.push(KeptConn { id, from: c.from, s: c.s.socket().clone(), idle: false });
         }
         if room { &self.ok } else { &self.full }.fetch_add(1, Relaxed);
         room
@@ -240,25 +252,28 @@ impl Node {
     }
 }
 
-pub fn start(listener: TcpListener, node: Node) -> Arc<Node> {
+pub fn start(listener: TcpListener, node: Node) -> io::Result<Arc<Node>> {
+    let mut port = Port::new(listener, "admin", Chan::Admin, tls::MEMBER | tls::OPERATOR)?;
+    port.held = || boot_ns() < ACCEPT_HOLD.load(Relaxed);
     let node = Arc::new(node);
     let of = node.clone();
-    thread::spawn(move || serve(&listener, &of));
-    node
+    thread::spawn(move || serve(port, &of));
+    Ok(node)
 }
 
-fn serve(listener: &TcpListener, node: &Arc<Node>) {
-    for (id, s) in (0u64..).zip(listener.incoming()) {
-        let Ok(s) = s else {
+fn serve(mut port: Port, node: &Arc<Node>) {
+    let mut id = 0u64;
+    loop {
+        id += 1;
+        let Ok(mut c) = port.accept() else {
             node.accept_fail.fetch_add(1, Relaxed);
             node.half.evict(&mut node.half.all.lock().unwrap());
             thread::sleep(Duration::from_millis(10));
             continue;
         };
-        let s = Arc::new(s);
-        node.half.enter(id, &s);
+        node.half.enter(id, c.s.socket());
         let of = node.clone();
-        if thread::Builder::new().spawn(move || of.connection(id, &s)).is_err() {
+        if thread::Builder::new().spawn(move || of.connection(id, &mut c)).is_err() {
             node.half.leave(id);
         }
     }
@@ -273,7 +288,7 @@ enum Line {
     Gone,
 }
 
-fn read_line(s: &TcpStream) -> Line {
+fn read_line(s: &mut Stream) -> Line {
     let end = Instant::now() + READ;
     let mut line = Vec::new();
     let mut buf = [0u8; 4096];
@@ -282,8 +297,8 @@ fn read_line(s: &TcpStream) -> Line {
         if left.is_zero() {
             return Line::Late(line.len());
         }
-        let _ = s.set_read_timeout(Some(left));
-        match (&*s).read(&mut buf) {
+        let _ = s.socket().set_read_timeout(Some(left));
+        match s.read(&mut buf) {
             Ok(0) => return Line::Gone,
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
@@ -333,7 +348,11 @@ fn kept_request(b: &[u8]) -> Ask {
 }
 
 /// Whether the client sent more, or closed, without waiting for its answer.
-fn stray(s: &TcpStream) -> bool {
+fn stray(s: &Stream) -> bool {
+    if s.holds() {
+        return true;
+    }
+    let s = s.socket();
     let _ = s.set_nonblocking(true);
     let waiting = !matches!(s.peek(&mut [0]), Err(e) if e.kind() == ErrorKind::WouldBlock);
     let _ = s.set_nonblocking(false);
@@ -345,9 +364,9 @@ fn ms(t: Duration) -> f64 {
 }
 
 impl Node {
-    fn connection(&self, id: u64, s: &Arc<TcpStream>) {
+    fn connection(&self, id: u64, c: &mut Accepted) {
         let accepted = Instant::now();
-        let line = read_line(s);
+        let line = read_line(&mut c.s);
         let kept = self.half.leave(id);
         let _serving;
         let reply = match line {
@@ -356,10 +375,10 @@ impl Node {
                     self.kept.proto.fetch_add(1, Relaxed);
                     return;
                 }
-                if self.kept.enter(id, s) {
-                    self.keep(id, s);
+                if self.kept.enter(id, c) {
+                    self.keep(id, c);
                     self.kept.leave(id);
-                    let _ = s.shutdown(Shutdown::Both);
+                    let _ = c.s.socket().shutdown(Shutdown::Both);
                     return;
                 }
                 "NO keep full".into()
@@ -377,28 +396,28 @@ impl Node {
             }
             Line::Gone => return,
         };
-        self.send(id, s, reply);
+        self.send(id, &mut c.s, reply);
     }
 
     /// False if the client did not take all of it.
-    fn send(&self, id: u64, s: &Arc<TcpStream>, reply: String) -> bool {
-        self.out.enter(id, s);
+    fn send(&self, id: u64, s: &mut Stream, reply: String) -> bool {
+        self.out.enter(id, s.socket());
         let out = (reply + "\n").into_bytes();
         let end = Instant::now() + WRITE;
         let mut at = 0;
         let failed = loop {
             let left = end.saturating_duration_since(Instant::now());
-            if at == out.len() || left.is_zero() {
+            if at == out.len() && !s.owes() || left.is_zero() {
                 break false;
             }
-            let _ = s.set_write_timeout(Some(left));
-            match (&**s).write(&out[at..]) {
+            let _ = s.socket().set_write_timeout(Some(left));
+            match s.write(&out[at..]) {
                 Ok(n) => at += n,
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => break true,
             }
         };
-        let ok = at == out.len();
+        let ok = at == out.len() && !s.owes();
         if self.out.leave(id) && !ok {
             if !failed {
                 trace::emit(format_args!("admin_write_timeout sent={at} of={}", out.len()));
@@ -408,13 +427,14 @@ impl Node {
         ok
     }
 
-    fn keep(&self, id: u64, s: &Arc<TcpStream>) {
+    fn keep(&self, id: u64, c: &mut Accepted) {
+        let until = c.s.kept_until();
         let mut reply = "OK keep".to_string();
         let mut serving = None;
         let mut buf = [0u8; 4096];
         loop {
             self.kept.used(id);
-            if !self.send(id, s, reply) {
+            if !self.send(id, &mut c.s, reply) {
                 return;
             }
             drop(serving);
@@ -431,13 +451,13 @@ impl Node {
                     late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
                     return;
                 }
-                let _ = s.set_read_timeout(Some(left));
-                match (&**s).read(&mut buf) {
+                let _ = c.s.socket().set_read_timeout(Some(left));
+                match c.s.read(&mut buf) {
                     Ok(0) => return,
                     Ok(n) => {
                         if got.is_empty() {
                             end = Instant::now() + READ;
-                            if !self.kept.busy(id) {
+                            if !self.kept.busy(id) || !c.s.may_stay(until, "on the admin port") {
                                 return;
                             }
                         }
@@ -462,7 +482,7 @@ impl Node {
             let answer;
             (answer, serving) = self.answer(&line, Instant::now());
             reply = format!("{seq} {answer}");
-            if stray(s) {
+            if stray(&c.s) {
                 self.kept.proto.fetch_add(1, Relaxed);
                 return;
             }
@@ -501,10 +521,14 @@ impl Node {
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
                 ("PROMOTE", _) if !self.progress.standby.load(Relaxed) => "NO not a standby".into(),
-                ("PROMOTE", None) => {
-                    let _ = self.orders.as_ref().map(|to| to.send(Order::Promote)); // nobody is there once it stops
-                    "OK".into()
-                }
+                ("PROMOTE", _) => match self.may_promote(arg) {
+                    Err(no) => format!("NO {no}"),
+                    Ok((term, force)) => {
+                        let order = Order::Promote { term, force };
+                        let _ = self.orders.as_ref().map(|to| to.send(order)); // nobody is there once it stops
+                        "OK".into()
+                    }
+                },
                 _ => "NO unknown request".into(),
             };
             if since.elapsed() >= SLOW {
@@ -517,6 +541,36 @@ impl Node {
         };
         self.queue.fetch_sub(1, Relaxed);
         (reply, Some(serving))
+    }
+
+    /// With witnesses, a request is of one of them, `<term> <uuid>`, or of an operator, `FORCE <term>`.
+    fn may_promote(&self, arg: Option<&str>) -> Result<(u64, bool), String> {
+        let next = self.progress.term.load(Relaxed) + 1;
+        if !self.progress.record.asked.load(Relaxed) {
+            return if arg.is_none() { Ok((next, false)) } else { Err("unknown request".into()) };
+        }
+        let words: Vec<&str> = arg.unwrap_or_default().split_ascii_whitespace().collect();
+        let (force, named, space) = match words[..] {
+            ["FORCE", term] => (true, term, None),
+            [term, space] => (false, term, Some(space)),
+            _ => (false, "", None),
+        };
+        if !(1..=20).contains(&named.len()) || !named.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("PROMOTE <term> <uuid>, or PROMOTE FORCE <term>".into());
+        }
+        if named.parse() != Ok(next) || next == u64::MAX {
+            return Err(format!("term {named} is not this node's term + 1"));
+        }
+        if space.is_some_and(|s| s != self.uuid) {
+            return Err("another space".into());
+        }
+        if !force && HOLD.load(Relaxed) {
+            return Err("held (DEBUG PROMOTE-HOLD)".into());
+        }
+        if !force && !crate::control::is_proven(&Desks(self.desks.clone())) {
+            return Err(crate::control::UNPROVEN.into());
+        }
+        Ok((next, force))
     }
 
     fn health(&self) -> String {
@@ -538,13 +592,14 @@ impl Node {
             format!(" ckpt_slow_shard={i} ckpt_slow_phase={}", gauges::phase_name(s.of("ckpt_phase")))
         });
         let (sync_active, sync_waiting) = p.tokens.now();
+        let cert = if tls::on() { format!(" cert_days={}", tls::cert_days()) } else { String::new() };
         format!(
             "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
              ckpt_sync_waiting={sync_waiting} ckpt_slow_sync={} adm_out={} adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
-             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
+             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}{cert}",
             self.role(),
             at(&p.term),
             self.uuid,
@@ -768,9 +823,11 @@ impl Node {
     }
 
     fn debug(&self, what: &str) -> String {
-        for (verb, to, said) in
-            [("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])), ("CATCHUP-STALL", &STALLED, None)]
-        {
+        for (verb, to, said) in [
+            ("REPL-PAUSE", &PAUSED, Some(["resumed", "paused"])),
+            ("CATCHUP-STALL", &STALLED, None),
+            ("PROMOTE-HOLD", &HOLD, None),
+        ] {
             let on = what.strip_prefix(verb).and_then(|on| [" 0", " 1"].iter().position(|o| *o == on));
             if let Some(on) = on {
                 to.store(on == 1, Relaxed);
@@ -779,6 +836,23 @@ impl Node {
                 }
                 return "OK".into();
             }
+        }
+        if let Some(what) = what.strip_prefix("CKPT-HOLD ") {
+            match what {
+                "commit 1" | "commit 0" => HELD.commit.store(what.ends_with('1'), Relaxed),
+                "sync 1" | "sync 0" => HELD.sync.store(what.ends_with('1'), Relaxed),
+                "?" => {}
+                _ => return "NO DEBUG CKPT-HOLD commit|sync 1|0, or ?".into(),
+            }
+            return format!("OK at_commit={}", u8::from(HELD.reached.load(Relaxed)));
+        }
+        if let Some(ms) = what.strip_prefix("ACCEPT-HOLD ") {
+            let Some(ms) = ms.trim().parse().ok().filter(|&ms: &u64| ms <= 600_000) else {
+                return "NO DEBUG ACCEPT-HOLD <ms>".into();
+            };
+            ACCEPT_HOLD.store(boot_ns() + ms * 1_000_000, Relaxed);
+            crate::say(format_args!("debug: admin accept held for {ms} ms"));
+            return "OK".into();
         }
         let Some(stall) = what.strip_prefix("STALL ") else {
             let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));

@@ -162,7 +162,9 @@ def unanswered(*args):
 
 
 def waiting(pr, i):
-    return int(th.fields(th.ask(pr.adm[i], "STATUS", 3)[0])["writes_waiting"]) > 0
+    """For the other node: on node i's disk it is, so that a kill leaves it there."""
+    g = th.fields(th.ask(pr.adm[i], "GAUGES", 3)[0])
+    return any(g[f"s{s}.waiters_now"] != "0" and g[f"s{s}.wal_undurable"] == "0" for s in (0, 1))
 
 
 def no_witness():
@@ -183,6 +185,7 @@ def no_witness():
         oid = fc.create_here(pr.cli[0])
         assert fc.deposit(pr.cli[0], oid, 1) == fc.OK
         kill(pr.nodes[0])
+        assert th.ask(pr.adm[1], "PROMOTE FORCE 1", 3)[0] == "NO unknown request"
         assert th.ask(pr.adm[1], "PROMOTE", 3)[0] == "OK"
         until("node 1 promoted", lambda: status(pr, 1)["role"] == "p")
         standby(pr, 0)

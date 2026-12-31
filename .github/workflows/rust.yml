@@ -31,6 +31,8 @@ jobs:
         run: |
           cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
           cargo clippy --all-targets --release --features faults -- -D warnings
+      - name: No advisory against a crate in Cargo.lock (docs/RUST_STAGE4_DESIGN.md 6, as tools/build_openssl.sh for C++)
+        run: cargo install cargo-audit --version 0.23.0 --locked && cargo audit --deny warnings
       - name: Tests
         run: |
           SNC_REQUIRE_DIRECT=1 cargo test --release
@@ -90,7 +92,11 @@ jobs:
           done
 
   process:
-    name: rust process tests
+    name: rust process tests${{ matrix.tls && ' in TLS mode' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        tls: [false, true]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -108,14 +114,23 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target snc_server snc_bench snc_witness snc_ctl net_bench test_afr_r33
       - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
+        if: ${{ !matrix.tls }}
         run: |
           cargo build --release
           python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server
+      - name: Those of ctest -L tls_suite with every snc binary in TLS mode
+        if: matrix.tls
+        run: |
+          cargo build --release
+          all=$(ctest --test-dir ../build -N -L tls_suite | sed -n 's/.*: test_/test_/p' | sed 's/afr_r33_proc/afr_r33/; s/$/.py/')
+          for t in $(cut -d' ' -f1 ../tests/rust_tests.txt | sort -u | grep -Fxf <(echo "$all")); do
+            ../tests/tls_suite.sh python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server $t
+          done
 
   pair:
     name: rust and C++ as a pair
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: rust
@@ -129,11 +144,20 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench
       - name: The C++ engine on what a killed first start leaves, and in a pair with a Rust node
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
             cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed --test takeover -- --ignored
+      - name: Failover and restarts, a C++ and a Rust node that change their engine at every start
+        working-directory: .
+        run: |
+          for first in cxx rs; do
+            rust/tests/server_build.sh build "build-$first" $first turns
+            for t in restart_yield promote_guard proven standby_term_pair primary_lease backup_restore async_failover; do
+              rust/tests/own_net.sh python3 tests/test_$t.py "build-$first"
+            done
+          done
 
   ring-loom:
     name: ring under every interleaving (loom, test only)

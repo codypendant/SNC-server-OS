@@ -272,8 +272,12 @@ def case_strays(work, auth):
     part.sendall(n.hello()[40:])
     assert n.answer(part) == (0, 1), "a whole Hello still counts"
     assert closed(s) and pinged(part, 2)
-    t = time.time()
-    assert closed(late[-1]) and time.time() - t < 3, "a second to say Hello"
+    assert closed(late[-1])
+    waited = []
+    for _ in range(3):
+        c, since = n.dial(), time.monotonic()
+        waited.append(closed(c) and time.monotonic() - since)
+    assert 0.95 < min(waited) < 1.3, f"a second to say Hello: {waited}"
     assert pinged(part, 3) and n.status()["live"] == "1"
     part.close()
     fc.wait(lambda: n.status()["live"] == "0", "the link ends")
@@ -300,8 +304,10 @@ def case_starts(work, auth):
         taken.bind(("127.0.0.1", n.link))
         taken.listen()
         os.remove(f"{d}/role")
+        sb = [open(f"{d}/superblock.{c}", "rb").read() for c in "ab"]
         refused(f"snc_server: not started: standby cannot listen on 127.0.0.1:{n.link}: Address already in use\n")
         assert not os.path.exists(f"{d}/role"), "the role comes after the ports"
+        assert sb == [open(f"{d}/superblock.{c}", "rb").read() for c in "ab"], "and so does the superblock"
     for name, harm, why in [
         ("history", os.remove, f"snc_server: not started: standby data directory {d} holds data but no {reseed}"),
         ("history", lambda f: open(f, "r+b").write(b"xx"),
@@ -711,6 +717,33 @@ def case_promote(work, auth):
     assert open(f"{work}/d/role").read().startswith("primary")
     assert len(re.findall(r"^promoted to primary: term 1, in [0-9.]+s$", n.text(), re.M)) == 1, n.text()
     assert n.status()["term"] == "1"
+    return n
+
+
+def case_witnessed(work, auth):
+    """With witnesses: only with the proof of every shard, and only when they name this node."""
+    from test_witness_talk import Record, Witness
+
+    record = Record()
+    record.space, w = UUID.hex(), Witness(record)
+    n = Standby(work, auth, "--replica-of", f"127.0.0.1:{free_ports(2)[0]}", "--replica-timeout-ms", "0", "--witness",
+                f"127.0.0.1:{w.at}", shards=2)
+    links = [n.connect(shard)[0] for shard in (0, 1)]
+    ask = lambda: n.ask(f"PROMOTE 1 {UUID.hex()}")
+    for shard, s in enumerate(links):
+        assert n.status()["proven"] == "0" and ask().startswith("NO unproven"), shard
+        s.sendall(frame(kind=PROVEN))
+        assert pinged(s, 9)
+    assert n.status()["proven"] == "1"
+    why = "promote refused: the witnesses do not name this node primary at term 1\n"
+    for record.space, record.term, record.primary in [(UUID.hex(), 1, 1), (UUID.hex(), 0, 0), (HISTORY.hex(), 1, 0)]:
+        assert ask() == "OK"
+        fc.wait(lambda: why in n.text(), n.text())
+        time.sleep(0.2)
+    assert n.status()["role"] == "s" and n.text().count(why) == 1, n.text()
+    record.space = UUID.hex()
+    assert ask() == "OK"
+    fc.wait(lambda: n.status().get("role") == "p", n.text())
     return n
 
 

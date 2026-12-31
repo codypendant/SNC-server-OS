@@ -1699,7 +1699,8 @@ def size_measure():
             procs.append(subprocess.Popen(first_start([f"{BUILD}/snc_witness", "--port", str(w), "--state",
                                                        f"{work}/w{i}", "--id", str(i), "--peers", control]),
                                           stdout=open(f"{work}/w{i}.log", "a"), stderr=subprocess.STDOUT))
-        time.sleep(0.3)
+        for w in ports:
+            wait(lambda: ask(w, "PING", 1) is not None, "witness up")
         r = subprocess.run([f"{BUILD}/test_placement", "--cas", control], capture_output=True, text=True,
                            timeout=300)
         print(r.stdout, end="")

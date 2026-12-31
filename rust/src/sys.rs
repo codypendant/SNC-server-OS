@@ -34,6 +34,7 @@ unsafe extern "C" {
 /// glibc's sigset_t: 1,024 bits.
 type SigSet = [u64; 16];
 const SIG_BLOCK: i32 = 0;
+const SIG_SETMASK: i32 = 2;
 const SIGINT: i32 = 2;
 const SIGUSR1: i32 = 10;
 const SIGTERM: i32 = 15;
@@ -54,6 +55,16 @@ pub fn block_stop_signals() {
     assert_eq!(unsafe { pthread_sigmask(SIG_BLOCK, &set, std::ptr::null_mut()) }, 0);
 }
 
+/// The threads that `start` starts take no signal that asks for a stop or a promotion.
+pub fn deaf<T>(start: impl FnOnce() -> T) -> T {
+    let mut old = [0; 16];
+    let set = signals(&[SIGINT, SIGTERM, SIGUSR1]);
+    assert_eq!(unsafe { pthread_sigmask(SIG_BLOCK, &set, &mut old) }, 0);
+    let started = start();
+    assert_eq!(unsafe { pthread_sigmask(SIG_SETMASK, &old, std::ptr::null_mut()) }, 0);
+    started
+}
+
 /// Waits for one of the signals that `block_stop_signals` blocks. Whether it asks for a promotion, else for a stop.
 pub fn wait_signal() -> bool {
     let mut sig = 0;
@@ -65,6 +76,7 @@ pub const EPOLLIN: u32 = 0x1;
 pub const EPOLLOUT: u32 = 0x4;
 pub const EPOLLERR: u32 = 0x8;
 pub const EPOLLHUP: u32 = 0x10;
+pub const EPOLLONESHOT: u32 = 1 << 30;
 const EPOLL_CLOEXEC: i32 = 0o2_000_000;
 const EFD_CLOEXEC_NONBLOCK: i32 = 0o2_004_000;
 const EPOLL_CTL_ADD: i32 = 1;

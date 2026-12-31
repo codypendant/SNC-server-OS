@@ -345,6 +345,23 @@ pub(crate) fn first(dir: &Path, sb: &mut Superblock, shards: u16, lock: &Arc<Fil
     reclaim(dir, sb, &parts, &Kept::default()).map(drop)
 }
 
+/// Checkpoints that a test has wait: with every part on disk before the commit, or before a part's sync is known.
+pub struct Holds {
+    pub commit: AtomicBool,
+    pub sync: AtomicBool,
+    /// One waits before its commit.
+    pub reached: AtomicBool,
+}
+
+pub static HELD: Holds =
+    Holds { commit: AtomicBool::new(false), sync: AtomicBool::new(false), reached: AtomicBool::new(false) };
+
+pub(crate) fn wait_while(held: &AtomicBool) {
+    while held.load(Relaxed) {
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Takes the checkpoints of a space that is open, and changes its role: the one writer of its superblock.
 pub struct Checkpointer {
     pub(crate) dir: PathBuf,
@@ -396,6 +413,11 @@ impl Checkpointer {
         let mut parts: Vec<Done> = parts.iter().take(self.shards.into()).collect();
         if parts.len() < self.shards.into() {
             return (0, 0); // a shard is gone
+        }
+        if HELD.commit.load(Relaxed) {
+            HELD.reached.store(true, Relaxed);
+            wait_while(&HELD.commit);
+            HELD.reached.store(false, Relaxed);
         }
         t[1] = now_ns();
         p.phase.store(2, Relaxed);

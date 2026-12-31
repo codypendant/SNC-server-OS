@@ -1237,7 +1237,18 @@ int main(int argc, char** argv) {
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
     // N1: the space to compare is this directory's own, or --space-uuid (with --control, the map's).
     std::optional<Superblock> own;
+    // Until it is moved: a server that runs in it would go on under the old name.
+    struct Held {
+      int fd = -1;
+      ~Held() {
+        if (fd >= 0) ::close(fd);
+      }
+    } held;
+    const auto there = [&] {
+      return !cfg.data_dir.empty() && (::access(cfg.data_dir.c_str(), F_OK) == 0 || errno != ENOENT);
+    };
     try {
+      if (there()) held.fd = lock_data_dir(cfg.data_dir);
       own = read_superblock(cfg.data_dir);
     } catch (const std::exception& e) {
       std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
@@ -1333,7 +1344,12 @@ int main(int argc, char** argv) {
       return 2;
     }
     if (peer_primary) {
-      if (!cfg.data_dir.empty() && ::access(cfg.data_dir.c_str(), F_OK) == 0) {
+      if (there()) {
+        if (held.fd < 0) {
+          std::fprintf(stderr, "rejoin: data directory %s appeared while the other node was asked; not starting\n",
+                       cfg.data_dir.c_str());
+          return 1;
+        }
         std::string aside = cfg.data_dir + ".stale-" + std::to_string(::time(nullptr));
         if (::rename(cfg.data_dir.c_str(), aside.c_str()) != 0) {
           std::perror("rejoin: cannot move the data directory aside");

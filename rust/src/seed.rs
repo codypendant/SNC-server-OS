@@ -17,6 +17,7 @@ use crate::node::{self, failed};
 use crate::replica::{Line, u32_at};
 use crate::shard::{Config, OpenError};
 use crate::space::{self, Superblock};
+use crate::tls::{self, Chan, Port, Stream};
 use crate::wal::{self, fault};
 
 const MAGIC: &[u8; 8] = b"SNCSEED4";
@@ -116,7 +117,8 @@ impl Seeds {
     }
 }
 
-fn timeouts(s: &TcpStream, t: Duration) -> io::Result<()> {
+fn timeouts(s: &Stream, t: Duration) -> io::Result<()> {
+    let s = s.socket();
     s.set_read_timeout(Some(t)).and_then(|_| s.set_write_timeout(Some(t)))
 }
 
@@ -126,16 +128,20 @@ pub(crate) fn serve(at: SocketAddrV4, dir: &Path, line: Arc<Line>, progress: Arc
     let listener = TcpListener::bind(at).map_err(refused)?;
     progress.seeds.lock().log.resize(progress.keep.len(), 0);
     let dir = dir.to_owned();
+    let mut port = Port::new(listener, "seed", Chan::Seed, tls::MEMBER)?;
     let run = move || {
-        for s in listener.incoming().flatten() {
-            let _ = answer(s, &dir, &line, &progress);
+        loop {
+            match port.accept() {
+                Ok(one) => drop(answer(one.s, &dir, &line, &progress)),
+                Err(_) => thread::sleep(Duration::from_millis(10)),
+            }
         }
     };
     thread::Builder::new().name("seed".into()).spawn(run)?;
     Ok(())
 }
 
-fn answer(mut s: TcpStream, dir: &Path, line: &Line, progress: &Progress) -> io::Result<()> {
+fn answer(mut s: Stream, dir: &Path, line: &Line, progress: &Progress) -> io::Result<()> {
     let seeds = &progress.seeds;
     timeouts(&s, REQUEST_IN)?;
     let mut r = [0; REQUEST];
@@ -161,7 +167,7 @@ fn answer(mut s: TcpStream, dir: &Path, line: &Line, progress: &Progress) -> io:
         .concat()
     };
     if why != 0 {
-        return s.write_all(&head(0));
+        return s.write_all(&head(0)).and_then(|_| s.flush());
     }
     let seq = sb.active_ckpt;
     let r = send(&mut s, &ckpt::dir_of(dir, seq), head);
@@ -170,7 +176,7 @@ fn answer(mut s: TcpStream, dir: &Path, line: &Line, progress: &Progress) -> io:
     r
 }
 
-fn send(s: &mut TcpStream, from: &Path, head: impl Fn(u32) -> Vec<u8>) -> io::Result<()> {
+fn send(s: &mut Stream, from: &Path, head: impl Fn(u32) -> Vec<u8>) -> io::Result<()> {
     let names = fs::read_dir(from)?.map(|e| Ok(e?.file_name())).collect::<io::Result<Vec<_>>>()?;
     let names: Vec<&str> = names.iter().filter_map(|n| n.to_str()).filter(|n| !n.contains(".tmp")).collect();
     s.write_all(&head(names.len() as u32))?;
@@ -180,6 +186,7 @@ fn send(s: &mut TcpStream, from: &Path, head: impl Fn(u32) -> Vec<u8>) -> io::Re
         s.write_all(&[&(name.len() as u32).to_le_bytes()[..], &[0; 4], &size.to_le_bytes(), name.as_bytes()].concat())?;
         copy(&mut f, s, size)?;
     }
+    s.flush()?;
     s.read_exact(&mut [0]) // it has all of it on its disk
 }
 
@@ -253,13 +260,14 @@ pub(crate) fn fetch(dir: &Path, from: &str, authority: u64, cfg: &Config) -> Res
     space::create_files(dir)?;
     space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
     space::write(dir, &mut sb)?;
-    let _ = s.write_all(&[1]);
+    let _ = s.write_all(&[1]).and_then(|_| s.flush());
     let mib = total as f64 / f64::from(1 << 20);
+    let from = from.rsplit('@').next().unwrap_or(from);
     eprintln!("snc: seeded from {from}: checkpoint {}, {} files, {mib:.1} MiB", o.seq, o.files);
     Ok(())
 }
 
-fn receive(s: &mut TcpStream, f: &mut File, mut left: u64) -> Result<(), OpenError> {
+fn receive(s: &mut Stream, f: &mut File, mut left: u64) -> Result<(), OpenError> {
     let mut b = vec![0; 1 << 20];
     while left > 0 {
         let n = left.min(b.len() as u64) as usize;
@@ -276,14 +284,15 @@ fn receive(s: &mut TcpStream, f: &mut File, mut left: u64) -> Result<(), OpenErr
 }
 
 /// Asks until the other node has started, and is ready to send.
-fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(TcpStream, Offer), OpenError> {
+fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(Stream, Offer), OpenError> {
+    let (name, from) = from.split_once('@').unwrap_or(("", from));
     if !from.contains(':') {
         return Err(OpenError::Unsupported("seed_from takes host:port".into()));
     }
     let v4 = |a| if let SocketAddr::V4(a) = a { Some(a) } else { None };
     let at = from.to_socket_addrs().ok().and_then(|mut all| all.find_map(v4));
     let at = at.ok_or_else(|| no(format!("cannot resolve {from}")))?;
-    if !at.ip().is_loopback() {
+    if !tls::may_dial(*at.ip()) {
         return Err(no(format!("{from} is not loopback, and without --tls-dir every channel is loopback only")));
     }
     let request = [&MAGIC[..], &uuid, &authority.to_le_bytes()].concat();
@@ -297,9 +306,14 @@ fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(TcpStream, Offer),
                 s.ok()
             })
         };
-        let Some(mut s) = connect() else { break };
+        let Some(s) = connect() else { break };
+        let mut s = tls::connect(s, Chan::Seed, name, Instant::now() + tls::SHAKE)
+            .map_err(|why| no(format!("TLS to {from}: {why}")))?;
         let mut h = [0; HEADER];
-        let answered = timeouts(&s, PATIENCE).and_then(|_| s.write_all(&request)).and_then(|_| s.read_exact(&mut h));
+        let answered = timeouts(&s, PATIENCE)
+            .and_then(|_| s.write_all(&request))
+            .and_then(|_| s.flush())
+            .and_then(|_| s.read_exact(&mut h));
         if answered.is_err() || h[..8] != *MAGIC {
             return Err(no(format!("no answer from {from}")));
         }

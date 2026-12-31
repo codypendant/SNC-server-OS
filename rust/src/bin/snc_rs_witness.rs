@@ -1,5 +1,4 @@
-//! The Rust witness: `snc_witness`'s command line, port, state file and exit statuses. It has
-//! no TLS, so every channel is loopback only.
+//! The Rust witness: `snc_witness`'s command line, port, state file and exit statuses.
 
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -9,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
+use snc_core::tls::{self, Chan};
 use snc_core::wal::strerror;
 use snc_core::witness::ha::{Holds, Watching};
 use snc_core::witness::net::{Endpoint, host_port, is_this_machine, listen, resolve};
@@ -18,7 +18,7 @@ use snc_core::witness::{complain, say};
 
 const USAGE: &str = "usage: snc_rs_witness --port P [--primary HOST:ADMIN --standby HOST:ADMIN] [--group G=PHOST:ADMIN,SHOST:ADMIN ...] \
      --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] \
-     [--new-state 1] [--host ADDR]";
+     [--new-state 1] [--host ADDR] [--tls-dir DIR --cluster-name NAME]";
 
 fn refuse(why: impl AsRef<str>) -> ! {
     complain(format_args!("{}", why.as_ref()));
@@ -26,6 +26,7 @@ fn refuse(why: impl AsRef<str>) -> ! {
 }
 
 struct Args {
+    cluster_name: String,
     port: u16,
     host: Ipv4Addr,
     id: usize,
@@ -53,13 +54,21 @@ fn main() {
     let (peers, id) = match &a.peers {
         Some(list) => (check_peers(&a, list), a.id),
         // Alone it dials itself at 127.0.0.1.
-        None if a.host == Ipv4Addr::LOCALHOST => (vec![SocketAddrV4::new(a.host, a.port)], 0),
+        None if a.host == Ipv4Addr::LOCALHOST || a.host.is_unspecified() => {
+            (vec![SocketAddrV4::new(Ipv4Addr::LOCALHOST, a.port)], 0)
+        }
         None => refuse(format!(
             "snc_witness: --host {0} without --peers: alone it would dial itself at 127.0.0.1:{1} and never reach \
              its own quorum. Pass --peers naming this witness at {0}:{1}",
             a.host, a.port
         )),
     };
+    let names = a.peers.as_deref().unwrap_or("").split(',').map(|p| p.split_once('@').map_or("", |(name, _)| name));
+    let names: Vec<_> = if a.peers.is_none() && tls::on() { vec![tls::own_name()] } else { names.collect() };
+    for (at, name) in peers.iter().zip(names) {
+        tls::member(&at.ip().to_string(), at.port(), Chan::Witness, name)
+            .unwrap_or_else(|why| refuse(format!("snc_witness: --peers: {why}")));
+    }
     check_state(&a.state, a.new_state);
     if a.new_state {
         create_state(&a.state);
@@ -74,7 +83,12 @@ fn main() {
         exit(1)
     });
     say(format_args!("snc_witness: port {}, {n} witness{}", a.port, if n == 1 { "" } else { "es" }));
-    say(format_args!("snc_witness: listening on {}, loopback only (--host)", a.host));
+    let reach = match a.host {
+        h if h.is_loopback() => ", loopback only",
+        h if h.is_unspecified() => ", every interface",
+        _ => "",
+    };
+    say(format_args!("snc_witness: listening on {}{reach} (--host)", a.host));
     let w = Arc::new(Witness { paxos, watching: a.watching, debug: a.debug, holds: Holds::default(), start });
     for (&g, pair) in &w.watching.pairs {
         say(format_args!("snc_witness: {}", w.describe(g)));
@@ -89,6 +103,15 @@ fn main() {
             (false, false) => "liveness polled with STATUS (--health-verb status)",
         }
     ));
+    if tls::on() {
+        say(format_args!(
+            "snc_witness: TLS as {} in cluster {} ({}), certificate expires in {} days",
+            tls::own_name(),
+            a.cluster_name,
+            tls::LIBRARY,
+            tls::cert_days()
+        ));
+    }
     w.serve(listener)
 }
 
@@ -96,6 +119,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
     let (mut port, mut state, mut host) = (0u16, None, "127.0.0.1".to_string());
     let (mut id, mut peers, mut new_state, mut debug, mut clock_offset_ms) = (0usize, None, false, false, 0i64);
     let (mut primary, mut standby, mut pairs) = (None, None, BTreeMap::new());
+    let (mut tls_dir, mut cluster_name) = (String::new(), String::new());
     let (mut failover, mut poll, mut health) = (1000, 100, true);
     while let Some(k) = args.next() {
         let v = args.next().unwrap_or_else(|| refuse(format!("missing value for {k}")));
@@ -120,7 +144,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
             "--failover-ms" => failover = v.parse().unwrap_or_else(|_| refuse(&bad)),
             "--poll-ms" => poll = v.parse().unwrap_or_else(|_| refuse(&bad)),
             "--health-verb" if v == "health" || v == "status" => health = v == "health",
-            "--tls-dir" | "--cluster-name" => refuse(format!("snc_rs_witness: {k} is not built yet: use snc_witness")),
+            "--tls-dir" => tls_dir = v,
+            "--cluster-name" => cluster_name = v,
             _ => refuse(&bad),
         }
     }
@@ -136,7 +161,14 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
     if clock_offset_ms != 0 && !debug {
         refuse("--debug-clock-offset-ms needs --debug 1 (tests only)");
     }
-    if !host.is_loopback() {
+    if tls_dir.is_empty() != cluster_name.is_empty() {
+        refuse("snc_witness: --tls-dir and --cluster-name go together");
+    }
+    if !tls_dir.is_empty() {
+        tls::init(tls_dir.as_ref(), &cluster_name, tls::MEMBER, Vec::new())
+            .unwrap_or_else(|why| refuse(format!("snc_witness: TLS: {why}")));
+    }
+    if !tls::may_dial(host) {
         refuse(format!(
             "snc_witness: --host {host} is not loopback: without --tls-dir every channel is loopback only \
              (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
@@ -145,13 +177,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
     let pairs = pairs.into_iter().map(|(g, pair)| (g, pair.map(|n| dialable(g, n, host)))).collect();
     let watching =
         Watching { pairs, failover: Duration::from_millis(failover), poll: Duration::from_millis(poll), health };
-    Args { port, host, id, peers, state, new_state, debug, clock_offset_ms, watching }
+    Args { cluster_name, port, host, id, peers, state, new_state, debug, clock_offset_ms, watching }
 }
 
-/// [NAME@]HOST:PORT without the name, which only TLS uses.
+/// [NAME@]HOST:PORT, if it is that.
 fn node(v: &str) -> Option<String> {
-    let at = v.split_once('@').map_or(v, |(_, at)| at);
-    host_port(at).map(|_| at.to_string())
+    host_port(v.split_once('@').map_or(v, |(_, at)| at)).map(|_| v.to_string())
 }
 
 fn group(v: &str) -> Option<(u32, [String; 2])> {
@@ -160,19 +191,24 @@ fn group(v: &str) -> Option<(u32, [String; 2])> {
     Some((g.parse().ok()?, [node(p)?, node(s)?]))
 }
 
-fn dialable(group: u32, name: String, listen: Ipv4Addr) -> Endpoint {
-    let (host, port) = host_port(&name).unwrap();
+fn dialable(group: u32, node: String, listen: Ipv4Addr) -> Endpoint {
+    let (named, name) = node.split_once('@').unwrap_or(("", &node));
+    let (host, port) = host_port(name).unwrap();
     let Some(ip) = resolve(host) else {
         refuse(format!("snc_witness: group {group}'s node {name}: cannot resolve its host"))
     };
-    if !is_this_machine(ip) {
+    if tls::on() {
+        let known = tls::member(host, port, Chan::Admin, named);
+        known.unwrap_or_else(|why| refuse(format!("snc_witness: group {group}: {why}")));
+    }
+    if listen.is_loopback() && !is_this_machine(ip) {
         refuse(format!(
             "snc_witness: group {group}'s node {host} is on another machine and dials this witness, but it would \
              listen on {listen} only. Pass --host with this machine's address (or --host 0.0.0.0) \
              (docs/LISTENER_EXPOSURE.md)"
         ));
     }
-    if !ip.is_loopback() {
+    if !tls::may_dial(ip) {
         refuse(format!(
             "snc_witness: group {group}'s node {name} is not loopback: without --tls-dir every channel is loopback only"
         ));
@@ -195,11 +231,23 @@ fn check_peers(a: &Args, list: &str) -> Vec<SocketAddrV4> {
         let Some((host, port)) = host_port(at).filter(|_| named && name.len() <= 63) else {
             refuse(format!("bad peer {at}"))
         };
+        if tls::on() && name.is_empty() {
+            refuse(format!("snc_witness: in TLS mode every --peers entry is NAME@HOST:PORT ({at} has no name)"));
+        }
         if !name.is_empty() && names.contains(&name) {
             refuse(format!("snc_witness: --peers names {name} twice: one witness would count twice"));
         }
         names.push(name);
         peers.push((host, port));
+    }
+    if tls::on()
+        && let Some(name) = names.get(a.id).filter(|n| **n != tls::own_name())
+    {
+        refuse(format!(
+            "snc_witness: --peers names this witness (--id {}) {name}, but its certificate is {}",
+            a.id,
+            tls::own_name()
+        ));
     }
     if peers.len() > 63 || peers.get(a.id).is_none_or(|p| p.1 != a.port) {
         refuse(format!("--id must index this witness (port {}) in --peers", a.port));
@@ -235,7 +283,7 @@ fn check_peers(a: &Args, list: &str) -> Vec<SocketAddrV4> {
             a.id, peers[a.id].0, peers[i].0
         ));
     }
-    if own != a.host {
+    if own != a.host && !a.host.is_unspecified() {
         refuse(format!(
             "snc_witness: --peers names this witness (--id {}) at {}, but it would listen on {} only: the other \
              witnesses could not reach it. Pass --host {own} (or --host 0.0.0.0); nothing on the witness port \
@@ -243,7 +291,7 @@ fn check_peers(a: &Args, list: &str) -> Vec<SocketAddrV4> {
             a.id, peers[a.id].0, a.host
         ));
     }
-    if let Some(p) = at.iter().find(|p| !p.ip().is_loopback()) {
+    if let Some(p) = at.iter().find(|p| !tls::may_dial(*p.ip())) {
         refuse(format!("snc_witness: peer {p} is not loopback: without --tls-dir every channel is loopback only"));
     }
     at

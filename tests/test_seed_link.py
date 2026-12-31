@@ -201,13 +201,53 @@ def case_kept(work, auth):
             got = f[2] if f[0] == pl.RECORDS else got
             n.ack(at, f[1] if f[0] == pl.PING else 0)
     assert pl.segments(p)[0] <= at + 1 < now, (pl.segments(p), at, now)
+
+    # And also while it is away again.
+    n.s.close()
+    seq = checkpoints(p.dir)[-1]
+    fc.wait(lambda: checkpoints(p.dir)[-1] >= seq + 2, "two more")
+    n = p.fresh(next_lsn=at + 1)
+    while (f := n.frame())[0] != pl.RECORDS:
+        n.ack(at, f[1])
+    assert f[1] == at + 1, f[:3]
+    return p
+
+
+def case_slow(work, auth):
+    """A standby that has every record again and stores them slowly is not taken for a silent one."""
+    p = primary(work, auth, "--replica-timeout-ms", "1000")
+    n = p.linked()
+    s = p.ask(OPEN)
+    n.follow(0.2)
+    assert pl.answered(s)[0] == pl.OK
+    first = pl.end_of_log(p)
+    pl.fill(p, 1)
+    last = pl.end_of_log(p)
+    crcs = [pl.crc_of(p, lsn) for lsn in (first, last)]
+    n.s.close()
+    n = p.fresh(next_lsn=last + 1, crc=crcs[1])
+    p.shows(live="1")
+    n.s.close()
+    n = p.fresh(next_lsn=first + 1, crc=crcs[0])
+    s = p.ask(OPEN)  # newer than all that a standby ever had
+    at = got = first
+    left = 24
+    while left:
+        n.ack(at)
+        time.sleep(0.1)
+        while not pl.waits(n.s):
+            f = n.frame()
+            got = f[2] if f[0] == pl.RECORDS else got
+        at = min(at + 1, got)
+        left -= got > last
+    assert at < last, (at, last)
     return p
 
 
 class Fetch:
     """A standby that is seeded by this test."""
 
-    def __init__(self, work, auth, name="s", uuid=None, extra=()):
+    def __init__(self, work, auth, name="s", uuid=None, extra=(), env={}):
         self.dir, self.log = f"{work}/{name}", open(f"{work}/{name}.log", "a+")
         self.l = socket.socket()
         self.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -218,11 +258,12 @@ class Fetch:
         self.args = [f"{BUILD}/snc_server", "--shards", "1", "--port", str(port), "--admin-port", str(self.admin),
                      "--standby", str(link), "--data-dir", self.dir, "--seed-from", f"127.0.0.1:{self.at}", *auth.args,
                      *(["--space-uuid", uuid.hex()] if uuid else []), *extra]
+        self.env = {**os.environ, **env}
         pl.nodes.append(self)
         self.start()
 
     def start(self):
-        self.proc = subprocess.Popen(self.args, stdout=self.log, stderr=subprocess.STDOUT)
+        self.proc = subprocess.Popen(self.args, stdout=self.log, stderr=subprocess.STDOUT, env=self.env)
 
     def asked(self):
         s, _ = self.l.accept()
@@ -404,6 +445,56 @@ def case_half(work, auth):
     assert pl.exactly(s, 1) == b"\1"
     sb = open(f"{f.dir}/superblock.a", "rb").read()
     assert struct.pack("<Q", 2**33) in sb and struct.pack("<Q", good.authority) in open(f"{f.dir}/lease_authority", "rb").read()
+    return p
+
+
+def case_disk(work, auth):
+    """A node whose disk refuses a part of its seed ends and says which call, and nothing starts from what is there."""
+    p = primary(work, auth)
+    s, good = request(p.seeds, p.uuid, p.authority)
+    whole = packed(files(s, good.files))
+    lib, here = f"{work}/fail_files.so", os.path.dirname(os.path.abspath(__file__))
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, f"{here}/fail_files.c", "-ldl"], check=True)
+    for call, why in [("open", "seed: cannot create"), ("write", "seed: write failed"), ("sync", "seed: fsync failed")]:
+        f = Fetch(work, auth, call, env={"LD_PRELOAD": lib, "DATA": f"{work}/{call}", "ARMED": work, "FAIL": f"{call} /ckpt/"})
+        s, _ = f.asked()
+        try:
+            s.sendall(good.packed() + whole)
+        except OSError:
+            pass  # it has ended
+        assert f.proc.wait(20) == -6 and why in f.text() and f"failed {call} /ckpt/" in f.text(), (call, f.text())
+        assert not os.path.exists(f"{f.dir}/superblock.a")
+        s.close()
+    return p
+
+
+def case_nobody(work, auth):
+    """A node waits a minute for a primary that starts, and as long for one that is not ready. A taken port for seeds ends it."""
+    p = primary(work, auth)
+    s, good = request(p.seeds, p.uuid, p.authority)
+    s.close()
+    began = time.time()
+    f, g = Fetch(work, auth, "f"), Fetch(work, auth, "g")
+    f.l.close()
+    asked = 0
+    while g.proc.poll() is None:
+        if not pl.waits(g.l, 0.1):
+            s, _ = g.asked()
+            s.sendall(good.packed(status=3, files=0))
+            s.close()
+            asked += 1
+    f.proc.wait(20)
+    assert asked == 300 and 59 < time.time() - began < 80, (asked, time.time() - began)
+    for n in (f, g):
+        assert n.proc.returncode == 1, n.text()
+        assert f"seed: cannot connect to 127.0.0.1:{n.at} (or it never served a seed)" in n.text(), n.text()
+        assert not os.path.exists(f"{n.dir}/superblock.a")
+    p.kill()
+    with socket.create_server(("127.0.0.1", p.seeds)):
+        r = subprocess.run([*p.args, *pl.ALONE, "--replica-of", f"127.0.0.1:{p.at}", "--seed-port", str(p.seeds)],
+                           capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1 and f"cannot listen for seeds on 127.0.0.1:{p.seeds}" in r.stderr, r
+    p.start(*pl.ALONE)
     return p
 
 

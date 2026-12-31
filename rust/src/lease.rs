@@ -2,12 +2,13 @@
 //! directory and to no one else. There is no local counter.
 
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::shard::OpenError;
 use crate::space::Superblock;
+use crate::tls;
 
 /// Below this, leases came from the counter older builds kept in the superblock.
 pub const FIRST_BLOCK_LEASE: u64 = 1 << 32;
@@ -111,20 +112,19 @@ fn parse_block(line: &str) -> Option<Block> {
 /// One request on its own connection: a line out, a line back, all within `timeout`.
 #[doc(hidden)]
 pub fn ask(to: &SocketAddr, line: &str, timeout: Duration) -> io::Result<String> {
-    if !to.ip().is_loopback() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+    let SocketAddr::V4(to) = to else { return Err(io::ErrorKind::PermissionDenied.into()) };
     let end = Instant::now() + timeout;
-    let mut s = TcpStream::connect_timeout(to, timeout)?;
-    s.set_write_timeout(Some(timeout))?;
+    let mut s = tls::dial(*to, end)?;
+    s.socket().set_write_timeout(Some(timeout))?;
     s.write_all(line.as_bytes())?;
+    s.flush()?;
     let mut got = Vec::new();
     while !got.contains(&b'\n') {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() || got.len() > 4096 {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        s.set_read_timeout(Some(left))?;
+        s.socket().set_read_timeout(Some(left))?;
         let mut b = [0u8; 256];
         match s.read(&mut b)? {
             0 => return Err(io::ErrorKind::UnexpectedEof.into()),
