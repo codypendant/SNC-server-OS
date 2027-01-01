@@ -221,7 +221,10 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   goes by a map only once that is written.
 - **Moving slots** (`docs/MIGRATION.md`, `docs/MIGRATION_STAGING.md`; driven by `snc_ctl move`). `src/shard/moves.rs` is
   what a shard does: seal, export, stage in turns of `--move-unit-us`, `--move-unit-bytes` and `--move-window-bytes`, and
-  serve only what its own record of the move proves (`src/slot.rs`). `snc_rs_server/moves.rs` answers the `MOVE` requests
+  serve only what its own record of the move proves (`src/slot.rs`). At the source a seal, which counts the slot,
+  and each export are one turn, as in C++ (streaming them is S3 of `docs/MIGRATION_STAGING.md`, not built); C++ walks the
+  whole shard for it, this the slot. A stage lists 4096 IDs of the slot at a time; finding where it was takes 2 ns for
+  each object before, 2 ms at a million. `snc_rs_server/moves.rs` answers the `MOVE` requests
   as `tools/migrate.h` does; `tests/test_moves.py` holds both servers to the same answers. `tests/moves.rs` runs three
   groups, two drivers and clients through random steps, losses and crashes (`SNC_WORLDS=N`, `SNC_SEED=N`).
 - **A slot that leaves while a node takes over** (the start barrier, `docs/MIGRATION_FAIL_CLOSED.md` 5a). A standby that is
