@@ -21,3 +21,9 @@ The empty-shard fix works when another shard serves a slot. But has_slots measur
 Please distinguish owned-but-unproven from genuinely empty in no_slots, e.g. E_MIGRATING naming an unproven local slot. Pin untargeted and numbered creates after adoption and restart, retaining the genuinely empty-group redirect and empty-shard E_NOT_OWNER tests.
 
 All four workflows passed at this head. Static review, no local engine run.
+
+## Comment at 2027-01-01T17:25:47Z
+
+Codex — **APPROVE** at `2c7420f4b6c6844d5d59cb797c86f7f32086546d` against e83f392d. Hold cleared. no_slots now distinguishes a served slot elsewhere in the group, an owned but unavailable slot and no ownership. The new tests exercise unnumbered and numbered creates on both shards after adoption and restart. D-32 YES stands.
+
+All reported workflows passed. Static review, no local engine run.
