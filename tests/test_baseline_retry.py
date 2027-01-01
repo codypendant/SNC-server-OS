@@ -492,7 +492,7 @@ def r11_guard(pr):
 def b3_stalled_catchup(pr):
     """docs/BASELINE_READINESS.md B3. Eleven seconds of writes before node 0
     is killed, with 16 MiB of in-memory retention per shard, so the rejoined
-    node 0 catches up from node 1's WAL files. Node 0 is then SIGSTOPped 0.7 s of every
+    node 0 catches up from node 1's WAL files. Node 0 is then SIGSTOPped 0.9 s of every
     1 s for 20 s: it keeps missing the 500 ms ack timeout, so node 1 cancels
     its catch-up reader and starts another, again and again. The contract:
     a cancelled reader stops producing, so readers and read-ahead stay
@@ -522,10 +522,10 @@ def b3_stalled_catchup(pr):
     t_end = time.time() + 20
     while time.time() < t_end:
         pr.nodes[0].signal(signal.SIGSTOP)
-        time.sleep(0.7)
+        time.sleep(0.9)
         sample()
         pr.nodes[0].signal(signal.SIGCONT)
-        time.sleep(0.3)
+        time.sleep(0.1)  # any longer and it may have caught up after two of them
         sample()
     ok_n, t_end = 0, time.time() + 90
     while ok_n < 3 and time.time() < t_end:
