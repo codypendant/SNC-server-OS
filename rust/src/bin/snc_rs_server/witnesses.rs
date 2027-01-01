@@ -24,6 +24,8 @@ pub struct Witnesses {
     /// Where they dial this node's admin port, which is how they know it.
     pub endpoint: String,
     pub old: bool,
+    /// " 3": they keep a record for each group of a cluster.
+    pub group: String,
 }
 
 /// What they have on record of the group.
@@ -58,11 +60,15 @@ impl Witnesses {
         None
     }
 
+    pub fn slot(&self) -> String {
+        format!("SLOT {} {}{}\n", self.space, self.endpoint, self.group)
+    }
+
     /// What most of them have on record, or why that is not known.
     pub fn record(&self, patience: Duration) -> Result<Named, String> {
         let mut answers: Vec<Named> = Vec::new();
         for w in &self.all {
-            let Ok(r) = ask(w, &format!("SLOT {} {}\n", self.space, self.endpoint), patience) else { continue };
+            let Ok(r) = ask(w, &self.slot(), patience) else { continue };
             if r.trim_end() == "NO ambiguous identity" {
                 return Err(format!(
                     "ambiguous identity: witness {w} dials neither or both of its nodes at this node's admin endpoint \
@@ -155,7 +161,7 @@ impl Duty {
                 ("READY", after)
             }
         };
-        let said = self.who.first(&format!("{verb} {} {term} after={after}", self.who.space));
+        let said = self.who.first(&format!("{verb} {} {term}{} after={after}", self.who.space, self.who.group));
         let mut said = said.unwrap_or_default();
         let mut heard = heard(request, &said);
         if let (Ask::NotReady { .. }, Heard::Ok(v)) = (request, heard)

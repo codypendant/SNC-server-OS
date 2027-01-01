@@ -64,6 +64,18 @@ impl Checkpointer {
     /// Has a standby become the primary of the next term, with `to` as its own standby. Refused, it stays a standby, one
     /// that follows nobody until it starts again if that is for an ID in the block.
     pub fn promote(&mut self, leases: &Leases, to: Option<Replica>, team: &impl Team) -> Result<Duration, OpenError> {
+        self.progress.promoting.store(true, Relaxed);
+        let done = self.become_primary(leases, to, team);
+        self.progress.promoting.store(false, Release);
+        done
+    }
+
+    fn become_primary(
+        &mut self,
+        leases: &Leases,
+        to: Option<Replica>,
+        team: &impl Team,
+    ) -> Result<Duration, OpenError> {
         let (from, was) = (Instant::now(), self.sb.term);
         let refuse = |why: &str| Err(OpenError::Unsupported(format!("promote: {why}")));
         let Some(term) = was.checked_add(1).filter(|&t| t != u64::MAX) else {
@@ -111,6 +123,7 @@ impl Checkpointer {
         team.each(move |s| s.lead(term, block, to.clone()));
         self.progress.term.store(term, Release);
         *self.progress.block.lock().unwrap() = (block.lo, block.hi);
+        self.progress.lineage.store(block.authority, Relaxed);
         team.each(|s| s.serve());
         self.progress.standby.store(false, Release);
         Ok(from.elapsed())

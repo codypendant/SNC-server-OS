@@ -7,15 +7,18 @@ pub mod account;
 mod ckpt;
 #[doc(hidden)]
 pub mod clock;
+pub mod cluster;
 pub mod conn;
 mod crc32c;
 mod followup;
 mod id;
 mod index;
 pub mod lease;
+mod links;
 mod node;
 pub mod pacer;
 mod part;
+pub mod placement;
 mod promote;
 mod readiness;
 mod replica;
@@ -43,8 +46,9 @@ pub use ckpt::{HELD, Manifest, Part};
 pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
+pub use links::From as LinksFrom;
 #[doc(hidden)]
-pub use node::{hold, open_history, read_history};
+pub use node::{hold, open_history, put, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use promote::{Order, Team};
 #[doc(hidden)]

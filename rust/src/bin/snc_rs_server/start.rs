@@ -14,9 +14,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use snc_core::lease::ask;
 use snc_core::wal::strerror;
+use snc_core::witness::net::resolve;
 use snc_core::{Adopt, Config, OpenError, Probe, hold, lock, read_superblock};
 
 use crate::flags::{Flags, Rejoin, Role};
+use crate::plane::Control;
 use crate::witnesses::{Named, Witnesses};
 use crate::{refuse, say};
 
@@ -102,6 +104,7 @@ fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
     });
     let own = dir.map_or(Ok(None), read_superblock).unwrap_or_else(|e| refuse(e, dir));
     let space = match (own, flags.space_uuid) {
+        (_, Some(mapped)) if flags.control.is_some() => mapped,
         (Some(sb), Some(given)) if given != sb.uuid => {
             stop!(USAGE, "--rejoin: --space-uuid is not this data directory's space")
         }
@@ -218,19 +221,25 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<A
             let found =
                 found.unwrap_or_else(|why| stop!(DAMAGED, "restart: cannot read the superblock ({why}); not starting"));
             cfg.expect_new = found.is_none();
-            if let Some(sb) = found {
-                compares = true;
-                who.space = hex(&sb.uuid);
+            compares = found.is_some();
+            // The map names the space before there is one here.
+            let mapped = flags.space_uuid.filter(|_| flags.control.is_some());
+            if let Some(space) = mapped.or(found.map(|sb| sb.uuid)) {
+                who.space = hex(&space);
                 let n = record(who, "restart");
                 let learned = n.space != "-";
-                if learned && !(n.here && n.term == sb.term) {
+                if learned && n.here && found.is_none() {
+                    emptied(&n);
+                }
+                let term = found.map_or(0, |sb| sb.term);
+                if learned && !(n.here && n.term == term) {
                     let whom = if n.here { "this node" } else { "the other node" };
                     stop!(
                         OTHER_PRIMARY,
                         "restart: the witnesses name {whom} primary at term {}, this directory is at term {}; not \
                          starting (start it with --rejoin)",
                         n.term,
-                        sb.term
+                        term
                     );
                 }
                 if !learned && flags.resume.is_some() {
@@ -248,7 +257,7 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<A
                             n.term
                         );
                     }
-                    request = Some(format!("NOTREADY {} {} after={}\n", n.space, n.term, n.version));
+                    request = Some(format!("NOTREADY {} {}{} after={}\n", n.space, n.term, who.group, n.version));
                 }
             }
         }
@@ -278,14 +287,17 @@ pub fn decide(flags: &mut Flags, who: &mut Witnesses, cfg: &mut Config) -> Arc<A
     }
     cfg.adopt = flags.adopt.map(|role| match role {
         Role::Standby => Adopt::Standby,
-        Role::Primary => Adopt::Primary(Arc::new(move |space, term| judge(other.as_ref(), &hex(space), term))),
+        Role::Primary => {
+            let group = Group::of(flags, other);
+            Adopt::Primary(Arc::new(move |space, term| judge(&group, space, term)))
+        }
     });
     begun
 }
 
 /// A standby whose endpoint most witnesses do not dial could never be promoted.
 fn known_to(who: &Witnesses) {
-    let line = format!("SLOT {} {}\n", who.space, who.endpoint);
+    let line = who.slot();
     let said: Vec<String> = who.all.iter().filter_map(|w| ask(w, &line, PATIENCE).ok()).collect();
     let ambiguous = said.iter().filter(|s| s.trim_end() == "NO ambiguous identity").count();
     if ambiguous > 0 && said.iter().filter(|s| s.starts_with("SLOT ")).count() <= who.all.len() / 2 {
@@ -409,25 +421,74 @@ fn compared(
     say(format_args!("witness: recorded NOT READY (this primary started) at v={v}"));
 }
 
-/// Whether what the other node says leaves it possible that this directory is the primary's.
-fn judge(other: Option<&SocketAddr>, space: &str, term: u64) -> Result<(), String> {
-    let Some(at) = other else {
+/// The other nodes that may be the primary.
+struct Group {
+    /// Each as it is named, and where it is if that is known.
+    others: Vec<(String, Option<SocketAddr>)>,
+    /// What the map calls this group's.
+    space: Option<[u8; 16]>,
+    stored: bool,
+    /// One has no admin port in the map.
+    unknown: bool,
+}
+
+impl Group {
+    fn of(flags: &Flags, other: Option<SocketAddr>) -> Group {
+        let mut g = Group { others: Vec::new(), space: None, stored: false, unknown: false };
+        if let Some(Control { seat, .. }) = &flags.control {
+            (g.space, g.stored) = (flags.space_uuid, seat.stored);
+            let seats = &seat.placement.groups[usize::from(seat.group)].seats;
+            for (_, s) in (0..).zip(seats).filter(|(i, _)| *i != seat.member) {
+                let n = seat.placement.node(s.node);
+                let at = resolve(&n.host).map(|ip| (ip, n.admin_port).into());
+                g.unknown |= n.admin_port == 0;
+                g.others.extend((n.admin_port != 0).then(|| (format!("{}:{}", n.host, n.admin_port), at)));
+            }
+        }
+        g.others.extend(other.map(|at| (at.to_string(), Some(at))));
+        g
+    }
+}
+
+/// Whether what the group's other nodes say leaves it possible that this directory is the primary's.
+fn judge(group: &Group, space: &[u8; 16], term: u64) -> Result<(), String> {
+    let no = |why: &str| Err(format!("--adopt-role primary: {why}"));
+    if group.space.is_some_and(|s| s != *space) {
+        return no("this data directory holds another space than its group's");
+    }
+    if group.others.is_empty() {
         eprintln!(
             "adopt: WARNING: no other group member is known to ask (no --control placement naming one, no --rejoin): \
              adopting as a primary's on the operator's word alone"
         );
-        return Ok(());
-    };
-    let no = |why: String| Err(format!("--adopt-role primary: group member {at} {why}"));
-    let Some(p) = peer(at).filter(|p| p.said.starts_with("role=")) else {
+    }
+    if group.stored {
+        return no("the control plane did not answer (stored map only)");
+    }
+    if group.unknown {
+        return no("a member of this group has no admin port in the map, so its role cannot be asked");
+    }
+    group.others.iter().try_for_each(|(name, at)| may_be(name, at.as_ref(), &hex(space), term))
+}
+
+fn may_be(name: &str, at: Option<&SocketAddr>, space: &str, term: u64) -> Result<(), String> {
+    let no = |why: String| Err(format!("--adopt-role primary: group member {name} {why}"));
+    let Some(mut p) = at.and_then(peer).filter(|p| p.said.starts_with("role=")) else {
         return no("did not answer; it may be the primary (refused until it answers)".into());
     };
     if p.space.len() != 32 || p.role.is_empty() {
         return no(format!("gave an unreadable answer: {}", p.said.chars().take(120).collect::<String>()));
     }
     if p.space != space {
-        eprintln!("adopt: group member {at} holds another space ({}); not evidence either way", p.space);
+        eprintln!("adopt: group member {name} holds another space ({}); not evidence either way", p.space);
         return Ok(());
+    }
+    // HEALTH says s of a standby that is being promoted; MOVE ROLE, with --control, says m.
+    let role = at.and_then(|at| ask(at, "MOVE ROLE\n", Duration::from_millis(500)).ok()).unwrap_or_default();
+    match role.strip_prefix("ROLE ").and_then(|r| r.chars().next()) {
+        Some('m') => p.role = "m".into(),
+        Some('p') if p.role == "s" => p.role = "p".into(),
+        _ => {}
     }
     let its = p.term.parse().unwrap_or(0);
     match p.role.as_str() {
@@ -442,7 +503,7 @@ fn judge(other: Option<&SocketAddr>, space: &str, term: u64) -> Result<(), Strin
         }
         _ => {}
     }
-    say(format_args!("adopt: group member {at} is role {} at term {its} (not newer)", p.role));
+    say(format_args!("adopt: group member {name} is role {} at term {its} (not newer)", p.role));
     Ok(())
 }
 

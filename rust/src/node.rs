@@ -42,7 +42,7 @@ pub(crate) fn failed(what: &str, path: &Path) -> impl Fn(io::Error) -> io::Error
 }
 
 /// Written whole and synced, then renamed into place.
-pub(crate) fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+pub fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
     let write = || -> io::Result<()> {
         fault("file-write")?;

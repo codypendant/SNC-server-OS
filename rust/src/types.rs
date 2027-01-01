@@ -19,8 +19,12 @@ pub enum Status {
     Stale = 12,
     ReplayedOld = 13,
     NotOwner = 14,
+    /// Another group's, by this node's map.
+    Moved = 16,
     /// This primary was replaced while the answer waited for its standby: the request may have taken effect or not.
     Fenced = 17,
+    /// This node's by its map, but nothing here shows that all of it has arrived.
+    Migrating = 18,
     SessionExpired = 20,
 }
 

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub struct AuditDir(File);
 
 impl AuditDir {
-    pub fn open(path: &Path, data_dir: Option<&Path>) -> Result<AuditDir, String> {
+    pub fn open(path: &Path, data_dir: Option<&Path>, links: Option<&Path>) -> Result<AuditDir, String> {
         let shown = path.display();
         // "/." opens nothing but a directory.
         let dir = AuditDir(
@@ -25,6 +25,18 @@ impl AuditDir {
                  node's own files",
                 data.display()
             ));
+        }
+        if let Some(links) = links {
+            // Where a link leads, if it is one.
+            let real = fs::canonicalize(links).unwrap_or_else(|_| links.into());
+            let parent = real.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            let is = |p: &Path| fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+            if is(parent).is_some_and(|p| Some(p) == is(&dir.path())) {
+                return Err(format!(
+                    "snc_server: --audit-dir {shown} holds --links-generation-file {}: AUDIT NAME could replace it",
+                    links.display()
+                ));
+            }
         }
         Ok(dir)
     }

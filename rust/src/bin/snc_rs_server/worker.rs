@@ -52,6 +52,8 @@ const MAX_FOUND: u32 = 4096;
 const LOOKUP_PREFIX: usize = 8;
 /// What a lookup counts for among the waiting bytes, as C++ counts it.
 const LOOKUP: u64 = 64;
+/// Of a member's host in the answer to `CLUSTER`.
+const HOST: usize = 64;
 
 /// Where an answer goes.
 #[derive(Clone, Copy)]
@@ -526,7 +528,7 @@ impl State {
         let mut session = None;
         let whole = match kind {
             TOPOLOGY => return Some(self.frame_of(to, Status::Ok, &self.topology(), out)),
-            CLUSTER => return Some(self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out)),
+            CLUSTER => return Some(self.frame_of(to, Status::Ok, &self.cluster(), out)),
             INDEX => flags & SEQUENCED == 0,
             OPEN => flags == 0 && args.is_empty(),
             _ => true,
@@ -547,6 +549,20 @@ impl State {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
+        // Whatever this node may do now, the client must go elsewhere. Not with a numbered request: it may have run here
+        // before the slot went, and told to go, the client sends it there as a new one.
+        let far =
+            (matches!(kind, EXEC | DELETE) || (kind == CREATE && !target.is_null())) && self.shard.foreign(target);
+        let numbered = session.is_some() && kind != DELETE;
+        if far && !numbered && !self.shard.closed(kind == EXEC) {
+            to.forwarded = !here;
+            if kind != EXEC && self.shard.crowded() && self.shard.authorized() {
+                self.refused_followup += 1;
+                return Some(self.overloaded(to, kind, target, out));
+            }
+            let p = self.shard.moved(target, kind == CREATE);
+            return Some(self.settle(to, p, out));
+        }
         let mine = here || kind == OPEN || (kind == CREATE && session.is_some());
         let refused = self.shard.refuses(kind == EXEC && is_read(what));
         // Another shard has its own link, and its own leave to read.
@@ -572,6 +588,14 @@ impl State {
         }
         let near = kind == CREATE && !target.is_null();
         to.forwarded = kind != OPEN && (kind != CREATE || near) && !here;
+        if far
+            && kind == CREATE
+            && let Some(s) = session
+        {
+            let ran = here.then(|| self.shard.repeat(s, true, what, target, u64_at(f, 40), args));
+            let p = ran.flatten().unwrap_or_else(|| self.shard.moved(target, true));
+            return Some(self.settle(to, p, out));
+        }
         if session.is_some() && to.forwarded && matches!(kind, EXEC | CREATE) {
             // Numbers are per shard and connection: on the way to another shard they could change places.
             if near {
@@ -592,8 +616,16 @@ impl State {
                 return Some(self.settle(to, p, out));
             }
             CREATE if near => self.shard.mint(|_, id| id.slot() == target.slot()),
-            CREATE if self.mint_local => self.shard.mint(Shard::owns),
-            CREATE => self.shard.mint(|_, _| true),
+            CREATE => {
+                let id = if self.mint_local { self.shard.new_id(true) } else { None };
+                match id.or_else(|| self.shard.new_id(false)) {
+                    Some(id) => id,
+                    None => {
+                        let p = self.shard.no_slots();
+                        return Some(self.settle(to, p, out));
+                    }
+                }
+            }
             _ => return Some(self.refusal(to, Status::BadArgs, target, out)),
         };
         let opts = ExecOptions {
@@ -785,6 +817,30 @@ impl State {
         b.extend_from_slice(&self.shards.to_le_bytes());
         b.extend_from_slice(&[0; 2]);
         b.extend((0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()));
+        b
+    }
+
+    /// `ClusterBody` and its entries: who owns each slot, and where every member is. Zeros outside a cluster.
+    fn cluster(&self) -> Vec<u8> {
+        let mut b = vec![0; 24 + SLOTS];
+        let Some(h) = self.shard.home() else { return b };
+        let m = &h.map;
+        let members: usize = m.groups.iter().map(|g| g.members.len()).sum();
+        b[..4].copy_from_slice(&m.crc().to_le_bytes());
+        b[4..6].copy_from_slice(&(m.groups.len() as u16).to_le_bytes());
+        b[6..8].copy_from_slice(&h.group.to_le_bytes());
+        b[8..16].copy_from_slice(&m.epoch.to_le_bytes());
+        b[16..18].copy_from_slice(&(members as u16).to_le_bytes());
+        b[24..].copy_from_slice(&m.group_of);
+        for (i, g) in (0u16..).zip(&m.groups) {
+            for of in &g.members {
+                let mut host = [0; HOST];
+                let n = of.host.len().min(HOST - 1);
+                host[..n].copy_from_slice(&of.host.as_bytes()[..n]);
+                b.extend(host);
+                b.extend([of.client_port, g.shards, i, 0].iter().flat_map(|n| n.to_le_bytes()));
+            }
+        }
         b
     }
 

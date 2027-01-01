@@ -16,7 +16,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 54] = [
+const BUILT: [(&str, Option<&str>); 65] = [
     ("--standby-reads", Some("500")),
     ("--seed-port", Some("1")),
     ("--seed-from", Some("a@127.0.0.1:1")),
@@ -71,15 +71,27 @@ const BUILT: [(&str, Option<&str>); 54] = [
     ("--tls-dir", Some("d --cluster-name lab")),
     ("--cluster-name", Some("lab --tls-dir d")),
     ("--lease-authority", Some("1")),
+    ("--cluster", Some("127.0.0.1:7000:1")),
+    ("--group", Some("1")),
+    ("--member", Some("1")),
+    ("--control", Some("127.0.0.1:1")),
+    ("--node-id", Some("1")),
+    ("--links-generation-file", Some("g")),
+    ("--links-generation-min", Some("1")),
+    ("--xnode-hb-ms", Some("1")),
+    ("--xnode-dead-ms", Some("1")),
+    ("--xnode-release-ms", Some("1")),
+    ("--xnode-block-ms", Some("1")),
 ];
 
 /// Variables read here, and what a wrong one is told.
-const BUILT_VARS: [(&str, &str); 5] = [
+const BUILT_VARS: [(&str, &str); 6] = [
     ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
     ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
     ("SNC_FOLLOWUP_INTAKE", "SNC_FOLLOWUP_INTAKE must be on or off"),
     ("SNC_FOLLOWUP_WINDOW", "SNC_FOLLOWUP_WINDOW must be a number 0..1048576"),
     ("SNC_EXCHANGE_BUDGET", "SNC_EXCHANGE_BUDGET must be a number 0..16777216"),
+    ("SNC_XNODE_ACCOUNTING", "SNC_XNODE_ACCOUNTING must be on or off"),
 ];
 
 /// Every `"PREFIX..."` in the C++ sources that `before` precedes.
