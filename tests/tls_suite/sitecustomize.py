@@ -195,6 +195,7 @@ def _create_connection(address, *a, **kw):
 
 _ALPN = ["snc-repl/3", "snc-seed/1", "snc-link/1", "snc-witness/1", "snc-admin/1", "snc-client/1"]
 _proxies = set()  # listening ports a test forwards to a process: its bytes pass through untouched
+_witnesses = set()
 _accept = socket.socket.accept
 
 
@@ -204,8 +205,13 @@ def proxy(listen_port, target_port):
     _alias[listen_port] = target_port
 
 
+def witness(port):
+    """A test's own server on this port is a witness: w-PORT."""
+    _witnesses.add(port)
+
+
 class _Served(_Lazy):
-    """A test's own server (a fake node or witness): TLS as n-PORT. A peer
+    """A test's own server (a fake node or witness): TLS as n-PORT or w-PORT. A peer
     that starts in plaintext is closed, so a plaintext regression fails."""
 
     def __init__(self, s, port):
@@ -225,7 +231,7 @@ class _Served(_Lazy):
                 sys.stderr.write(f"tls_suite: plaintext connection to the test's server on port {self._port}, closed\n")
             self._s.close()
             return
-        d = cert("member", f"n-{self._port}")
+        d = cert("member", f"{'w' if self._port in _witnesses else 'n'}-{self._port}")
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         c.verify_mode = ssl.CERT_REQUIRED
         c.load_verify_locations(f"{d}/ca.pem")
