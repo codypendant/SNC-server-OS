@@ -698,6 +698,17 @@ fn only_what_is_durable_leaves_before_the_seal_and_nothing_before_the_seal_is() 
 }
 
 #[test]
+fn an_object_whose_id_is_from_no_lease_block_stays_where_it_is() {
+    let mut t = Two::new();
+    let id = (1..).map(|n| ObjectId::new(1, n)).find(|id| id.slot() == SLOT).unwrap();
+    let p = t.a().create_as(id, TYPE_ID, &create_args(0, 1, b"a", b"b"));
+    assert_eq!(t.a().wait(p).status, Status::Ok);
+    assert_eq!(t.a().export(SLOT, 5, false, &[]).err(), Some(Status::Lineage));
+    t.seal(5);
+    assert_eq!(t.a().export(SLOT, 5, true, &[]).err(), Some(Status::Lineage));
+}
+
+#[test]
 fn one_copy_at_a_time_and_a_newer_move_takes_over() {
     let mut t = Two::new();
     let [mut old, mut same, mut new, mut late] = [5, 5, 6, 5].map(|by| t.chain(by, false));

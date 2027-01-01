@@ -220,7 +220,14 @@ mod tests {
                 || (whole.load(Relaxed) <= 100 && start.elapsed() < Duration::from_secs(30))
         };
         thread::scope(|t| {
-            let writer = t.spawn(|| (1..).take_while(more).for_each(publish));
+            let writer = t.spawn(|| {
+                for n in (1..).take_while(more) {
+                    publish(n);
+                    if n % 1024 == 0 {
+                        thread::sleep(Duration::from_micros(10)); // without a pause the reader may never see one whole
+                    }
+                }
+            });
             while !writer.is_finished() {
                 let v = b.read();
                 if v.whole {

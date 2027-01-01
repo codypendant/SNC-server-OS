@@ -57,12 +57,12 @@ pub fn verb(line: &[u8]) -> String {
     String::from_utf8_lossy(&line[..(first + second).min(40)]).replace(['\r', '\n'], " ")
 }
 
-pub fn asked(line: &[u8], port: u16, ok: bool) {
+pub fn asked(line: &[u8], port: u16, conn: &str, ok: bool) {
     if on() {
         let caller = Caller::path().replace(' ', "_");
         let caller = if caller.is_empty() { "-" } else { &caller };
         let (verb, ok) = (verb(line), u8::from(ok));
-        emit(format_args!("ha_ask caller={caller} verb={verb} port={port} conn=oneshot ok={ok}"));
+        emit(format_args!("ha_ask caller={caller} verb={verb} port={port} conn={conn} ok={ok}"));
     }
 }
 

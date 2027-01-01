@@ -301,12 +301,10 @@ fn read_line(s: &mut Stream, moves: bool) -> Line {
     let mut line = Vec::new();
     let mut buf = vec![0u8; 64 << 10];
     loop {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= end {
             return Line::Late(line.len());
         }
-        let _ = s.socket().set_read_timeout(Some(left));
-        match s.read(&mut buf) {
+        match s.in_time(end, |s| s.read(&mut buf)) {
             Ok(0) => return Line::Gone,
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
@@ -416,13 +414,12 @@ impl Node {
         let end = Instant::now() + WRITE;
         let mut at = 0;
         let failed = loop {
-            let left = end.saturating_duration_since(Instant::now());
-            if at == out.len() && !s.owes() || left.is_zero() {
+            if at == out.len() && !s.owes() || Instant::now() >= end {
                 break false;
             }
-            let _ = s.socket().set_write_timeout(Some(left));
-            match s.write(&out[at..]) {
-                Ok(n) => at += n,
+            // What went out counts, also when it is late.
+            match s.in_time(end, |s| s.write(&out[at..]).map(|n| at += n)) {
+                Ok(()) => {}
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => break true,
             }
@@ -452,8 +449,7 @@ impl Node {
             let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
             let (seq, line) = loop {
                 let new = got.len();
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() {
+                if Instant::now() >= end {
                     let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
                     if !got.is_empty() {
                         let read = ms(end.elapsed() + READ);
@@ -462,8 +458,7 @@ impl Node {
                     late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
                     return;
                 }
-                let _ = c.s.socket().set_read_timeout(Some(left));
-                match c.s.read(&mut buf) {
+                match c.s.in_time(end, |s| s.read(&mut buf)) {
                     Ok(0) => return,
                     Ok(n) => {
                         if got.is_empty() {
@@ -518,7 +513,14 @@ impl Node {
         }
         let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
         if let (Some(moves), "MOVE", Some(a)) = (&self.moves, verb, arg) {
-            return (moves.answer(a, || self.role_in_moves()), Some(serving));
+            let run = Instant::now();
+            trace::emit(format_args!("admin_move_in verb={a:.24} bytes={}", line.len()));
+            let reply = moves.answer(a, || self.role_in_moves());
+            trace::emit(format_args!(
+                "admin_move_out verb={a:.24} handle_ms={:.1} reply={reply:.40}",
+                ms(run.elapsed())
+            ));
+            return (reply, Some(serving));
         }
         // One place is kept for the request that has its turn.
         let before = self.queue.fetch_add(1, Relaxed);

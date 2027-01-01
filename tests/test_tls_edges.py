@@ -136,6 +136,8 @@ def case_flags(work):
                names) for a, s in (("", "node-b@"), ("node-b@", ""))),
             (server + named + ["--replica-of", f"node-b@{at}:5", "--replica-timeout-ms", 0, "--rejoin",
                                f"5,node-b@{at}:9,node-c@{at}:9"], f"--rejoin: {at}:9 is configured as both node-b and node-c"),
+            (server + named + ["--cluster", f"node-a@{at}:5:1,{at}:6:1", "--group", 0, "--member", 0],
+             "in TLS mode every --cluster member is NAME@HOST:..."),
             (witness + tls[:2], together), (witness + tls[2:], together),
             (witness + tls + ["--peers", f"node-a@{at}:7,{at}:8"],
              f"in TLS mode every --peers entry is NAME@HOST:PORT ({at}:8 has no name)"),

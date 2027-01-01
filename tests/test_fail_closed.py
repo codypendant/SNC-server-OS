@@ -1170,7 +1170,7 @@ def scenario_asked(c, ev):
     b = 3 if a == 1 else 1
     qa = c.peer(a)
     before = {w: ask(w, "PLACEMENT GET") for w in c.wports}
-    decided, first = ask(c.wports[0], "PLACEMENT SYNC"), []
+    decided, first, odd = ask(c.wports[0], "PLACEMENT SYNC"), [], []
     silent, fronts = threading.Event(), [socket.create_server(("127.0.0.1", 0)) for _ in c.wports]
     silent.set()
 
@@ -1184,6 +1184,8 @@ def scenario_asked(c, ev):
                 line = s.makefile().readline().strip()
                 if line == "PLACEMENT GET":
                     s.sendall((before[witness] + "\n").encode())
+                elif line == "PLACEMENT SYNC" and odd and front is fronts[0]:
+                    s.sendall((odd[0] + "\n").encode())
                 elif line == "PLACEMENT SYNC" and first:
                     s.sendall((first.pop() + "\n").encode())
                 elif line != "PLACEMENT SYNC" or not silent.is_set():
@@ -1213,8 +1215,20 @@ def scenario_asked(c, ev):
             wait(lambda: open(log).read().count(why) > had, why, timeout=60)
             assert read_role(c, qa) == "standby\n"
 
-        refused("start barrier: this data directory was last a standby" if c.how == "offline"
-                else "no linearizable placement read (start barrier)")
+        unread = "control: no linearizable placement read: "
+        barrier = ("snc_server: not started: start barrier: this data directory was last a standby (its records may be a "
+                   "lossy prefix), so the placement must be read linearizably before it serves, and the control plane did "
+                   "not answer\n" if c.how == "offline" else "promote: no linearizable placement read (start barrier)")
+        refused(barrier)
+        refused(unread + "no control member answered\n")
+        silent.clear()  # the first member decides: no other one is asked after it
+        nothing, cluster = unread + "no placement (or a malformed one) in the control plane\n", before[c.wports[0]].split()[2]
+        for answer, why in (("STATE 0", nothing), ("STATE 2 v1 x", nothing),
+                            (decided.replace(cluster, "cluster=" + "cd" * 16), "control: the control plane serves another cluster\n")):
+            odd[:] = [answer]
+            refused(why)
+        odd.clear()
+        silent.set()
         if c.how == "offline":
             first.append(decided)
             refused("start barrier: the control plane stopped answering before this node could serve")

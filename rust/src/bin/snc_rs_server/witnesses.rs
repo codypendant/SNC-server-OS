@@ -4,9 +4,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use snc_core::lease::ask;
+use snc_core::trace::{self, Caller};
 use snc_core::{Ask, Did, Heard, Progress, Seen, Talk, Team, Why};
 
 use crate::control::Desks;
@@ -42,8 +43,18 @@ pub struct Named {
 impl Witnesses {
     /// The first answer. One that does not know the request is of an older build: the next one may know it.
     fn first(&mut self, request: &str) -> Option<String> {
+        let _caller = Caller::enter("ask_witness");
         for w in &self.all {
-            match ask(w, &format!("{request}\n"), PATIENCE) {
+            let since = Instant::now();
+            let said = ask(w, request, PATIENCE);
+            trace::emit(format_args!(
+                "ask_witness port={} req={request:.24} ok={} ms={:.1} reply={:.40}",
+                w.port(),
+                u8::from(said.is_ok()),
+                since.elapsed().as_secs_f64() * 1e3,
+                said.as_deref().unwrap_or_default()
+            ));
+            match said {
                 Ok(r) if r.starts_with("NO unknown request") => {
                     if !std::mem::replace(&mut self.old, true) {
                         let verb = request.split(' ').next().unwrap_or_default();

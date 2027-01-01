@@ -754,12 +754,13 @@ def c14(work, lease):
 
         def used():
             tasks = f"/proc/{node.p.pid}/task"
-            return {t: int(open(f"{tasks}/{t}/schedstat").read().split()[0]) for t in os.listdir(tasks)}
+            # with the time spent waiting for a busy CPU
+            return {t: sum(map(int, open(f"{tasks}/{t}/schedstat").read().split()[:2])) for t in os.listdir(tasks)}
 
         for shard in range(2):
             start = used()
             assert fc.ask(admin, f"DEBUG STALL {shard} 400") == "OK"
-            time.sleep(0.3)
+            time.sleep(0.5)
             end = used()
             busy = max(end, key=lambda t: end[t] - start.get(t, 0))
             assert os.sched_getaffinity(int(busy)) == {cpus[shard % len(cpus)]}, (shard, cpus)
@@ -1020,8 +1021,12 @@ def c17(work, lease):
         # No descriptor left for a new connection.
         c = Kept(admin)
         # The limit is the lowest free number: an accept that waits already holds one that /proc does not show.
-        used = {int(f) for f in os.listdir(f"/proc/{node.p.pid}/fd")}
-        used = min(set(range(len(used) + 1)) - used)
+        # One in use may be that of a connection just closed: look for 200 ms.
+        used = 1 << 20
+        for _ in range(20):
+            now = {int(f) for f in os.listdir(f"/proc/{node.p.pid}/fd")}
+            used = min({used, *range(len(now) + 1)} - now)
+            time.sleep(0.01)
         limit = resource.prlimit(node.p.pid, resource.RLIMIT_NOFILE, (used, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
         waiting = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(used)]
         time.sleep(0.3)

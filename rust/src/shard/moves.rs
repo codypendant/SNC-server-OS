@@ -8,6 +8,7 @@ use super::*;
 use crate::cluster::Arrival;
 use crate::placement::Move;
 use crate::slot::{ACTIVE, NONE, SEALED, STAGED, SlotState, UNPROVEN};
+use crate::trace;
 
 /// An object as it travels.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -236,6 +237,10 @@ impl Shard {
                      epoch {}; local state {what} move {:x}{how} - not serving",
                     self.id, a.by, a.epoch, st.by
                 );
+                trace::emit(format_args!(
+                    "slot_unproven slot={slot} move={:x} local_phase={} local_move={:x}",
+                    a.by, st.phase, st.by
+                ));
             }
         } else {
             self.lacking.remove(&slot);
@@ -365,6 +370,7 @@ impl Shard {
             Err(_) => "E_MIGRATING",
         };
         eprintln!("snc: shard {}: slot {slot} re-sealed for move {by:x} at the start barrier: {done}", self.id);
+        trace::emit(format_args!("slot_resealed slot={slot} move={by:x} status={done}"));
     }
 
     /// Its move was given up.
@@ -638,6 +644,7 @@ impl Shard {
         for s in ready {
             self.write_state(SlotState { phase: ACTIVE, ..s });
             eprintln!("snc: shard {}: slot {} active here (move {:x}, epoch {})", self.id, s.slot, s.by, s.epoch);
+            trace::emit(format_args!("slot_active slot={} move={:x} epoch={}", s.slot, s.by, s.epoch));
             self.resume_slot(s.slot);
         }
     }

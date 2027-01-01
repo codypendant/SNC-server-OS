@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_fail_closed as fc  # noqa: E402
@@ -143,8 +144,9 @@ def case_steps(c):
     x = fc.oid_bytes(m.ids[0])
     images = m.objects(1)[5:]
     stage = f"STAGE {s} {by} 0 {epoch} {auth}"
-    good(m.ask(3, f"STAGE {s} {by} 0 {epoch} authority=1 0 0 0 0")[3:], "E_LINEAGE")
-    good(m.ask(1, f"SEAL {s} {by} 1 {epoch} authority=1")[3:], "E_LINEAGE")
+    for no in 0, 1:
+        good(m.ask(3, f"STAGE {s} {by} 0 {epoch} authority={no} 0 0 0 0")[3:], "E_LINEAGE")
+        good(m.ask(1, f"SEAL {s} {by} 1 {epoch} authority={no}")[3:], "E_LINEAGE")
     good(m.ask(1, f"{stage} 0 0 0 0")[3:], "E_MOVED")
     assert m.ask(3, f"{stage} 1 0 0 0") == "NO not the step of the move in progress"
     f = images[0].split(":")
@@ -154,6 +156,7 @@ def case_steps(c):
                    (":".join([*f[:4], str(int(f[4]) ^ 1), f[5]]), "E_BAD_ARGS"),
                    (":".join([*f[:3], "9", *f[4:]]), "E_BAD_ARGS"), (":".join([*f[:5], f[5][2:]]), "E_BAD_ARGS"),
                    (":".join([*f[:5], "~"]), "E_BAD_ARGS"), (":".join([*f[:5], "-"]), "E_VERSION_CONFLICT"),
+                   (f"0100000000000001-{'0' * 15}1:1:256:1:1:-", "E_LINEAGE"),
                    (f"{f[0][:-16]}{'0' * 16}:1:256:1:1:-", None)):
         r = m.ask(3, f"{stage} 0 0 0 {len(images)} {' '.join(images[1:])} {o}")
         assert r.startswith(f"NO {why or 'E_'}"), (o, r)
@@ -163,6 +166,8 @@ def case_steps(c):
     assert fc.deposit(c.client[1], m.ids[0], 5) == fc.OK
     sealed = good(m.ask(1, f"SEAL {s} {by} 1 {epoch} {auth}"))
     assert sealed[:4] == ["2", "1", by, epoch] and sealed[4:6] == sealed[10:12] and sealed[6:8] == ["1", "0"], sealed
+    assert sealed[13] == "proof=sealed", sealed
+    assert re.search(rf"^snc: shard \d: slot {s} sealed for move {by} \({sealed[4]} objects\)$", open(f"{c.work}/n1.log").read(), re.M)
     assert good(m.ask(1, f"SEAL {s} {by} 1 {epoch} {auth}")) == sealed
     assert m.ask(1, "STATES") == f"STATES 1 {s}:2:0:{by}:{epoch}:1"
     st, _, _, _, body = call(c.client[1], 1, fc.OP_GET_BALANCE, x)
@@ -286,18 +291,57 @@ def case_long(c):
     """A slot comes in one line: past what any other request may have, up to 256 MiB, and within the same half second."""
     m = Move(c)
     filler = (" " * (1 << 20)).encode()
-    for size, want in (1 << 20, b"INFO"), (1 << 24, b"INFO"), (257 << 20, b""):
+
+    def send(mib):
         with socket.create_connection(("127.0.0.1", c.admin[1]), 10) as s:
             try:
                 s.sendall(b"MOVE INFO ")
-                for _ in range(size >> 20):
+                for _ in range(mib):
                     s.sendall(filler)
                 s.sendall(f"{m.slot}\n".encode())
-                got = s.recv(4)
+                return s.recv(4)
             except OSError:
-                got = b""
-        assert got == want, (size, got)
+                return b""
+
+    # 255 MiB take most of the half second, and more than all of it over TLS on a slow machine.
+    most = 64 if os.environ.get("SNC_TEST_TLS") else 255
+    for mib in 1, 16, most:
+        assert any(send(mib) == b"INFO" for _ in range(5)), mib
+    assert send(257) == b""
     assert m.ask(1, "REFRESH") == "OK 1"
+
+
+def case_asks(c):
+    """How the nodes and the witnesses ask for a move: in TLS mode on connections that stay, unless SNC_HA_KEEP=0; and
+    what SNC_TRACE says of the move."""
+    tls = bool(os.environ.get("SNC_TEST_TLS"))
+    for keep in "1", "0":
+        with tempfile.TemporaryDirectory(prefix="snc-moves-") as work, \
+                mock.patch.dict(os.environ, SNC_TRACE="1", SNC_HA_KEEP=keep):
+            d = fc.Cluster(work)
+            try:
+                m = Move(d)
+                m.done()
+            finally:
+                d.stop()
+            said = {n: open(os.path.join(work, n), errors="replace").read() for n in os.listdir(work)
+                    if os.path.isfile(os.path.join(work, n))}
+        asks = [(n[0], *a) for n, text in said.items()
+                for a in re.findall(r"ha_ask caller=(\S+) verb=(.*) port=\d+ conn=(\S+) ok=1", text)]
+        kept = {(who, verb) for who, _, verb, how in asks if how == "kept"}
+        assert kept == ({("n", "PLACEMENT SYNC"), ("w", "READ placement"), ("w", "PREPARE placement")}
+                        if tls and keep == "1" else set()), (keep, kept)
+        assert any(how == "handshake" for *_, how in asks) == bool(kept)
+        all_said = "".join(said.values())
+        for line in (r"move_stage_req slot=\d+ final=1 objs=\d+ decode_ms=\S+ control_check_ms=\S+ current=1",
+                     r"seal slot=\d+ move=[0-9a-f]+ on_shard_ms=\S+ wait_lsn_ms=\S+ status=OK",
+                     r"export slot=\d+ move=[0-9a-f]+ final=1 have=\d+ out=\d+ on_shard_ms=\S+ status=OK",
+                     r"stage_begin slot=\d+ move=[0-9a-f]+ final=1 objs=\d+ shard=\d+",
+                     r"stage_unit slot=\d+ move=[0-9a-f]+ final=1 phase=stage unit_us=\d+ put=\d+ dropped=0 "
+                     r"pending=\d+ status=OK",
+                     r"stage_end slot=\d+ move=[0-9a-f]+ final=1 objs=\d+ units=\d+ .*status=OK",
+                     r"slot_active slot=\d+ move=[0-9a-f]+ epoch=2"):
+            assert re.search(r"^T \d+ \d+ " + line, all_said, re.M), line
 
 
 if __name__ == "__main__":

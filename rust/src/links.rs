@@ -115,7 +115,11 @@ impl Generation {
             return None;
         };
         if let Err(e) = self.write(n) {
-            eprintln!("snc: links generation: cannot store {n} in {} ({e}): no links instance", self.at.display());
+            // Of what `put` says, the reason alone, as C++ does.
+            let e = e.to_string();
+            let why = e.rsplit_once("(os error ").and_then(|e| e.1.strip_suffix(')')?.parse().ok());
+            let why = why.map_or(e.clone(), |n| strerror(&io::Error::from_raw_os_error(n)));
+            eprintln!("snc: links generation: cannot store {n} in {} ({why}): no links instance", self.at.display());
             return None;
         }
         self.last = n;
@@ -138,4 +142,33 @@ fn head() -> [u8; 8] {
 /// The checksum of what is before it, and four zeros.
 fn tail(b: &[u8]) -> [u8; 8] {
     u64::from(crc32c(b)).to_le_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::TestDir;
+
+    #[test]
+    fn the_file_has_the_bytes_of_c() {
+        let text =
+            fs::read_to_string(format!("{}/../tests/vectors/small_files.hex", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let hex = text.split("# links_generation\n").nth(1).unwrap().lines().next().unwrap();
+        let want: Vec<u8> =
+            (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let dir = TestDir::new("links-generation");
+        fs::create_dir_all(dir.path()).unwrap();
+        let at = dir.path().join(FILE);
+        fs::write(&at, &want).unwrap();
+        let mut g = Generation::open(&From::default(), Some(dir.path()), false).unwrap().unwrap();
+        assert_eq!((g.last, g.next()), (41, Some(42)));
+        g.write(41).unwrap();
+        assert_eq!(fs::read(&at).unwrap(), want);
+        for bad in [0, 4, 8, 16, 20] {
+            let mut b = want.clone();
+            b[bad] ^= 1;
+            fs::write(&at, b).unwrap();
+            assert!(Generation::open(&From::default(), Some(dir.path()), false).is_err(), "{bad}");
+        }
+    }
 }

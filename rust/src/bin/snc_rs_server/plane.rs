@@ -2,8 +2,8 @@
 //! `placement` files that keep this node's ID and the newest map it has seen.
 
 use std::fs;
-use std::io::ErrorKind;
-use std::net::SocketAddr;
+use std::io::{self, ErrorKind};
+use std::net::{SocketAddr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -16,6 +16,7 @@ use snc_core::placement::{Move, Placement};
 use snc_core::tls::{self, Chan};
 use snc_core::trace::Caller;
 use snc_core::wal::strerror;
+use snc_core::witness::kept::Kept;
 use snc_core::witness::net::ask;
 use snc_core::{Progress, Team, lock, put};
 
@@ -165,6 +166,7 @@ pub fn confirm(dir: &Path, node: u32, seat: &Seat, epoch: u64) -> Result<(), Str
 /// The map this node goes by. No request of a client ever waits for the control plane.
 pub struct Plane {
     from: Members,
+    kept: Vec<Kept>,
     dir: PathBuf,
     cluster: [u8; 16],
     pub group: u16,
@@ -182,7 +184,9 @@ impl Plane {
         desks: Desks,
         progress: Arc<Progress>,
     ) -> Plane {
-        Plane { from, dir, cluster, group: home.group, seen: Mutex::new((home, 0)), desks, progress }
+        let v4 = |(_, at): &(_, SocketAddr)| if let SocketAddr::V4(at) = at { Some(Kept::new(*at)) } else { None };
+        let kept = from.iter().filter_map(v4).collect();
+        Plane { from, kept, dir, cluster, group: home.group, seen: Mutex::new((home, 0)), desks, progress }
     }
 
     /// The thread that brings newer ones to the shards, until `stop` is closed.
@@ -247,16 +251,28 @@ impl Plane {
     }
 
     pub fn sync(&self) -> Result<Placement, String> {
-        sync(&self.from)
+        sync(&self.from, one_request)
+    }
+
+    /// The same, for a request of a move: with TLS on connections that stay, here and between the members.
+    pub fn sync_move(&self) -> Result<Placement, String> {
+        sync(&self.from, |at| match self.kept.iter().find(|k| k.to == at) {
+            Some(kept) if tls::on() => kept.ask(b"PLACEMENT SYNC MOVE", SYNCED),
+            _ => one_request(at),
+        })
     }
 }
 
+fn one_request(at: SocketAddrV4) -> io::Result<Vec<u8>> {
+    ask(at, b"PLACEMENT SYNC", SYNCED)
+}
+
 /// The placement after everything that was decided before this was asked.
-fn sync(from: &Members) -> Result<Placement, String> {
+fn sync(from: &Members, asks: impl Fn(SocketAddrV4) -> io::Result<Vec<u8>>) -> Result<Placement, String> {
     let mut why = "no control member answered".to_string();
     for (name, at) in from {
         let SocketAddr::V4(at) = at else { continue };
-        let Ok(said) = ask(*at, b"PLACEMENT SYNC", SYNCED) else { continue };
+        let Ok(said) = asks(*at) else { continue };
         let said = String::from_utf8_lossy(&said);
         let state = said.strip_prefix("STATE ").and_then(|s| s.trim_start().split_once(' ').or(Some((s, ""))));
         let Some((_, body)) = state.filter(|(version, _)| version.parse::<u64>().is_ok()) else {
@@ -272,7 +288,8 @@ fn sync(from: &Members) -> Result<Placement, String> {
 /// For the start barrier, which goes by nothing older.
 pub fn decided(from: &Members, cluster: [u8; 16]) -> Option<Placement> {
     let _caller = Caller::enter("placement_sync");
-    let p = sync(from).inspect_err(|why| eprintln!("control: no linearizable placement read: {why}")).ok()?;
+    let p =
+        sync(from, one_request).inspect_err(|why| eprintln!("control: no linearizable placement read: {why}")).ok()?;
     if p.cluster != cluster {
         eprintln!("control: the control plane serves another cluster");
         return None;

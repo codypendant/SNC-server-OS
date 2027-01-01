@@ -237,7 +237,12 @@ def frozen(c, watch):
     watch(slot)
     old, new = 1, 2
     fc.wait(lambda: c.caught_up(new, slot, len(ids)), "the standby caught up")
-    asked = [socket.create_connection(("127.0.0.1", c.client[old])) for _ in ids]
+    asked = []
+    for i in ids:  # each in use before the next: with TLS the server has to answer first
+        s = socket.create_connection(("127.0.0.1", c.client[old]))
+        s.sendall(struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, fc.OP_GET_BALANCE, 0, 1, fc.oid_bytes(i), 0))
+        assert s.recv(64)
+        asked.append(s)
     c.server[old].send_signal(signal.SIGSTOP)
     tasks = f"/proc/{c.server[old].pid}/task"
     fc.wait(lambda: all("\nState:\tT" in open(f"{tasks}/{t}/status").read() for t in os.listdir(tasks)), "it stands still")
@@ -256,6 +261,7 @@ def frozen(c, watch):
             r = b""
         said.append(struct.unpack_from("<H", r, 6)[0] if len(r) == 48 else None)
     assert fc.OK not in said, said
+    fc.wait(lambda: c.role(old) == "f", "the old primary says that it was replaced")
     out, err = c.ctl("move", slot, 1)
     assert out == "DONE", out + err
     assert all(fc.deposit(c.client[3], i, 11) == fc.OK for i in ids[:5])

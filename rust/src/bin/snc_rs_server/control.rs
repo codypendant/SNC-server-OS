@@ -8,6 +8,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use snc_core::lease::Leases;
+use snc_core::trace::Caller;
 use snc_core::{Checkpointer, OpenError, Order, Replica, Shard, Team, boot_ns, now_s};
 
 use crate::plane::Plane;
@@ -136,6 +137,7 @@ impl Control {
                 ));
             }
         }
+        let _caller = Caller::enter("promote");
         let leaving = || self.plane.as_ref().map_or(Some(None), |p| p.leaving());
         match self.ckpt.promote(&self.leases, self.replica.clone(), &self.desks, leaving) {
             Ok(took) => {

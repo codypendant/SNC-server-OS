@@ -26,13 +26,9 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--report-ms", true, "reports"),
 ];
 
 const WALK_US_MAX: u64 = 60_000_000;
-
-/// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "kept witness connections")];
 
 pub struct Flags {
     pub shards: u16,
@@ -74,6 +70,8 @@ pub struct Flags {
     pub spin: bool,
     /// The time from one checkpoint to the next. None: none are taken.
     pub checkpoint: Option<Duration>,
+    /// How often to say how the other node is.
+    pub report: Option<Duration>,
     /// 0: sessions are kept for good.
     pub session_ttl_s: u32,
     pub ckpt: CkptConfig,
@@ -155,6 +153,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         group_commit: Duration::from_micros(50),
         spin: false,
         checkpoint: None,
+        report: None,
         session_ttl_s: 3600,
         ckpt: CkptConfig::default(),
         admission: Admission::default(),
@@ -210,6 +209,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
             "--session-ttl-s" => f.session_ttl_s = leading_number(&val()) as u32,
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
+            "--report-ms" => {
+                let ms = leading_number(&val()) as i32;
+                f.report = u64::try_from(ms).ok().filter(|ms| *ms != 0).map(Duration::from_millis);
+            }
             "--checkpoint-s" => {
                 let s = leading_float(&val());
                 f.checkpoint = (s > 0.0).then(|| Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX));
@@ -685,11 +688,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let ns = |ms: u32| u64::from(ms) * 1_000_000;
     f.xnode.times = Times { beat: ns(hb), dead: ns(dead), release: ns(release) };
     (f.xnode.block, f.xnode.host) = (ns(block), f.host);
-    for (var, needs) in WAITING_ENV {
-        if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
-            not_built(var, needs);
-        }
-    }
     f
 }
 

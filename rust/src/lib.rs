@@ -60,7 +60,7 @@ pub use promote::{Order, Team};
 #[doc(hidden)]
 pub use readiness::{Ask, Did, Heard, Held, Seen, Talk, Why};
 pub use replica::LinkStats;
-pub use sender::{Greeting, Replica};
+pub use sender::{Greeting, Replica, Shipped};
 #[doc(hidden)]
 pub use sender::{PAUSED, READS, STALLED};
 #[doc(hidden)]

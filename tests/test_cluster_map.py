@@ -14,6 +14,7 @@ the map: nothing of it runs.
 
   before   what comes before "another group's": a standby's refusal, and of a create or a delete that of a full shard
   refused  flags and files that do not go with a cluster, each by name and before anything is written
+  words    what the other refusals of a cluster's start say, and whose answer of several control members counts
   adopt    --adopt-role primary with --control: refused while another member of the group is or may be the primary
 
 Usage: test_cluster_map.py BUILD_DIR [CASE ...]"""
@@ -571,6 +572,83 @@ def refused(work, n):
     assert (r.returncode, r.stderr) == (2, "--leases: with --control, mint leases come from the control members\n"), r
 
 
+def says(witness, answers):
+    """The port of a control member that gives these answers, and else that one's."""
+    control = as_witness(socket.create_server(("127.0.0.1", 0)))
+
+    def serve():
+        while True:
+            s, _ = control.accept()
+            with s, contextlib.suppress(OSError):
+                line = s.makefile().readline().strip()
+                s.sendall(((answers.get(line) or fc.ask(witness, line, 5) or "") + "\n").encode())
+
+    threading.Thread(target=serve, daemon=True).start()
+    return control.getsockname()[1]
+
+
+def words(work, n):
+    auth, gen = ["--lease-authority", witness_state.authority_id(BUILD, n.w)], f"{work}/gen"
+    lease = ["--leases", f"127.0.0.1:{n.w}", *auth]
+    two, d = ["--cluster", f"127.0.0.1:{n.link}:2"], ["--data-dir", f"{work}/d"]
+    for more, why in (
+            (["--cpus", str(min(os.sched_getaffinity(0)))],
+             "snc_server: group 0 has 2 shards in --cluster, but --cpus gives 1; list 2 CPUs or add --shards 2"),
+            (["--shards", "3"],
+             "snc_server: group 0 has 2 shards in --cluster, but --shards gives 3; pass --shards 2 or leave it out"),
+            (["--member", "5"], "snc_server: --member 5, but group 0 has 1 members"),
+            (["--move-units", "yes"], "--move-units takes on or off"),
+            (["--move-unit-us", "10000001"], "--move-unit-us takes a positive number"),
+            *(([flag, v], f"{flag} takes a positive number") for v in ("0", "7x")
+              for flag in ("--move-unit-us", "--move-unit-bytes", "--move-window-bytes"))):
+        assert fails([*two, *d, *lease, *more]) == (2, why), more
+    assert fails(["--cluster", f"10.1.2.3:{n.link}:2", *d, *lease]) == (
+        2, "snc_server: --cluster names this node (group 0 member 0) at 10.1.2.3, but its listeners bind 127.0.0.1: nothing "
+           "would answer there. Pass --host 10.1.2.3 (or --host 0.0.0.0 for every interface), with --tls-dir off loopback "
+           "(docs/LISTENER_EXPOSURE.md)")
+    assert fails([*two, *d, *lease, "--space-uuid", SPACE]) == (
+        1, "snc_server: not started: a new primary's space UUID is generated, or comes from the --control placement map, "
+           "never supplied (N1): start it without one, then start its standby with the UUID it reports")
+    os.mkdir(gen + ".tmp")  # where it is written first
+    for more, why in ([], "cannot create"), (["--links-generation-min", "4"], "cannot store the floor in"):
+        got = fails([*two, *d, *lease, "--links-generation-file", gen, *more])
+        assert got == (1, f"snc_server: not started: links generation: {why} {gen}"), got
+        shutil.rmtree(f"{work}/d", ignore_errors=True)
+
+    garbled, odd, none_ = (says(n.w, {"PLACEMENT GET": a}) for a in ("MAP v1 x", "WHAT", "NONE"))
+    me = ["--node-id", "1", *auth, "--data-dir"]
+    for port, why in ((garbled, f"a malformed map from 127.0.0.1:{garbled}"), (odd, f"127.0.0.1:{odd}: WHAT"),
+                      (1, "no control member answered")):
+        assert fails(["--control", f"127.0.0.1:{port}", *me, d[1]]) == (1, f"control: {why}, and no map is stored"), why
+    n.map(1, "0*4096")
+    n.control = f"{garbled},127.0.0.1:{odd},127.0.0.1:{n.w}"
+    here = "control: node 1, group 0 member 0, placement epoch 1"
+    said = n.start()
+    assert here + "\n" in said and re.search(
+        rf"^cluster: group 0 of 2 \(member 0\), slots 0-4095, node links on ports {n.link}-{n.link + 1} while primary "
+        r"\(map crc [0-9a-f]{8}, placement epoch 1\)$", said, re.M), said
+    n.stop()
+    assert fails(["--control", f"127.0.0.1:{none_}", *me, n.dir]) == (
+        1, "control: the cluster has no placement yet (snc_ctl init)")
+    n.control = garbled
+    assert here + " (stored map: the control plane did not answer; provisional)\n" in n.start()
+    n.stop()
+    n.control, own = n.w, f"{n.dir}/links_generation"
+    os.mkdir(own + ".tmp")
+    said = n.start()
+    assert re.search(rf"^snc: links generation: cannot store \d+ in {own} \(Is a directory\): no links instance$", said, re.M), said
+    n.stop()
+    assert fails(["--cluster", f"127.0.0.1:{n.link}:1", "--data-dir", n.dir, *lease]) == (
+        1, f"snc_server: not started: cluster: data directory {n.dir} holds 2 shards, but its group has 1; refusing to remap "
+           "a cluster member's state (docs/SHARD_COUNT_D3.md)")
+    n.p = subprocess.Popen([f"{BUILD}/snc_server", *two, "--port", str(n.base), "--admin-port", str(n.admin), *lease],
+                           stdout=open(n.log, "w"), stderr=subprocess.STDOUT)
+    fc.wait(lambda: fc.ask(n.admin, "HEALTH"), "the node in memory")
+    assert ("snc: no links generation (no data directory, no --links-generation-file): node links stay closed\n"
+            in open(n.log).read())
+    n.stop()
+
+
 def adopt(work, n):
     """A directory from before role files, and the group's other member as a listener that answers what it is told."""
     with socket.create_server(("127.0.0.1", 0)) as peer:
@@ -637,7 +715,7 @@ def adopt(work, n):
 
 def main():
     cases = {"orders": orders, "arrived": arrived, "kept": kept, "none": none, "unkept": unkept, "rival": rival, "before": before, "generation": generation,
-             "refused": refused, "adopt": adopt}
+             "refused": refused, "words": words, "adopt": adopt}
     for name in ONLY or ["listed", *cases]:
         work = tempfile.mkdtemp(prefix="snc-cmap-")
         n = None

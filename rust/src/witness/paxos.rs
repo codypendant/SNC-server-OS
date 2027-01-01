@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use super::kept::Kept;
 use super::net::ask;
 use super::{Line, complain, random_u64};
 use crate::sys;
@@ -258,7 +259,7 @@ fn take_one(n: &AtomicU32) -> bool {
 }
 
 pub struct Node {
-    peers: Vec<SocketAddrV4>,
+    peers: Vec<Kept>,
     id: usize,
     store: Mutex<Store>,
     /// This process's own proposals do not race each other.
@@ -274,6 +275,7 @@ impl Node {
         f.read_to_end(&mut text).map_err(|_| "read error")?;
         let machines = Store::decode(&text, legacy.as_bytes())?;
         let store = Mutex::new(Store { path, machines, counter: 0, fail: None });
+        let peers = peers.into_iter().map(Kept::new).collect();
         Ok(Node { peers, id, store, proposing: Mutex::new(()), debug: Debug::default() })
     }
 
@@ -352,11 +354,11 @@ impl Node {
     }
 
     /// The replies that arrived; a missing one may still have taken effect.
-    fn broadcast(&self, line: &[u8]) -> Vec<Vec<u8>> {
+    fn broadcast(&self, line: &[u8], kept: bool) -> Vec<Vec<u8>> {
         let caller = Caller::path();
-        let one = |peer: &SocketAddrV4| {
+        let one = |peer: &Kept| {
             let _caller = Caller::enter(&caller);
-            ask(*peer, line, ROUND).ok()
+            if kept { peer.ask(line, ROUND) } else { ask(peer.to, line, ROUND) }.ok()
         };
         thread::scope(|s| {
             let asks: Vec<_> = self.peers.iter().map(|p| s.spawn(move || one(p))).collect();
@@ -365,10 +367,10 @@ impl Node {
     }
 
     /// The newest value a majority has learned. A value chosen but not yet announced is not in it.
-    pub fn read_latest(&self, machine: &[u8]) -> Option<Value> {
+    pub fn read_latest(&self, machine: &[u8], kept: bool) -> Option<Value> {
         let _caller = Caller::enter("read_latest");
         let learned: Vec<Value> = self
-            .broadcast(&[b"READ ", machine].concat())
+            .broadcast(&[b"READ ", machine].concat(), kept)
             .iter()
             .filter_map(|r| Value::parse(Line(r.strip_prefix(b"STATE ")?)))
             .collect();
@@ -382,13 +384,14 @@ impl Node {
 
     /// The latest value, linearizably: every value chosen before the call is this one or older. Phase 1 on
     /// the next instance finds a value chosen but announced to nobody, and phase 2 finishes it.
-    pub fn read_linear(&self, machine: &[u8]) -> Option<Value> {
+    /// `kept`: on connections that stay, for a slot that moves.
+    pub fn read_linear(&self, machine: &[u8], kept: bool) -> Option<Value> {
         let _caller = Caller::enter("read_linear");
         let _one = self.proposing.lock().unwrap();
         let end = Instant::now() + DEADLINE;
         while Instant::now() < end {
-            if let Some(base) = self.read_latest(machine)
-                && let Some((ballot, accepted)) = self.phase1(machine, &base)
+            if let Some(base) = self.read_latest(machine, kept)
+                && let Some((ballot, accepted)) = self.phase1(machine, &base, kept)
             {
                 let Some(v) = accepted else { return Some(base) };
                 if self.phase2(machine, ballot, &v) {
@@ -415,7 +418,7 @@ impl Node {
         let _one = self.proposing.lock().unwrap();
         let end = Instant::now() + DEADLINE;
         while Instant::now() < end {
-            let Some(base) = self.read_latest(machine) else {
+            let Some(base) = self.read_latest(machine, false) else {
                 back_off();
                 continue;
             };
@@ -423,7 +426,7 @@ impl Node {
             if !fresh && want == base.body {
                 return Ok(base.version);
             }
-            let Some((ballot, accepted)) = self.phase1(machine, &base) else {
+            let Some((ballot, accepted)) = self.phase1(machine, &base, false) else {
                 back_off();
                 continue;
             };
@@ -447,11 +450,11 @@ impl Node {
 
     /// A ballot a majority promised in the instance after `base`, with the value accepted there at the
     /// highest ballot: it may already be chosen, so it must be the one proposed.
-    fn phase1(&self, machine: &[u8], base: &Value) -> Option<(u64, Option<Value>)> {
+    fn phase1(&self, machine: &[u8], base: &Value, kept: bool) -> Option<(u64, Option<Value>)> {
         let ballot = self.next_ballot();
         let head = format!(" {} {ballot} ", base.version.checked_add(1)?);
         let (mut promises, mut late, mut best) = (0, false, (0, None));
-        for r in self.broadcast(&[b"PREPARE ", machine, head.as_bytes(), &base.text()].concat()) {
+        for r in self.broadcast(&[b"PREPARE ", machine, head.as_bytes(), &base.text()].concat(), kept) {
             let mut l = Line(&r);
             match l.word() {
                 Some(b"PROMISE") => {
@@ -473,7 +476,7 @@ impl Node {
     fn phase2(&self, machine: &[u8], ballot: u64, v: &Value) -> bool {
         let head = format!(" {} {ballot} ", v.version);
         let mut accepted = 0;
-        for r in self.broadcast(&[b"ACCEPT ", machine, head.as_bytes(), &v.text()].concat()) {
+        for r in self.broadcast(&[b"ACCEPT ", machine, head.as_bytes(), &v.text()].concat(), false) {
             if r == b"ACCEPTED" {
                 accepted += 1;
             } else if let Some(nack) = r.strip_prefix(b"NACK ") {
@@ -485,7 +488,7 @@ impl Node {
 
     /// Best effort: a witness that misses it learns the value from a later proposal or read.
     fn announce(&self, machine: &[u8], v: &Value) {
-        self.broadcast(&[b"COMMIT ", machine, b" ", &v.text()].concat());
+        self.broadcast(&[b"COMMIT ", machine, b" ", &v.text()].concat(), false);
         self.store().learn(machine, v);
     }
 

@@ -6,6 +6,7 @@ s2   the same at --replica-timeout-ms 0, waiting through the catch-up;
 s5   static pair, timeout 0 (waits) and with --accept-acked-write-loss (one copy is what it asks for);
 s6   one node, with and without --data-dir;
 s7   link loss: never ha beside live=0.
+s8   --report-ms.
 A write waits, another object's reads go on, and each write counts once when it is answered:
 t1   standby killed, then back;
 t2   failover, until the old primary rejoins;
@@ -746,6 +747,47 @@ def s7():
         pr.stop()
 
 
+def s8():
+    """--report-ms: how the other node is, as each of them says it."""
+    c, way = Static(), ("--replica-timeout-ms", 500, "--accept-acked-write-loss", "--report-ms", 50)
+
+    def says(p, *want):
+        """The newest line has every one of these."""
+        def newest():
+            lines = re.findall(r"^report t=(\S+) (.*)$", p.text(), re.M)
+            return lines and all(re.search(w, lines[-1][1]) for w in want) and lines
+        try:
+            return fc.wait(newest, f"a report with {want}", 20)
+        except AssertionError:
+            raise AssertionError(p.text()[-600:]) from None
+    try:
+        pr = c.node(0, "--replica-of", f"n1@127.0.0.1:{c.b + 20}", *way)
+        uuid = th.fields(th.ask(c.b + 40, "HEALTH", 3)[0])["uuid"]
+        says(pr, r"^live=0 lost=0 lag=\d+ shipped_mib=0\.0 from_disk_mib=0\.0$")
+        on = "--standby", c.b + 20, "--space-uuid", uuid, "--report-ms", 50
+        sb = c.node(1, *on)
+        says(pr, "^live=1 lost=0 lag=0 ")
+        says(sb, r"^standby live=1 records=\d+$")
+        for _ in range(700):
+            fc.create_here(c.b)
+        says(pr, r"^live=1 lost=0 lag=0 shipped_mib=0\.[1-9]")
+        says(sb, r"records=7\d\d$")
+        kill(sb)
+        until(c.b + 40, ("1", "local", "0", "0"), "alone")
+        fc.create_here(c.b)
+        says(pr, "^live=0 lost=0 lag=[1-9]")
+        kill(pr)
+        shutil.rmtree(f"{c.work}/n1")
+        pr = c.node(0, "--replica-of", f"n1@127.0.0.1:{c.b + 20}", *way)
+        sb = c.node(1, *on)
+        at = [float(t) for t, _ in says(pr, r"^live=1 lost=0 lag=0 shipped_mib=0\.[1-9] from_disk_mib=0\.[1-9]$")]
+        late = [b - a for a, b in zip(at, at[1:])]
+        assert at == sorted(at) and len(at) >= 2 and max(late) < 5 and min(late) < 0.2, late
+        print("s8: --report-ms: live, lag and what was shipped, from memory and from the disk")
+    finally:
+        c.stop()
+
+
 def sent(port, kind, op, oid, args=b"", s=None, seq=0, timeout=1.0):
     """(status, replayed, id) of one request, sequenced if a session is given; None if unanswered."""
     body = (s + struct.pack("<Q", seq) if s else b"") + args
@@ -915,7 +957,7 @@ def t12():
         pr.stop()
 
 
-TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t7d_fewer",
+TESTS = ("s1", "s2", "s5", "s6", "s7", "s8", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t7d_fewer",
          "t8", "t9", "t10", "t11", "t12")
 
 if __name__ == "__main__":

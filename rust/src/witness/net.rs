@@ -49,15 +49,14 @@ pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
 
 /// Reads one line, without its newline, within `timeout`.
 pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
-    let end = Instant::now() + timeout;
+    s.in_time(Instant::now() + timeout, read_all).map(|(line, _)| line)
+}
+
+/// A line, and whether anything came after it.
+fn read_all(s: &mut Stream) -> io::Result<(Vec<u8>, bool)> {
     let mut line = Vec::new();
     let mut buf = [0u8; 16384];
     while line.len() < MAX_LINE {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        s.socket().set_read_timeout(Some(left))?;
         let n = match s.read(&mut buf) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(n) => n,
@@ -66,7 +65,7 @@ pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
         };
         if let Some(nl) = buf[..n].iter().position(|b| *b == b'\n') {
             line.extend_from_slice(&buf[..nl]);
-            return Ok(line);
+            return Ok((line, nl + 1 != n));
         }
         line.extend_from_slice(&buf[..n]);
     }
@@ -75,17 +74,29 @@ pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
 
 pub fn write_line(s: &mut Stream, line: &[u8]) -> io::Result<()> {
     s.socket().set_write_timeout(Some(WRITE_STALL))?;
+    write_all(s, line)
+}
+
+fn write_all(s: &mut Stream, line: &[u8]) -> io::Result<()> {
     s.write_all(&[line, b"\n"].concat())?;
     s.flush()
 }
 
+fn both(s: &mut Stream, line: &[u8]) -> io::Result<(Vec<u8>, bool)> {
+    write_all(s, line)?;
+    read_all(s)
+}
+
+/// `line` out and a line back on a connection that stays: nothing may follow the reply.
+pub(super) fn exchange(s: &mut Stream, line: &[u8], by: Instant) -> io::Result<Vec<u8>> {
+    let (reply, more) = s.in_time(by, |s| both(s, line))?;
+    if more { Err(io::ErrorKind::InvalidData.into()) } else { Ok(reply) }
+}
+
 /// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
 pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
-    let reply = (|| {
-        let mut s = tls::dial(to, Instant::now() + timeout)?;
-        write_line(&mut s, line)?;
-        read_line(&mut s, timeout)
-    })();
-    trace::asked(line, to.port(), reply.is_ok());
-    reply
+    let by = Instant::now() + timeout;
+    let reply = tls::dial(to, by).and_then(|mut s| s.in_time(by, |s| both(s, line)));
+    trace::asked(line, to.port(), "oneshot", reply.is_ok());
+    reply.map(|(reply, _)| reply)
 }
