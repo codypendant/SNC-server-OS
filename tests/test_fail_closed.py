@@ -1215,6 +1215,9 @@ def scenario_asked(c, ev):
 
         refused("start barrier: this data directory was last a standby" if c.how == "offline"
                 else "no linearizable placement read (start barrier)")
+        if c.how == "offline":
+            first.append(decided)
+            refused("start barrier: the control plane stopped answering before this node could serve")
         silent.clear()
         if "snc_rs_server" in open(log).read():  # C++ goes by a map it cannot keep (D-32)
             os.mkdir(f"{c.work}/n{qa}/placement.tmp")

@@ -97,6 +97,8 @@ def c1(work, lease):
             (["--bogus"], "unknown flag --bogus"), (["--port"], "missing value for --port"),
             (["--shards", "257"], "--shards takes 1 to 256"), (["--shards", "-1"], "--shards takes 1 to 256"),
             (["--sb-placement", "x"], "--sb-placement takes unchecked"),
+            (["--debug-barrier", "x"], "--debug-barrier takes hold:MS or crash"),
+            (["--debug-barrier", "crash"], "--debug-barrier is for tests: it needs --debug-admin"),
             (["--space-uuid", "4e"], "--space-uuid takes 32 hex digits, not all zero"),
             (["--space-uuid", "0" * 32], "--space-uuid takes 32 hex digits, not all zero"),
             (["--space-uuid", "+1" * 16], "--space-uuid takes 32 hex digits, not all zero"),
