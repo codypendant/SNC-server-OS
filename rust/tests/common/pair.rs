@@ -232,15 +232,23 @@ pub fn on_disk(n: &Node) -> Vec<String> {
     all.split_whitespace().filter(|g| g.contains("wal_durable_lsn=")).map(str::to_owned).collect()
 }
 
+/// It will write no more of its own accord: no transfer is open, and then (one that bounced leaves nothing open) all is
+/// on its disk.
+fn at_rest(p: &Node) -> bool {
+    ask(p.port + SHARDS, "AUDIT").split_whitespace().nth(3) == Some("0")
+        && ask(p.port + SHARDS, "RESOURCES").contains(" wal_undurable=0 ")
+}
+
 /// Waits until the standby holds the primary's log to its end, and says what both hold.
 pub fn settled(p: &Node, s: &Node) -> Vec<Vec<Logged>> {
     let start = Instant::now();
     let mut before = Vec::new();
     loop {
+        let rests = at_rest(p);
         let (of_p, of_s) = (on_disk(p), on_disk(s));
         assert_eq!(of_p.len(), usize::from(SHARDS));
         // Reading the logs takes long.
-        let same = of_p == of_s && of_p == before && p.status("live=2") && s.status("live=2");
+        let same = rests && of_p == of_s && of_p == before && p.status("live=2") && s.status("live=2");
         if same
             && let (Some(all), Some(of_s)) = (logs(&p.dir), logs(&s.dir))
             && all == of_s
@@ -269,8 +277,8 @@ pub fn settled_ends(p: &Node, s: &Node) -> Vec<u64> {
     let start = Instant::now();
     let mut before = Vec::new();
     loop {
-        let of = on_disk(p);
-        if !of.is_empty() && of == before && of == on_disk(s) && p.status("live=2") {
+        let (rests, of) = (at_rest(p), on_disk(p));
+        if rests && !of.is_empty() && of == before && of == on_disk(s) && p.status("live=2") {
             return of.iter().map(|g| g.rsplit('=').next().unwrap().parse::<u64>().unwrap() + 1).collect();
         }
         assert!(start.elapsed() < Duration::from_secs(60), "never the same: {of:?} {:?} {}", on_disk(s), s.log());
