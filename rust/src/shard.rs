@@ -1147,10 +1147,8 @@ impl Shard {
                 sb.lease_authority = a;
             }
         }
-        // What it holds may lack the end of its primary's log, and with it the seal of a slot that is on its way.
         let mut home = cfg.cluster.clone();
         let ask = cfg.placement.as_ref().filter(|_| taking_over);
-        let mut leaving = None;
         if let (Some(ask), Some(h)) = (ask, &mut home) {
             let Some(p) = ask() else {
                 let what = if legacy {
@@ -1164,7 +1162,6 @@ impl Shard {
                 )));
             };
             h.adopt(&p);
-            leaving = p.leaving(h.group);
         }
         let fresh = !taking_over
             && sb.lease_hi == 0
@@ -1393,9 +1390,6 @@ impl Shard {
                 odd: false,
             };
             shard.find_states();
-            if let Some(m) = &leaving {
-                shard.reseal(m);
-            }
             shard.activate();
             if !standby {
                 shard.resume_all();
@@ -1421,7 +1415,7 @@ impl Shard {
             seed::serve(at, dir, line, all[0].progress.clone())?;
         }
         if taking_over {
-            // The move may have gone on meanwhile.
+            // What it holds may lack the end of its primary's log, and with it the seal of a slot that is on its way.
             if let (Some(ask), Some(h)) = (ask, &mut home) {
                 let p = ask().ok_or_else(|| {
                     let why = "start barrier: the control plane stopped answering before this node could serve";
