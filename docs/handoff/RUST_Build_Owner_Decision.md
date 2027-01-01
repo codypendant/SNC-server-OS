@@ -227,3 +227,11 @@ the design for clusters and moving data. No Stage 5 code yet." So, as `docs/RUST
 
 - S4-6: Stage 4 is accepted with the open rows of its section 3.
 - S4-7: the go for the design of Stage 5, and only for that.
+
+## The Stage 5 design accepted (2027-01-01)
+
+02:41:38 UTC: cody chose "Accept all, start Stage 5" on a card that asked "Accept the Stage 5 design, merge PR 933, and
+start building it?". The card said: "PR 933 merges. Six Rust parts get built, each merging once Codex and Duet approve,
+without a card. C++ gets the double-credit correction as its own PR, merged on your tap." So, as
+`docs/RUST_STAGE5_DESIGN.md` section 9 recommends them, S5-1 to S5-4 are accepted and S5-5 waits. Not covered: R640 runs,
+Rust as the default, and any other change in C++.

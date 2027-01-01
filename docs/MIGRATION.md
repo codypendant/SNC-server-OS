@@ -270,7 +270,10 @@ The rules (`src/core/shard.cpp`, `Shard::stale`, `on_link_frame`,
   placement watcher; otherwise it polls every `placement_poll_ms`).
 - **Stale: dropped.** A follow-up emitted before its source's or its
   target's slot last moved (each shard records, per slot, the epoch it
-  last changed group). Nothing is lost: when a node adopts a map it re-runs
+  last changed group). Every commit raises the epoch by exactly one, so a
+  map more than one epoch newer means that one was missed, and a slot may
+  have left and come back in between: then every slot counts as moved
+  (AFR-R-67). A map with a lower epoch is never adopted. Nothing is lost: when a node adopts a map it re-runs
   every resume hook (`Shard::map_changed`), re-sending all it has
   unsettled, stamped with the new epoch.
 - **Adoption is two passes over the node's shards**: every shard first

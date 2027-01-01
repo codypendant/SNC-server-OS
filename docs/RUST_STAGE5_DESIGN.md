@@ -1,7 +1,7 @@
 # Rust Stage 5: design
 
-**Status: PROPOSED.** cody accepted Stage 4 on 2026-12-31 and asked for this design ("Accept all, start Stage 5
-design"). It contains no engine code and gives no go for any.
+**Status: ACCEPTED** by cody on 2027-01-01: "Accept all, start Stage 5" (S5-1 to S5-4; S5-5 waits;
+[owner record](handoff/RUST_Build_Owner_Decision.md)). The conditions of both reviews are on PR 933.
 
 **In short.** Stage 5 lets several Rust pairs form one cluster: each pair owns a part of the data, transfers cross from
 pair to pair, and a part can move to another pair while both keep serving. Bytes on the wire and on disk stay those of

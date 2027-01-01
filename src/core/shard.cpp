@@ -4077,8 +4077,9 @@ u64 Shard::unproven_count() const {
 }
 
 void Shard::set_map(const ClusterMap* map) {
+  const bool missed = map->epoch > cluster_->epoch + 1;  // a slot may have left and come back (AFR-R-67)
   for (u32 s = 0; s < kSlots; ++s) {
-    if (cluster_->group_of[s] != map->group_of[s]) moved_at_[s] = static_cast<u32>(map->epoch);
+    if (missed || cluster_->group_of[s] != map->group_of[s]) moved_at_[s] = static_cast<u32>(map->epoch);
   }
   cluster_ = map;
   if (links_) links_->set_epoch(map->epoch);
