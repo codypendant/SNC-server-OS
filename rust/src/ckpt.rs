@@ -20,7 +20,7 @@ use crate::promote::Order;
 use crate::readiness::Held;
 use crate::replica::Line;
 use crate::seed::{Kept, Seeds};
-use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
+use crate::shard::{DEFAULT_SEGMENT_BYTES, Halt, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
 use crate::wal::{self, BLOCK, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
@@ -383,6 +383,7 @@ pub struct Checkpointer {
     pub(crate) line: Arc<Line>,
     /// What `orders` were given; for the thread that takes the checkpoints.
     pub asked: Option<Receiver<Order>>,
+    pub(crate) halt: Option<Halt>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
     /// Whether the start changed the number of shards.
@@ -406,6 +407,7 @@ impl Checkpointer {
             progress,
             line,
             asked: None,
+            halt: None,
             first: None,
             remapped: false,
         }

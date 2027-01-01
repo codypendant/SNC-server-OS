@@ -1,7 +1,7 @@
 //! A standby takes on its primary's term, or its place (docs/REPLICATION.md; src/core/engine.cpp, adopt_term and
 //! promote). Both run where the checkpoints are taken, so neither ever runs beside one.
 
-use std::sync::atomic::Ordering::{Relaxed, Release};
+use std::sync::atomic::Ordering::{Relaxed, Release, SeqCst};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::ckpt::Checkpointer;
 use crate::lease::Leases;
 use crate::node;
+use crate::placement::Move;
 use crate::sender::Replica;
 use crate::shard::{OpenError, Shard, one_copy, refuse_counter};
 use crate::space;
@@ -62,10 +63,17 @@ impl Checkpointer {
     }
 
     /// Has a standby become the primary of the next term, with `to` as its own standby. Refused, it stays a standby, one
-    /// that follows nobody until it starts again if that is for an ID in the block.
-    pub fn promote(&mut self, leases: &Leases, to: Option<Replica>, team: &impl Team) -> Result<Duration, OpenError> {
-        self.progress.promoting.store(true, Relaxed);
-        let done = self.become_primary(leases, to, team);
+    /// that follows nobody until it starts again if that is for an ID in the block. `leaving` has every shard take the
+    /// newest map there is, and says which move takes a slot from this group; None: nobody answered.
+    pub fn promote(
+        &mut self,
+        leases: &Leases,
+        to: Option<Replica>,
+        team: &impl Team,
+        leaving: impl FnOnce() -> Option<Option<Move>>,
+    ) -> Result<Duration, OpenError> {
+        self.progress.promoting.store(true, SeqCst); // before the map is read: whoever moves a slot looks for it after
+        let done = self.become_primary(leases, to, team, leaving);
         self.progress.promoting.store(false, Release);
         done
     }
@@ -75,6 +83,7 @@ impl Checkpointer {
         leases: &Leases,
         to: Option<Replica>,
         team: &impl Team,
+        leaving: impl FnOnce() -> Option<Option<Move>>,
     ) -> Result<Duration, OpenError> {
         let (from, was) = (Instant::now(), self.sb.term);
         let refuse = |why: &str| Err(OpenError::Unsupported(format!("promote: {why}")));
@@ -85,6 +94,9 @@ impl Checkpointer {
         if !space::both_copies(&self.dir)? {
             return Err(one_copy(&self.dir));
         }
+        let Some(leaving) = leaving() else {
+            return refuse("no linearizable placement read (start barrier)");
+        };
         if !self.line.known.lock().unwrap().verified {
             return refuse(
                 "this standby never verified its lease authority with a primary (no handshake or seed): not promoted",
@@ -92,9 +104,12 @@ impl Checkpointer {
         }
         let block = leases.take(self.shards.into(), &self.sb)?; // without one, nothing has changed yet
         team.each(move |s| s.leave_primary(term));
-        while !team.each(|s| s.settled()).into_iter().all(|yes| yes) {
-            thread::sleep(Duration::from_micros(200));
-        }
+        let settle = || {
+            while !team.each(|s| s.settled()).into_iter().all(|yes| yes) {
+                thread::sleep(Duration::from_micros(200));
+            }
+        };
+        settle();
         // The old primary may serve as long as it was last let.
         let until = team.each(|s| s.granted()).into_iter().max().unwrap_or(0);
         while let left @ 1.. = until.saturating_sub(boot_ns()) {
@@ -114,18 +129,26 @@ impl Checkpointer {
         self.sb.hold(block, self.shards);
         self.sb.term = term;
         space::write(&self.dir, &mut self.sb).unwrap_or_else(|e| fatal(DOING, e));
-        node::write_role(&self.dir, false).unwrap_or_else(|e| fatal(DOING, e));
         self.progress.seeds.open(self.sb);
         // The witnesses chose it, and hold NOT READY of this term.
         self.progress.record.name(term);
         self.progress.record.alone(term, true);
         // A transfer that is resumed reaches other shards, so none is before each keeps its log as a primary does.
         team.each(move |s| s.lead(term, block, to.clone()));
+        if let Some(m) = leaving {
+            team.each(move |s| s.reseal(&m));
+            settle();
+        }
+        if let Some(halt) = self.halt {
+            halt.here();
+        }
+        node::write_role(&self.dir, false).unwrap_or_else(|e| fatal(DOING, e));
         self.progress.term.store(term, Release);
         *self.progress.block.lock().unwrap() = (block.lo, block.hi);
         self.progress.lineage.store(block.authority, Relaxed);
         team.each(|s| s.serve());
         self.progress.standby.store(false, Release);
+        eprintln!("snc: start barrier done: serving as a primary");
         Ok(from.elapsed())
     }
 }

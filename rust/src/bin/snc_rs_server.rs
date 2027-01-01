@@ -15,8 +15,8 @@ use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Checkpointer, Config, OpenError, Order, Replica, Shard, Talk, allowed_cpus, block_stop_signals, pin_to_cpu,
-    recover, set_backlog, wait_signal,
+    Checkpointer, Config, Decided, OpenError, Order, Replica, Shard, Talk, allowed_cpus, block_stop_signals,
+    pin_to_cpu, recover, set_backlog, wait_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -121,6 +121,18 @@ fn main() {
         }
     };
     let replica = flags.replica.map(|r| Replica { cpus: allowed.clone(), ..r });
+    let placement = flags.control.as_ref().map(|c| {
+        let (from, p, dir) = (c.from.clone(), &c.seat.placement, dir.map(Path::to_owned));
+        let (cluster, epoch) = (p.cluster, p.epoch);
+        Arc::new(move || {
+            let p = plane::decided(&from, cluster)?;
+            if let Some(dir) = dir.as_ref().filter(|_| p.epoch > epoch) {
+                let kept = plane::keep(dir, "placement", &p.to_string());
+                kept.inspect_err(|why| eprintln!("control: {why}: placement epoch {} is not adopted", p.epoch)).ok()?;
+            }
+            Some(p)
+        }) as Decided
+    });
     let cfg = Config {
         allow_unchecked: flags.placement_unchecked,
         io_fence_adopt: flags.io_fence_adopt,
@@ -134,6 +146,8 @@ fn main() {
         seed_from: flags.seed_from,
         uuid: flags.space_uuid,
         cluster: flags.home.clone(),
+        placement,
+        halt: flags.halt,
         links: flags.links,
         xnode: flags.xnode,
         ..cfg
@@ -192,7 +206,6 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if let Some(h) = &flags.home {
-        eprintln!("snc_rs_server: a move that meets a start or a promotion is not built yet: needs the start barrier");
         let m = &h.map;
         let ((lo, hi), link) = (h.range(), h.me().link_port);
         say(format_args!(
@@ -219,7 +232,7 @@ fn main() {
             s.listen(l, flags.standby_reads).unwrap_or_else(|e| die("the replication listener", e));
         }
     }
-    let progress = shards[0].progress().clone();
+    let (progress, home) = (shards[0].progress().clone(), shards[0].home().cloned());
     let not_ready = begun.load(Relaxed);
     if not_ready != 0 {
         let term = progress.term.load(Relaxed);
@@ -237,7 +250,7 @@ fn main() {
     let desks: Arc<[_]> = desks.into();
     let timed = Arc::new(Timed::default());
     let orders = checkpointer.as_ref().map(Checkpointer::orders);
-    let plane = flags.control.zip(flags.home).zip(dir).map(|((c, home), dir)| {
+    let plane = flags.control.zip(home).zip(dir).map(|((c, home), dir)| {
         let own = (dir.to_path_buf(), c.seat.placement.cluster);
         Arc::new(Plane::new(c.from, own, home, Desks(desks.clone()), progress.clone()))
     });
@@ -273,7 +286,7 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         let (watch_no_more, unwatched) = channel();
-        let watch = plane.map(|p| thread::spawn(move || p.watch(unwatched)));
+        let watch = plane.clone().map(|p| thread::spawn(move || p.watch(unwatched)));
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {
@@ -283,7 +296,8 @@ fn main() {
         });
         let control = checkpointer.map(|ckpt| {
             let (every, session_ttl_s, desks) = (flags.checkpoint, flags.session_ttl_s, Desks(desks));
-            Control { ckpt, every, session_ttl_s, desks, timed, leases, replica, witnesses, refused: None }.start()
+            Control { ckpt, every, session_ttl_s, desks, timed, leases, plane, replica, witnesses, refused: None }
+                .start()
         });
         while wait_signal() {
             let _ = orders.as_ref().map(|to| to.send(Order::Promote { term: 0, force: false }));

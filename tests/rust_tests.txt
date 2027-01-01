@@ -70,8 +70,13 @@ test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q
 test_cluster_shards.py : pass
 test_control.py : pass
 test_cluster_map.py : pass
-test_health_baseline.py : needs the start barrier, kept witness connections, trace lines
-test_fail_closed.py : needs the start barrier, debug hooks
+test_health_baseline.py : needs kept witness connections, trace lines
+test_fail_closed.py f1 f2 f3 f4 f5 f5b f6 f7 f8_f9 f10 copying_small f11 f15 asked f17:f1 f17:f5 f17:f6 f17:asked : pass
+test_fail_closed.py f18 role backfill stuck prepared f10_reseal f7_prepared legacy_primary legacy_standby legacy_stale f19 f19r admin_pool size init_fail : pass
+test_move_failover.py driver witness : pass
+test_move_failover.py src-primary src-restart : pass
+test_move_failover.py dst-primary dst-restart standby : pass
+test_move_failover.py busy frozen no-room : pass
 test_lineage_move.py : pass
 test_moves.py : pass
 test_s1.py : pass

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 use crate::id::SLOTS;
+use crate::placement::Placement;
 use crate::slot;
 use crate::wal::MAX_SHARDS;
 use crate::xxh3::xxh64;
@@ -107,6 +108,18 @@ impl Home {
 
     pub fn me(&self) -> &Member {
         &self.map.groups[usize::from(self.group)].members[usize::from(self.member)]
+    }
+
+    /// Only who owns what ever changes: who the groups are is as it was at the start. Whether the map is newer;
+    /// one of the same epoch counts too, as in C++.
+    pub fn adopt(&mut self, p: &Placement) -> bool {
+        let newer = p.epoch > self.map.epoch;
+        if p.epoch >= self.map.epoch {
+            let mut map = Map::clone(&self.map);
+            (map.group_of, map.arrived, map.epoch) = (p.slots, p.arrived, p.epoch);
+            self.map = Arc::new(map);
+        }
+        newer
     }
 
     pub fn owns(&self, slot: u16) -> bool {
