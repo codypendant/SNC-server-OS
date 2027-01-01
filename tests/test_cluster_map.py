@@ -295,14 +295,21 @@ def none(work, n):
         assert {slot(n.client(s).create(1)) for s in (0, 1) for _ in range(5)} == {only}  # one shard has none
         empty = 1 - only % 2
         here, there = n.client(empty).create(1), next(i for i in iter(lambda: os.urandom(16), 0) if slot(i) % 2 == empty)
+        if epoch == 3:  # the shard that made it has no slot any more
+            again = n.client(1).ask(rr.CREATE, rr.ACCOUNT, bytes(16), first + rr.account(1), rr.SEQUENCED)
+            assert (again[0], again[3]) == (0, made[3]), (made, again)
         for sid in ([old] if epoch == 3 else []) + [opened(n, empty)]:
             for k, kind, what, target, body, want in (
-                    (1, rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1), (NOT_OWNER, bytes(16), b"")),
-                    (2, rr.EXEC, rr.DEPOSIT, here, rr.amount(1), (NOT_OWNER, here, b"")),
-                    (3, rr.EXEC, rr.DEPOSIT, there, rr.amount(1), (MOVED, there, go(epoch)))):
+                    (2, rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1), (NOT_OWNER, bytes(16), b"")),
+                    (3, rr.EXEC, rr.DEPOSIT, here, rr.amount(1), (NOT_OWNER, here, b"")),
+                    (4, rr.EXEC, rr.DEPOSIT, there, rr.amount(1), (MOVED, there, go(epoch)))):
                 r = n.client(empty).ask(kind, what, target, sid + struct.pack("<Q", k) + body, rr.SEQUENCED)
                 assert (r[0], r[3], r[5]) == want, (epoch, k, r)
-        old = opened(n, 1)
+        if epoch == 2:
+            old = opened(n, 1)
+            first = old + struct.pack("<Q", 1)
+            made = n.client(1).ask(rr.CREATE, rr.ACCOUNT, bytes(16), first + rr.account(1), rr.SEQUENCED)
+            assert made[0] == 0 and slot(made[3]) == only, made
         r = n.client(1 - empty).ask(rr.CREATE, rr.ACCOUNT, bytes(16), opened(n, 1 - empty) + struct.pack("<Q", 1) + rr.account(1),
                                     rr.SEQUENCED)
         assert r[0] == 0 and slot(r[3]) == only, r
