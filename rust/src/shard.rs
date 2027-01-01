@@ -103,7 +103,7 @@ impl Pending {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct Object {
     pub type_id: u32,
     pub schema_ver: u16,

@@ -224,8 +224,8 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   what a shard does: seal, export, stage in turns of `--move-unit-us`, `--move-unit-bytes` and `--move-window-bytes`, and
   serve only what its own record of the move proves (`src/slot.rs`). At the source a seal, which counts the slot,
   and each export are one turn, as in C++ (streaming them is S3 of `docs/MIGRATION_STAGING.md`, not built); C++ walks the
-  whole shard for it, this the slot. A stage lists 4096 IDs of the slot at a time; finding where it was takes 2 ns for
-  each object before, 2 ms at a million. `snc_rs_server/moves.rs` answers the `MOVE` requests
+  whole shard for it, this the slot. A slot's objects are in parts of 4,096 on average (`src/table.rs`), and a stage
+  lists one part at a time: 0.12 ms at most, with a million objects here or a million gone. `snc_rs_server/moves.rs` answers the `MOVE` requests
   as `tools/migrate.h` does; `tests/test_moves.py` holds both servers to the same answers. `tests/moves.rs` runs three
   groups, two drivers and clients through random steps, losses and crashes (`SNC_WORLDS=N`, `SNC_SEED=N`).
 - While it is its group's primary, each shard links to every shard of the other groups as in C++ (wire version 2,
