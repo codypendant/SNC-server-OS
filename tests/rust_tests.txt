@@ -11,6 +11,7 @@ test_retry_refund.py refund : pass
 test_retry_refund.py gone : pass
 test_retry_refund.py own : pass
 test_transfer_room.py : pass
+test_node_link.py : needs clusters
 test_standby_link.py : pass
 test_primary_link.py : pass
 test_seed_link.py : pass
