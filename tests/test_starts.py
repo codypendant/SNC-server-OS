@@ -54,8 +54,9 @@ class Node:
 
     def text(self):
         """Since its last start."""
-        self.log.seek(self.from_)
-        return self.log.read()
+        with open(self.log.name) as f:
+            f.seek(self.from_)
+            return f.read()
 
     def leaves(self, status, why, *flags, **k):
         self.run(*flags, **k)
@@ -89,7 +90,7 @@ class Node:
     def leaves_last(self):
         """Kills it; its last record's LSN and checksum."""
         p = self.p
-        p.dir, p.shards, p.admin = self.dir, self.shards, self.admin
+        p.dir, p.shards, p.port, p.admin = self.dir, self.shards, self.port, self.admin
         end = pl.end_of_log(p)
         self.kill()
         return end, pl.crc_of(p, end)
@@ -567,7 +568,7 @@ def main():
         work = tempfile.mkdtemp(prefix="snc-starts-")
         auth = witness_state.Authority(BUILD, work)
         try:
-            case(work, auth)
+            fc.in_time(case, work, auth)
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             for p in running:
