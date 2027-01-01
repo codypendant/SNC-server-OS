@@ -245,6 +245,8 @@ pub struct Progress {
     pub lineage: AtomicU64,
     /// Of the placement map; 1 outside a cluster.
     pub epoch: AtomicU64,
+    /// The highest that another group sent a follow-up under, or what its low half shows of it.
+    pub epoch_seen: AtomicU64,
     /// The lease block it holds.
     pub block: Mutex<(u64, u64)>,
     /// Of a primary with witnesses.

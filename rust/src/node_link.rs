@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::cluster::{Home, Member};
 use crate::conn::Waker;
+use crate::followup::Lost;
 use crate::links::Generation;
 use crate::sys::{EPOLLIN, EPOLLRDHUP, Epoll, random_u64, reset_on_close};
 use crate::tls::{self, Acceptor, Chan, Stream};
@@ -54,11 +55,13 @@ pub struct LinkGauges {
     now: Now,
     counters: Counters,
     refusals: Refusals,
+    lost: Lost,
 }
 
 impl LinkGauges {
     pub fn each(&self) -> impl Iterator<Item = (&'static str, u64)> {
-        self.own.each().chain(self.now.each()).chain(self.counters.each()).chain(self.refusals.each())
+        let links = self.now.each().chain(self.counters.each()).chain(self.refusals.each());
+        self.own.each().chain(links).chain(self.lost.each())
     }
 }
 
@@ -130,7 +133,6 @@ fn dial(m: &Member, shard: u16) -> io::Result<Stream> {
 }
 
 /// In the order in which the links met them.
-#[allow(dead_code)] // nothing takes a follow-up of another group yet
 #[derive(Debug)]
 pub(crate) enum Event {
     /// A follow-up for this shard, or one of its own exchanges that comes back.
@@ -190,7 +192,7 @@ impl NodeLinks {
         self.wires.as_ref().map(|w| Duration::from_nanos(w.due().saturating_sub(now)))
     }
 
-    pub fn gauges(&self) -> LinkGauges {
+    pub fn gauges(&self, lost: Lost) -> LinkGauges {
         let (cfg, t) = (&self.cfg, self.cfg.times);
         let now = self.wires.as_ref().map(|w| &w.links);
         let any = now.or(self.before.as_ref());
@@ -208,7 +210,7 @@ impl NodeLinks {
             block_leaves: self.block_leaves,
             rejoins: self.rejoins,
         };
-        LinkGauges { own, now: now.map(Links::now).unwrap_or_default(), counters, refusals }
+        LinkGauges { own, now: now.map(Links::now).unwrap_or_default(), counters, refusals, lost }
     }
 
     fn start(&mut self, home: &Home, shard: u16, now: u64) {
@@ -619,7 +621,7 @@ mod tests {
             b.turn(false, 1);
         }
         let of = |n| {
-            let what = FollowUp { op: 1, fail_op: 0, args: [n, 0] };
+            let what = FollowUp { op: 1, fail_op: 0, len: 16, args: [n, 0] };
             Data { source: ObjectId::NULL, target: ObjectId::NULL, what, epoch: 1 }
         };
         const ALL: u64 = 200_000;
@@ -647,7 +649,7 @@ mod tests {
         }
         assert!(full && begun.elapsed() > Duration::from_millis(1500));
         for end in [&a, &b] {
-            let g: std::collections::BTreeMap<_, _> = end.links.gauges().each().collect();
+            let g: std::collections::BTreeMap<_, _> = end.links.gauges(Lost::default()).each().collect();
             assert_eq!((g["xnode_bindings"], g["xnode_out_resets"], g["xnode_silence_closes"]), (1, 0, 0));
         }
     }

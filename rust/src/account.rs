@@ -137,11 +137,11 @@ pub static TYPE: TypeDesc = TypeDesc {
             validate: transfer_validate,
             apply: Apply::Pair(Pair { second: transfer_to, validate: transfer_with, apply: transfer_apply }),
         },
-        follow_up(OP_CREDIT, "Account.xfer_credit", Apply::Reply(credit)),
-        follow_up(OP_SETTLE, "Account.xfer_settle", Apply::Reply(settle)),
-        follow_up(OP_FORGET, "Account.xfer_forget", Apply::Unlogged(forget)),
-        follow_up(OP_QUERY, "Account.xfer_query", Apply::Reply(|source, p, args| query(source, p, args))),
-        follow_up(OP_BOUNCED, "Account.xfer_bounced", Apply::Reply(bounced)),
+        follow_up(OP_CREDIT, "Account.xfer_credit", 16, Apply::Reply(credit)),
+        follow_up(OP_SETTLE, "Account.xfer_settle", 16, Apply::Reply(settle)),
+        follow_up(OP_FORGET, "Account.xfer_forget", 8, Apply::Unlogged(forget)),
+        follow_up(OP_QUERY, "Account.xfer_query", 8, Apply::Reply(|source, p, args| query(source, p, args))),
+        follow_up(OP_BOUNCED, "Account.xfer_bounced", 16, Apply::Reply(bounced)),
         #[cfg(feature = "faults")]
         OpDesc {
             op_id: OP_TOO_LONG,
@@ -163,8 +163,8 @@ pub static TYPE: TypeDesc = TypeDesc {
     ],
 };
 
-const fn follow_up(op_id: u32, name: &'static str, apply: Apply) -> OpDesc {
-    OpDesc { op_id, name, max_args: 16, max_result: 0, validate: no_args, apply }
+const fn follow_up(op_id: u32, name: &'static str, max_args: usize, apply: Apply) -> OpDesc {
+    OpDesc { op_id, name, max_args, max_result: 0, validate: no_args, apply }
 }
 
 fn i64_at(b: &[u8], at: usize) -> i64 {
@@ -374,11 +374,12 @@ fn transfer_apply(version: u64, p: &mut Vec<u8>, to: Option<&mut [u8]>, a: &[u8]
 }
 
 fn credit_of(p: &[u8], at: usize) -> FollowUp {
-    FollowUp { op: OP_CREDIT, fail_op: OP_BOUNCED, args: [u64_at(p, at), u64_at(p, at + 8)] }
+    FollowUp { op: OP_CREDIT, fail_op: OP_BOUNCED, len: 16, args: [u64_at(p, at), u64_at(p, at + 8)] }
 }
 
-fn note(op: u32, args: [u64; 2]) -> Option<FollowUp> {
-    Some(FollowUp { op, fail_op: 0, args })
+/// About a debit that is named by its number alone.
+fn about(op: u32, fail_op: u32, seq: u64) -> FollowUp {
+    FollowUp { op, fail_op, len: 8, args: [seq, 0] }
 }
 
 /// On the destination, once for each (source, seq). Every copy gets the same answer.
@@ -399,7 +400,7 @@ fn credit(source: ObjectId, p: &mut Vec<u8>, [seq, amount]: [u64; 2]) -> Option<
         }
         if ok { CREDITED } else { REFUSED }
     };
-    note(OP_SETTLE, [seq, code])
+    Some(FollowUp { op: OP_SETTLE, fail_op: 0, len: 16, args: [seq, code] })
 }
 
 /// The destination's answer, on the source.
@@ -414,7 +415,7 @@ fn settle(source: ObjectId, p: &mut Vec<u8>, [seq, code]: [u64; 2]) -> Option<Fo
     if entry.is_some_and(|at| !close(p, at, code == REFUSED)) {
         return None;
     }
-    note(OP_FORGET, [seq, 0])
+    Some(about(OP_FORGET, 0, seq))
 }
 
 /// A debit is over, unless its refund does not fit. Only an account the C++ server let grow too full gets there: its
@@ -452,7 +453,7 @@ fn forget(source: ObjectId, p: &mut Vec<u8>, [seq, _]: [u64; 2]) {
 /// On the source, from a destination that started again: may it forget the credit?
 fn query(source: ObjectId, p: &[u8], [seq, _]: [u64; 2]) -> Option<FollowUp> {
     match find_sent(p, seq) {
-        None => note(OP_FORGET, [seq, 0]),
+        None => Some(about(OP_FORGET, 0, seq)),
         Some(at) => (id_at(p, at + 16) == source).then(|| credit_of(p, at)),
     }
 }
@@ -460,7 +461,7 @@ fn query(source: ObjectId, p: &[u8], [seq, _]: [u64; 2]) -> Option<FollowUp> {
 fn resume(p: &[u8]) -> Vec<(ObjectId, FollowUp)> {
     let out = sent(p).map(|at| (id_at(p, at + 16), credit_of(p, at)));
     // A source that is deleted since asks for nothing any more.
-    let ask = |at| FollowUp { op: OP_QUERY, fail_op: OP_FORGET, args: [u64_at(p, at + 16), 0] };
+    let ask = |at| about(OP_QUERY, OP_FORGET, u64_at(p, at + 16));
     out.chain(taken(p).map(|at| (id_at(p, at), ask(at)))).collect()
 }
 

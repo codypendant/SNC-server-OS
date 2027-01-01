@@ -103,7 +103,7 @@ impl Frame {
                     Counted::Here => 2,
                 };
                 let w = [d.source.hi, d.source.lo, d.target.hi, d.target.lo];
-                words(w, d.what.op, d.what.fail_op, [16, DATA, flags], d.epoch, d.what.args)
+                words(w, d.what.op, d.what.fail_op, [d.what.len, DATA, flags], d.epoch, d.what.args)
             }
             Frame::End { n, to } => control([n, 0, 0, to], 0, END),
             Frame::Sync { conn, seq, received, held, to } => control([conn, received, held, to], seq, SYNC),
@@ -121,9 +121,10 @@ impl Frame {
             DATA => {
                 // Of arguments that are not all there the rest is 0.
                 let mut args = [0; 16];
-                let n = if f[40] <= 16 { f[40].into() } else { 16 };
+                let n = usize::from(f[40]).min(16);
                 args[..n].copy_from_slice(&f[48..48 + n]);
-                let what = FollowUp { op, fail_op: u32_at(f, 36), args: [le64(&args), le64(&args[8..])] };
+                let args = [le64(&args), le64(&args[8..])];
+                let what = FollowUp { op, fail_op: u32_at(f, 36), len: n as u8, args };
                 let (source, target) = (ObjectId { hi: w(0), lo: w(1) }, ObjectId { hi: w(2), lo: w(3) });
                 let counted = match f[42] {
                     c if c & 2 != 0 => Counted::Here,
@@ -172,7 +173,7 @@ pub struct Times {
 pub struct Tag {
     pub link: u32,
     pub member: u16,
-    serial: u32,
+    pub(crate) serial: u32,
 }
 
 /// What the links want done. In this order, and before anything else goes in.
@@ -413,6 +414,10 @@ impl Links {
             }
         }
         n
+    }
+
+    pub fn accounting(&self) -> bool {
+        self.me.accounting
     }
 
     /// What is counted at others and holds back new work here.

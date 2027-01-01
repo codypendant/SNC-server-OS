@@ -262,8 +262,11 @@ tests found three ways a move broke it, each now closed:
 The rules (`src/core/shard.cpp`, `Shard::stale`, `on_link_frame`,
 `run_emit`, `set_map`):
 
-- **Every follow-up carries the placement epoch it was emitted at** (node
-  link frames carry it whole; within a node it travels in the ring message).
+- **Every follow-up carries the placement epoch it was emitted at**: its low
+  32 bits, on node links and within a node, and each shard records as many
+  per slot. After epoch 2^32 - 1 follow-ups between groups are dropped or
+  held for good: transfers stay open, and none is applied twice
+  (`tests/test_link_transfers.py epoch32`).
 - **Newer than this shard's map: held** until this shard adopts it. So
   nothing is routed or run by a map older than the one it was emitted
   under, and the node refreshes its map at once (the hint wakes its
