@@ -458,11 +458,52 @@ struct Layer {
 pub struct Stream {
     s: Arc<TcpStream>,
     layer: Option<Box<Layer>>,
+    by: Option<Instant>,
+}
+
+/// The socket, which waits no longer than until then.
+#[derive(Clone, Copy)]
+struct Socket<'a>(&'a TcpStream, Option<Instant>);
+
+impl Socket<'_> {
+    fn wait<T>(
+        self,
+        limit: fn(&TcpStream, Option<Duration>) -> io::Result<()>,
+        act: impl FnOnce(&TcpStream) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let Some(by) = self.1 else { return act(self.0) };
+        let left = by.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        limit(self.0, Some(left))?;
+        act(self.0).map_err(|e| if e.kind() == ErrorKind::WouldBlock { ErrorKind::TimedOut.into() } else { e })
+    }
+}
+
+impl Read for Socket<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.wait(TcpStream::set_read_timeout, |mut s| s.read(buf))
+    }
+}
+
+impl Write for Socket<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.wait(TcpStream::set_write_timeout, |mut s| s.write(buf))
+    }
+
+    fn write_vectored(&mut self, bufs: &[io::IoSlice]) -> io::Result<usize> {
+        self.wait(TcpStream::set_write_timeout, |mut s| s.write_vectored(bufs))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl From<TcpStream> for Stream {
     fn from(s: TcpStream) -> Stream {
-        Stream { s: Arc::new(s), layer: None }
+        Stream { s: Arc::new(s), layer: None, by: None }
     }
 }
 
@@ -474,7 +515,7 @@ impl AsRawFd for Stream {
 
 impl Layer {
     /// Takes in what arrived, or, of a handshake, one more record. False: the other end is gone.
-    fn take(&mut self, mut s: &TcpStream) -> io::Result<bool> {
+    fn take(&mut self, mut s: Socket) -> io::Result<bool> {
         if !self.c.is_handshaking() {
             return Ok(self.c.read_tls(&mut s)? != 0 && self.decrypt().map(|()| true)?);
         }
@@ -512,7 +553,7 @@ impl Layer {
     }
 
     /// Sends what the socket takes.
-    fn flush(&mut self, mut s: &TcpStream) -> io::Result<()> {
+    fn flush(&mut self, mut s: Socket) -> io::Result<()> {
         while self.c.wants_write() {
             match self.c.write_tls(&mut s) {
                 Ok(_) => {}
@@ -555,22 +596,19 @@ impl Stream {
         Ok(until)
     }
 
-    /// `read_exact`, that is over by then however slowly the other end sends.
-    pub fn read_exact_by(&mut self, mut buf: &mut [u8], by: Instant) -> io::Result<()> {
-        while !buf.is_empty() {
-            let left = by.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(ErrorKind::TimedOut.into());
-            }
-            self.s.set_read_timeout(Some(left))?;
-            match self.read(buf) {
-                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
-                Ok(n) => buf = &mut buf[n..],
-                Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
+    /// What `act` does here, on a blocking socket, over by then however slow the other end is: also within one record of
+    /// TLS. Done too late is not done. Leaves the socket without timeouts.
+    pub fn in_time<T>(&mut self, by: Instant, act: impl FnOnce(&mut Stream) -> io::Result<T>) -> io::Result<T> {
+        self.by = Some(by);
+        let done = act(self);
+        self.by = None;
+        self.s.set_read_timeout(None).and_then(|()| self.s.set_write_timeout(None))?;
+        if done.is_ok() && Instant::now() >= by { Err(ErrorKind::TimedOut.into()) } else { done }
+    }
+
+    /// `read_exact`, that is over by then.
+    pub fn read_exact_by(&mut self, buf: &mut [u8], by: Instant) -> io::Result<()> {
+        self.in_time(by, |s| s.read_exact(buf))
     }
 
     /// A kept one closes after an hour, or 30 days before a certificate of the other end expires.
@@ -594,8 +632,9 @@ impl Stream {
 
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let Some(l) = &mut self.layer else { return (&*self.s).read(buf) };
-        l.flush(&self.s)?;
+        let mut s = Socket(&self.s, self.by);
+        let Some(l) = &mut self.layer else { return s.read(buf) };
+        l.flush(s)?;
         loop {
             match l.c.reader().read(buf) {
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {}
@@ -604,7 +643,7 @@ impl Read for Stream {
                     return done;
                 }
             }
-            if !l.take(&self.s)? {
+            if !l.take(s)? {
                 return Ok(0);
             }
         }
@@ -614,19 +653,20 @@ impl Read for Stream {
 impl Write for Stream {
     /// It may take more than the socket: see `owes`.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let Some(l) = &mut self.layer else { return (&*self.s).write(buf) };
-        l.flush(&self.s)?;
+        let mut s = Socket(&self.s, self.by);
+        let Some(l) = &mut self.layer else { return s.write(buf) };
+        l.flush(s)?;
         if l.c.wants_write() {
             return Err(ErrorKind::WouldBlock.into());
         }
         let n = l.c.writer().write(&buf[..buf.len().min(WRITE)])?;
-        l.flush(&self.s)?;
+        l.flush(s)?;
         Ok(n)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         let Some(l) = &mut self.layer else { return Ok(()) };
-        l.flush(&self.s)?;
+        l.flush(Socket(&self.s, self.by))?;
         if l.c.wants_write() { Err(ErrorKind::WouldBlock.into()) } else { Ok(()) }
     }
 }
@@ -662,12 +702,12 @@ impl Shake {
         };
         c.set_buffer_limit(None);
         let layer = Layer { c, record: Box::new([0; HEAD + RECORD]), have: 0, held: 0 };
-        Ok(Shake { s: Stream { s: Arc::new(s), layer: Some(Box::new(layer)) }, check })
+        Ok(Shake { s: Stream { s: Arc::new(s), layer: Some(Box::new(layer)), by: None }, check })
     }
 
     /// What it waits for; None: it is done.
     fn step(&mut self) -> Result<Option<u32>, String> {
-        let (s, l) = (&self.s.s, self.s.layer.as_mut().expect("a handshake"));
+        let (s, l) = (Socket(&self.s.s, None), self.s.layer.as_mut().expect("a handshake"));
         let closed = |e: io::Error| match e.kind() {
             ErrorKind::InvalidData => e.to_string(),
             _ => "connection closed".into(),
