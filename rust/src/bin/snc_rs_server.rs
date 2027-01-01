@@ -132,6 +132,7 @@ fn main() {
         uuid: flags.space_uuid,
         cluster: flags.home.clone(),
         links: flags.links,
+        xnode: flags.xnode,
         ..cfg
     };
     let notify = |s: u16| {
@@ -181,7 +182,7 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if let Some(h) = &flags.home {
-        eprintln!("snc_rs_server: the link to other groups is not built yet: needs clusters");
+        eprintln!("snc_rs_server: sending to other groups is not built yet: needs clusters");
         let m = &h.map;
         let ((lo, hi), link) = (h.range(), h.me().link_port);
         say(format_args!(

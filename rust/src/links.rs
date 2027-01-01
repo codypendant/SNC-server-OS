@@ -2,7 +2,7 @@
 //! run takes a higher one from a file, in its data directory or beside one in memory.
 
 use std::fs::{self, File, TryLockError};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use crate::crc32c::crc32c;
@@ -99,16 +99,34 @@ impl Generation {
     /// Has what was read, or the floor, on disk.
     pub fn store(&mut self) -> Result<(), OpenError> {
         if !self.stored {
-            let mut b = [&head()[..], &self.last.to_le_bytes()].concat();
-            b.extend(tail(&b));
-            let (dir, name) = (self.at.parent().unwrap_or(Path::new("")), self.at.file_name().unwrap_or_default());
-            put(dir, &name.to_string_lossy(), &b).map_err(|_| {
+            self.write(self.last).map_err(|_| {
                 let what = if self.last == 0 { "cannot create" } else { "cannot store the floor in" };
                 OpenError::Unsupported(format!("links generation: {what} {}", self.at.display()))
             })?;
             self.stored = true;
         }
         Ok(())
+    }
+
+    /// The next one, on disk before anyone hears of it. None: there is none to be had, and a line says why.
+    pub fn next(&mut self) -> Option<u64> {
+        let Some(n) = self.last.checked_add(1) else {
+            eprintln!("snc: links generation: {} is exhausted", self.at.display());
+            return None;
+        };
+        if let Err(e) = self.write(n) {
+            eprintln!("snc: links generation: cannot store {n} in {} ({e}): no links instance", self.at.display());
+            return None;
+        }
+        self.last = n;
+        Some(n)
+    }
+
+    fn write(&self, n: u64) -> io::Result<()> {
+        let mut b = [&head()[..], &n.to_le_bytes()].concat();
+        b.extend(tail(&b));
+        let (dir, name) = (self.at.parent().unwrap_or(Path::new("")), self.at.file_name().unwrap_or_default());
+        put(dir, &name.to_string_lossy(), &b)
     }
 }
 

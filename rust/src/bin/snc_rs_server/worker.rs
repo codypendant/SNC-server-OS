@@ -261,8 +261,8 @@ impl Worker<'_> {
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
-        board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
-        let mut watched = [None; 2];
+        s.publish(&board, published);
+        let mut watched = [None; 3];
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -276,7 +276,7 @@ impl Worker<'_> {
                 && inbox.going_to_sleep();
             let now = Instant::now();
             if sleep || now - published >= gauges::PUBLISH.max(4 * cost) {
-                board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
+                s.publish(&board, now);
                 published = Instant::now();
                 cost = published - now;
             }
@@ -354,6 +354,7 @@ impl Worker<'_> {
             turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
             did |= s.shard.poll_link();
+            did |= s.shard.poll_node_links(s.waiting.front().map(|(_, p)| p.wait_lsn()));
             did |= s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
             turn.lap(IO);
@@ -772,6 +773,11 @@ impl State {
     /// Messages that found the ring to their shard full and wait behind it.
     pub fn overflow(&self) -> usize {
         self.requests.outbox.overflow_queued()
+    }
+
+    fn publish(&self, to: &Board, now: Instant) {
+        let s = &self.shard;
+        to.publish(&self.live(now), s.part_gauges(), &s.intake_gauges(), &s.link_gauges());
     }
 
     fn live(&self, now: Instant) -> Live {

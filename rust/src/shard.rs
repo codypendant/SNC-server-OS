@@ -21,6 +21,7 @@ use crate::index::{Index, MAX_KEY};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::links::{self, Generation};
 use crate::node;
+use crate::node_link::{self, Event, LinkGauges, NodeLinks, Shared};
 use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
 use crate::seed;
@@ -33,6 +34,7 @@ use crate::types::{
     op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
+use crate::xnode::Counted;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -223,8 +225,10 @@ pub struct Shard {
     home: Option<Home>,
     /// Whether this shard, and this node, has a slot to create an object in.
     has_slots: (bool, bool),
-    /// What links take their number from.
-    _links: Option<Arc<Generation>>,
+    /// Its links to other groups.
+    abroad: NodeLinks,
+    /// The first record here that an answer waits for the standby to have, and since when.
+    unshipped: (u64, u64),
 }
 
 /// A primary's standby, and whether an OK stands for both copies.
@@ -358,6 +362,7 @@ pub struct Config {
     pub adopt: Option<Adopt>,
     pub cluster: Option<Home>,
     pub links: links::From,
+    pub xnode: node_link::Config,
 }
 
 pub type Compared = Arc<dyn Fn(&[Probe]) + Send + Sync>;
@@ -461,6 +466,7 @@ impl Default for Config {
             adopt: None,
             cluster: None,
             links: links::From::default(),
+            xnode: node_link::Config::default(),
         }
     }
 }
@@ -937,6 +943,12 @@ fn redistribute(recovered: Vec<Recovered>, shards: u16) -> Vec<Recovered> {
     to
 }
 
+/// What the links of all shards share, if there is a number to be had.
+fn share(links: Option<Generation>, cfg: &Config) -> Result<Option<Arc<Shared>>, OpenError> {
+    let both = links.zip(cfg.cluster.as_ref());
+    Ok(both.map(|(l, home)| Shared::new(l, home)).transpose()?)
+}
+
 fn has_slots(home: Option<&Home>, shard: u16, shards: u16) -> (bool, bool) {
     let Some(h) = home else { return (true, true) };
     let served = || (0..SLOTS as u16).filter(|s| h.serves(*s));
@@ -1213,7 +1225,7 @@ impl Shard {
             compared(&(0..shards).map(probe).collect::<Vec<_>>());
         }
         links.as_mut().map_or(Ok(()), Generation::store)?;
-        let links = links.map(Arc::new);
+        let links = share(links, cfg)?;
         if entering {
             node::enter_standby(dir)?;
         }
@@ -1312,7 +1324,8 @@ impl Shard {
                 _lock: Some(lock.clone()),
                 home: cfg.cluster.clone(),
                 has_slots: has_slots(cfg.cluster.as_ref(), s, shards),
-                _links: links.clone(),
+                abroad: NodeLinks::new(cfg.xnode, links.clone()),
+                unshipped: (0, 0),
             };
             if let Some(to) = replica {
                 shard.replicate(to.clone())?;
@@ -1353,7 +1366,9 @@ impl Shard {
             Some(_) => Generation::open(&cfg.links, None, true)?,
             None => None,
         };
-        let links = links.map(|mut l| l.store().map(|()| Arc::new(l))).transpose()?;
+        let mut links = links;
+        links.as_mut().map_or(Ok(()), Generation::store)?;
+        let links = share(links, cfg)?;
         let progress = Arc::new(Progress::new(&vec![0; shards.into()], ckpt.sync_tokens, cfg.cluster.as_ref()));
         let block = leases.take(shards.into(), &Superblock::new([0; 16]))?;
         progress.is(0, false, (block.lo, block.hi));
@@ -1388,7 +1403,8 @@ impl Shard {
             _lock: None,
             home: cfg.cluster.clone(),
             has_slots: has_slots(cfg.cluster.as_ref(), id, shards),
-            _links: links.clone(),
+            abroad: NodeLinks::new(cfg.xnode, links.clone()),
+            unshipped: (0, 0),
         };
         Ok((0..shards).map(shard).collect())
     }
@@ -1655,19 +1671,58 @@ impl Shard {
         did
     }
 
+    /// Goes on with the links to other groups. `waits`: the record that the oldest answer waits for. Whether there was
+    /// anything to do.
+    pub fn poll_node_links(&mut self, waits: Option<u64>) -> bool {
+        let Some(home) = &self.home else { return false };
+        if self.standby {
+            return false;
+        }
+        if self.progress.fenced.load(Acquire) {
+            return self.abroad.leave();
+        }
+        let now = now_ns();
+        let blocked = self.pair.as_ref().is_some_and(|p| {
+            let here = self.wal.as_ref().map_or(0, |w| w.durable_lsn());
+            let first = waits.filter(|&lsn| lsn <= here).unwrap_or(0);
+            if first != self.unshipped.0 {
+                self.unshipped = (first, now);
+            }
+            p.holds() && (!p.link.live() || (first != 0 && now - self.unshipped.1 >= self.abroad.times().dead))
+        });
+        let mut did = self.abroad.block(blocked, home, self.id, now);
+        let mut got = Vec::new();
+        did |= self.abroad.poll(false, u64::MAX >> 1, now, &mut got);
+        if let Some(links) = self.abroad.links() {
+            for e in got {
+                // Nothing takes it yet. Who sent it is told that it is not here, and asks again once a link comes up.
+                if let Event::Arrived(tag, _, Counted::There) = e {
+                    links.dispose(tag);
+                }
+            }
+        }
+        self.abroad.flush(now) || did
+    }
+
+    pub fn link_gauges(&self) -> LinkGauges {
+        self.abroad.gauges()
+    }
+
     /// None but on a standby.
     pub fn link(&self) -> Option<LinkStats> {
         self.receiver.as_ref().map(Receiver::stats)
     }
 
     /// Readable once there is something to do for the other copy.
-    pub fn link_fds(&self) -> [Option<i32>; 2] {
-        [self.pair.as_ref().map(|p| p.link.epoll()), self.receiver.as_ref().map(Receiver::epoll)].map(|e| Some(e?.fd()))
+    pub fn link_fds(&self) -> [Option<i32>; 3] {
+        let pair = self.pair.as_ref().map(|p| p.link.epoll().fd());
+        [pair, self.receiver.as_ref().map(|r| r.epoll().fd()), self.abroad.fd()]
     }
 
     /// The longest that may wait although nothing arrives.
     pub fn link_quiet(&self) -> Option<Duration> {
-        let here = self.receiver.as_ref().and_then(Receiver::quiet);
+        let here = [self.receiver.as_ref().and_then(Receiver::quiet), self.abroad.quiet(now_ns())];
+        let here = here.into_iter().flatten().min();
         let Some(p) = &self.pair else { return here };
         let overdue = p.blocked && p.witnessed;
         let away = p.link.down_since().filter(|_| p.holds() && !p.link.live() && !overdue && p.patience != 0);
@@ -1753,7 +1808,7 @@ impl Shard {
             intake_exchange_gate: on,
             intake_exchange_budget: on * self.intake.budget,
             intake_owner_gate: on,
-            intake_link_hold_max: on * 1024, // for links between nodes, which come later
+            intake_link_hold_max: self.intake.from_links,
             intake_gate_open: self.takes_follow_ups().into(),
             intake_gated: s.gated,
             intake_refused_exchange: s.refused_exchange,
@@ -1978,6 +2033,7 @@ impl Shard {
     pub fn set_map(&mut self, map: Arc<Map>) {
         self.progress.epoch.store(map.epoch, Relaxed);
         self.home.iter_mut().for_each(|h| h.map = map.clone());
+        self.abroad.links().into_iter().for_each(|l| l.set_epoch(map.epoch));
         self.has_slots = has_slots(self.home.as_ref(), self.id, self.shards);
     }
 

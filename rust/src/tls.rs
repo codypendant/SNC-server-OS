@@ -45,6 +45,7 @@ pub const CLIENT: u8 = 4;
 pub enum Chan {
     Repl,
     Seed,
+    Link,
     Witness,
     Admin,
     Client,
@@ -55,6 +56,7 @@ impl Chan {
         match self {
             Chan::Repl => "snc-repl/3",
             Chan::Seed => "snc-seed/1",
+            Chan::Link => "snc-link/1",
             Chan::Witness => "snc-witness/1",
             Chan::Admin => "snc-admin/1",
             Chan::Client => "snc-client/1",
@@ -553,6 +555,24 @@ impl Stream {
         Ok(until)
     }
 
+    /// `read_exact`, that is over by then however slowly the other end sends.
+    pub fn read_exact_by(&mut self, mut buf: &mut [u8], by: Instant) -> io::Result<()> {
+        while !buf.is_empty() {
+            let left = by.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            self.s.set_read_timeout(Some(left))?;
+            match self.read(buf) {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(n) => buf = &mut buf[n..],
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     /// A kept one closes after an hour, or 30 days before a certificate of the other end expires.
     pub fn kept_until(&self) -> SystemTime {
         let hour = SystemTime::now() + Duration::from_secs(3600);
@@ -1027,6 +1047,25 @@ mod tests {
         for bad in [&b"2612302159Z"[..], b"261230215959", b"26123021595xZ", b""] {
             assert_eq!(time(0x17, bad), None);
         }
+    }
+
+    #[test]
+    fn a_peer_that_sends_slowly_is_not_waited_for_longer() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut slow = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let mut s = Stream::from(l.accept().unwrap().0);
+        let sender = thread::spawn(move || {
+            while slow.write_all(b"x").is_ok() {
+                thread::sleep(Duration::from_millis(40))
+            }
+        });
+        let since = Instant::now();
+        let e = s.read_exact_by(&mut [0; 64], since + Duration::from_millis(200)).unwrap_err();
+        assert!(matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock), "{e}");
+        assert!(since.elapsed() < Duration::from_millis(1000));
+        s.read_exact_by(&mut [0; 2], Instant::now() + Duration::from_secs(5)).unwrap();
+        drop(s);
+        sender.join().unwrap();
     }
 
     #[test]

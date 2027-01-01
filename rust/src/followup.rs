@@ -21,11 +21,13 @@ pub struct Intake {
     pub window: u64,
     /// X: exchanges a shard has under way before it refuses to begin another.
     pub budget: u64,
+    /// L: follow-ups of other groups here before no more are read. 0: any number.
+    pub from_links: u64,
 }
 
 impl Default for Intake {
     fn default() -> Intake {
-        Intake { on: true, window: 64, budget: 1024 }
+        Intake { on: true, window: 64, budget: 1024, from_links: 1024 }
     }
 }
 
