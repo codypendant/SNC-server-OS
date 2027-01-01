@@ -76,6 +76,7 @@ test_fail_closed.py f18 role backfill stuck prepared f10_reseal f7_prepared lega
 test_move_failover.py driver witness : pass
 test_move_failover.py src-primary src-restart : pass
 test_move_failover.py dst-primary dst-restart standby : pass
+test_move_failover.py busy frozen no-room : pass
 test_lineage_move.py : pass
 test_moves.py : pass
 test_s1.py : pass

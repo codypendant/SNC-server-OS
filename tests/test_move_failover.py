@@ -9,10 +9,17 @@ acknowledged transfer is there once, nothing is left unsettled, and each late re
 Usage: test_move_failover.py BUILD [STEP/FAILURE[/abort|/back]...]
   STEP     prepared copying copied sealed staged committed activated
   FAILURE  driver src-primary dst-primary src-standby dst-standby witness src-restart dst-restart
+  busy     a slot goes to and fro while clients write to it; the longest time without an accepted write is printed
+  frozen   a primary stands still with requests in its sockets, its standby takes over, it goes on, the slot moves
+  no-room  the destination has no memory for the copy
 A part of a name runs every scenario that has it."""
 import concurrent.futures
 import os
+import resource
 import shutil
+import signal
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -29,6 +36,7 @@ STEPS = ["prepared", "copying", "copied", "sealed", "staged", "committed", "acti
 FAILURES = ["driver", "src-primary", "src-standby", "dst-primary", "dst-standby", "witness", "src-restart", "dst-restart"]
 ALL = [f"{s}/{f}" for f in FAILURES for s in STEPS] + [f"{s}/driver/abort" for s in STEPS] + [
     "sealed/src-primary/abort", "staged/dst-primary/abort", "committed/driver/back"]
+ALONE = ["busy", "frozen", "no-room"]
 LANES = 3
 UP = ("p", "n")
 
@@ -164,11 +172,113 @@ def scenario(name, work):
         c.stop()
 
 
+def busy(c, watch):
+    ids, slot = c.create(1, 1, in_slot=2000)
+    watch(slot)
+    at, taken, over, lost = [1], [], threading.Event(), []
+
+    def write(i):
+        while not over.is_set():
+            st = fc.deposit(c.client[at[0]], i, 1)
+            if st == fc.OK:
+                taken.append((time.monotonic(), i))
+            elif st in (fc.E_MOVED, fc.E_MIGRATING):
+                at[0] = 4 - at[0] if st == fc.E_MOVED else at[0]
+                time.sleep(0.001)
+            else:
+                lost.append(st)
+
+    writers = [threading.Thread(target=write, args=(i,)) for i in ids[:4]]
+    for w in writers:
+        w.start()
+    for n in range(6):
+        time.sleep(0.3)
+        out, err = c.ctl("move", slot, 1 - n % 2)
+        assert out == "DONE", out + err
+    time.sleep(0.3)
+    over.set()
+    for w in writers:
+        w.join()
+    assert not lost, lost[:5]
+    for i in ids:
+        assert fc.balance(c.client[1], i) == (fc.OK, 1000000 + sum(i == j for _, j in taken)), i
+    gap = max(b[0] - a[0] for a, b in zip(taken, taken[1:]))
+    return f"6 moves of {len(ids)} accounts, {len(taken)} writes taken, never {gap * 1000:.0f} ms without one"
+
+
+def frozen(c, watch):
+    ids, slot = c.create(1, 1, in_slot=40)
+    watch(slot)
+    old, new = 1, 2
+    fc.wait(lambda: c.caught_up(new, slot, len(ids)), "the standby caught up")
+    asked = [socket.create_connection(("127.0.0.1", c.client[old])) for _ in ids]
+    c.server[old].send_signal(signal.SIGSTOP)
+    for s, i in zip(asked, ids):
+        args = struct.pack("<qQ", 5, 1)
+        s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), 1, 0, 0, fc.OP_DEPOSIT, 0, 1, fc.oid_bytes(i), 0) + args)
+    c.failover(old, new)
+    assert all(fc.deposit(c.client[new], i, 7) == fc.OK for i in ids[:5])
+    c.server[old].send_signal(signal.SIGCONT)
+    said = []
+    for s in asked:
+        s.settimeout(3)
+        try:
+            r = s.recv(48)
+        except OSError:
+            r = b""
+        said.append(struct.unpack_from("<H", r, 6)[0] if len(r) == 48 else None)
+    assert fc.OK not in said, said
+    out, err = c.ctl("move", slot, 1)
+    assert out == "DONE", out + err
+    assert all(fc.deposit(c.client[3], i, 11) == fc.OK for i in ids[:5])
+    for n, i in enumerate(ids):
+        assert fc.balance(c.client[3], i) == (fc.OK, 1000000 + 18 * (n < 5)), i
+    return f"{len(ids)} requests were waiting, answered {sorted(set(map(str, said)))}"
+
+
+def no_room(c, watch):
+    ids, slot = c.create(1, 1, in_slot=5000)
+    watch(slot)
+    pid = c.server[3].pid
+    size = int(open(f"/proc/{pid}/statm").read().split()[0]) * 4096
+    resource.prlimit(pid, resource.RLIMIT_AS, (size, resource.RLIM_INFINITY))
+    out, err = c.ctl("move", slot, 1)
+    went_on = out == "DONE"
+    if c.server[3].poll() is not None:
+        c.failover(3, 4)
+        what, new = "the destination ended", 4
+    else:
+        resource.prlimit(pid, resource.RLIMIT_AS, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+        what, new = f"the destination answered, and the driver said {(out or err)[:80]!r}", 3
+    if not went_on:
+        out, err = c.ctl("move", slot, 1)
+        assert out == "DONE", out + err
+    for i in ids[::50]:
+        assert fc.balance(c.client[new], i) == (fc.OK, 1000000), i
+    assert c.info(new, slot)["live_count"] == len(ids)
+    return f"{len(ids)} accounts: {what}"
+
+
+def alone(name, work):
+    c, watches = xp.XCluster(work, extra={k: ["--replica-timeout-ms", "0"] for k in (1, 3)}), []
+    try:
+        said = globals()[name.replace("-", "_")](c, lambda slot: watches.append(Watch(c, slot)))
+        for w in watches:
+            w.over = True
+            w.t.join()
+            assert not w.bad and w.rounds > 20, (w.bad, w.rounds)
+        return said
+    finally:
+        for w in watches:
+            w.over = True
+        c.stop()
+
+
 def run(name):
     work = tempfile.mkdtemp(prefix="snc-mf-")
     since = time.time()
     try:
-        said = scenario(name, work)
+        said = (alone if name in ALONE else scenario)(name, work)
     except BaseException:
         print(f"{name}: FAILED; logs in {work}\n{traceback.format_exc()}", flush=True)
         return False
@@ -178,7 +288,7 @@ def run(name):
 
 
 def main():
-    todo = [n for n in ALL if not PARTS or any(p in n for p in PARTS)]
+    todo = [n for n in ALL + ALONE if not PARTS or any(p in n for p in PARTS)]
     assert todo, PARTS
     with concurrent.futures.ThreadPoolExecutor(LANES) as lanes:
         right = sum(lanes.map(run, todo))
