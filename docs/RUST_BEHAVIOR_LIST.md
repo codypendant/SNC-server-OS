@@ -85,10 +85,10 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 2 | 148 | 99 | 39 | 10 |
 | 3 | 411 | 327 | 70 | 14 |
 | 4 | 784 | 635 | 133 | 16 |
-| 5 | 509 | 4 | 8 | 497 |
+| 5 | 510 | 4 | 8 | 498 |
 | No slice in the plan | 439 | 26 | 9 | 404 |
 | Exempt | 69 | 0 | 12 | 57 |
-| **Total** | **2,743** | **1,314** | **392** | **1,037** |
+| **Total** | **2,744** | **1,314** | **392** | **1,038** |
 
 The stage of each row was assigned by rule and by eye.
 

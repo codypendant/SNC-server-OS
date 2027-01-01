@@ -1280,6 +1280,7 @@ def scenario_backfill(c, ev):
     wait(lambda: c.info(b, S1).get("arrived", "0:0") != "0:0", "B adopted the backfilled placement")
     assert c.info(b, S1)["serving"] == 1
     e = epoch_of(c)
+    assert f" epoch={e - 1} " in p1, (p1, e)  # one step per change: nodes tell by it that they missed none (AFR-R-67)
     out, _ = c.ctl("placement", "backfill")
     ev["again"] = out
     assert out.startswith("NOTHING; UNRESOLVED 2"), out
