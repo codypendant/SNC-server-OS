@@ -2,6 +2,7 @@
 //! `placement` files that keep this node's ID and the newest map it has seen.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
@@ -14,8 +15,9 @@ use snc_core::cluster::Home;
 use snc_core::placement::{Move, Placement};
 use snc_core::tls::{self, Chan};
 use snc_core::trace::Caller;
+use snc_core::wal::strerror;
 use snc_core::witness::net::ask;
-use snc_core::{Progress, Team, put};
+use snc_core::{Progress, Team, lock, put};
 
 use crate::control::Desks;
 
@@ -32,6 +34,7 @@ pub type Members = Vec<(String, SocketAddr)>;
 /// Where a node gets its map from, and what it got at the start.
 pub struct Control {
     pub from: Members,
+    pub node: u32,
     pub seat: Seat,
 }
 
@@ -82,30 +85,39 @@ pub fn named(p: &Placement) -> Result<(), String> {
     Ok(())
 }
 
-/// The first line of a small file; empty if there is none.
-fn read(path: &Path) -> String {
-    let b = fs::read(path).unwrap_or_default();
-    String::from_utf8_lossy(b.split(|c| *c == b'\n').next().unwrap_or_default()).into_owned()
+/// The first line of a small file; None: there is none.
+fn read(path: &Path) -> Result<Option<String>, String> {
+    match fs::read(path) {
+        Ok(b) => Ok(Some(String::from_utf8_lossy(b.split(|c| *c == b'\n').next().unwrap_or_default()).into_owned())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {}", path.display(), strerror(&e))),
+    }
 }
 
 pub fn keep(dir: &Path, name: &str, text: &str) -> Result<(), String> {
     put(dir, name, format!("{text}\n").as_bytes()).map_err(|_| format!("cannot write {}", dir.join(name).display()))
 }
 
-/// What `node` is in the cluster, and keeps it. Without an answer the map kept here does: what a node serves is decided by
-/// what has arrived there, not by the map alone (docs/MIGRATION_FAIL_CLOSED.md).
-pub fn resolve(from: &Members, dir: &Path, node: u32) -> Result<Seat, String> {
-    let _caller = Caller::enter("resolve");
-    let _ = fs::create_dir(dir);
-    let had = read(&dir.join("node"));
-    if !had.is_empty() && had != node.to_string() {
+/// Whether the directory says that it is this node's, and the map kept there.
+fn kept(dir: &Path, node: u32) -> Result<(bool, Option<Placement>), String> {
+    let had = read(&dir.join("node"))?;
+    if let Some(had) = had.as_ref().filter(|had| **had != node.to_string()) {
         return Err(format!("this data directory belongs to node {had}"));
     }
     let at = dir.join("placement");
-    let kept = Some(read(&at)).filter(|s| !s.is_empty()).map(|s| {
+    let map = read(&at)?.map(|s| {
         Placement::decode(&s).ok_or_else(|| format!("the stored placement map is malformed: {}", at.display()))
     });
-    let kept = kept.transpose()?;
+    Ok((had.is_some(), map.transpose()?))
+}
+
+/// What `node` is in the cluster, and keeps it, unless a server runs in the directory. Without an answer the map kept here
+/// does: what a node serves is decided by what has arrived there, not by the map alone (docs/MIGRATION_FAIL_CLOSED.md).
+pub fn resolve(from: &Members, dir: &Path, node: u32) -> Result<Seat, String> {
+    let _caller = Caller::enter("resolve");
+    let _ = fs::create_dir(dir);
+    let _held = lock(dir).map_err(|e| crate::text(e, Some(dir)))?;
+    let (named, kept) = kept(dir, node)?;
     let end = Instant::now() + PATIENCE;
     let got = loop {
         match get(from) {
@@ -131,10 +143,23 @@ pub fn resolve(from: &Members, dir: &Path, node: u32) -> Result<Seat, String> {
     if !stored {
         keep(dir, "placement", &placement.to_string())?;
     }
-    if had.is_empty() {
+    if !named {
         keep(dir, "node", &node.to_string())?;
     }
     Ok(Seat { placement, group, member, stored })
+}
+
+/// Once the directory is this server's: another one may have run there since `resolve`, and kept a newer map than `epoch`.
+pub fn confirm(dir: &Path, node: u32, seat: &Seat, epoch: u64) -> Result<(), String> {
+    let (named, kept) = kept(dir, node)?;
+    match kept {
+        Some(k) if k.cluster != seat.placement.cluster || k.epoch > epoch => {
+            return Err("another server kept another map in this data directory meanwhile".into());
+        }
+        Some(_) => {}
+        None => keep(dir, "placement", &seat.placement.to_string())?, // --rejoin moved it away with the old data
+    }
+    if named { Ok(()) } else { keep(dir, "node", &node.to_string()) }
 }
 
 /// The map this node goes by. No request of a client ever waits for the control plane.
@@ -143,7 +168,7 @@ pub struct Plane {
     dir: PathBuf,
     cluster: [u8; 16],
     pub group: u16,
-    /// And the epoch of the map that is kept in the directory.
+    /// And the epoch of the last map that could not be kept.
     seen: Mutex<(Home, u64)>,
     desks: Desks,
     progress: Arc<Progress>,
@@ -157,8 +182,7 @@ impl Plane {
         desks: Desks,
         progress: Arc<Progress>,
     ) -> Plane {
-        let (group, kept) = (home.group, home.map.epoch);
-        Plane { from, dir, cluster, group, seen: Mutex::new((home, kept)), desks, progress }
+        Plane { from, dir, cluster, group: home.group, seen: Mutex::new((home, 0)), desks, progress }
     }
 
     /// The thread that brings newer ones to the shards, until `stop` is closed.
@@ -194,23 +218,29 @@ impl Plane {
     }
 
     /// Before this standby serves: every shard has the map that is the last one decided, and this is the move that takes a
-    /// slot from its group. None: nobody answered.
+    /// slot from its group. None: nobody answered, or that map could not be kept.
     pub fn leaving(&self) -> Option<Option<Move>> {
         let p = decided(&self.from, self.cluster)?;
         self.adopt(&p);
-        Some(p.leaving(self.group))
+        (self.epoch() >= p.epoch).then(|| p.leaving(self.group))
     }
 
     fn adopt(&self, p: &Placement) {
-        let (home, kept) = &mut *self.seen.lock().unwrap();
-        // A majority's answer may be older than one this node had.
-        if p.epoch > *kept && keep(&self.dir, "placement", &p.to_string()).is_ok() {
-            *kept = p.epoch;
-        }
+        let (home, failed) = &mut *self.seen.lock().unwrap();
         let was = home.map.epoch;
-        if !home.adopt(p) {
+        // A majority's answer may be older than one this node had.
+        if p.epoch <= was {
             return;
         }
+        // Else a start without the control plane would go back behind what it served by.
+        if let Err(why) = keep(&self.dir, "placement", &p.to_string()) {
+            if *failed != p.epoch {
+                *failed = p.epoch;
+                eprintln!("control: {why}: placement epoch {} is not adopted", p.epoch);
+            }
+            return;
+        }
+        home.adopt(p);
         eprintln!("snc: placement epoch {} adopted (was {was})", p.epoch);
         let map = home.map.clone();
         self.desks.each(move |s| s.set_map(map.clone()));

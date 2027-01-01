@@ -7,8 +7,10 @@ the map: nothing of it runs.
            objects get slots that are still here; a transfer to there is accepted and waits
   arrived  a slot that came with a move this node never saw: E_MIGRATING, counted as unproven
   kept     the map outlives a restart without the control plane; an older map and another cluster's are not taken
-  none     a shard without a slot has the other make its objects, and a group without one refuses creates and sessions
-           (on snc_rs_server; on snc_server that shard never ends looking for an ID, D-30)
+  none     a shard without a slot has the other make its objects and keeps sessions of its own, and a group without one
+           refuses creates (on snc_rs_server; on snc_server that shard never ends looking for an ID, D-30)
+  unkept   a map that cannot be written is not gone by either (snc_rs_server; D-32)
+  rival    a second start on the directory changes nothing there, and an unreadable file is not taken for none (D-32)
 
   before   what comes before "another group's": a standby's refusal, and of a create or a delete that of a full shard
   refused  flags and files that do not go with a cluster, each by name and before anything is written
@@ -16,6 +18,7 @@ the map: nothing of it runs.
 
 Usage: test_cluster_map.py BUILD_DIR [CASE ...]"""
 import collections
+import contextlib
 import os
 import re
 import shutil
@@ -39,7 +42,7 @@ from ports import free_ports  # noqa: E402
 
 BUILD = os.path.abspath(sys.argv[1])
 CLUSTER = 5
-LOST, OVERLOADED, STANDBY, REPLAYED_OLD, MOVED, MIGRATING = 1, 9, 11, 13, 16, 18
+LOST, OVERLOADED, STANDBY, REPLAYED_OLD, NOT_OWNER, MOVED, MIGRATING = 1, 9, 11, 13, 14, 16, 18
 OURS, OTHER, SPACE = "ab" * 16, "cd" * 16, "11" * 16
 
 
@@ -52,7 +55,7 @@ class Node:
         self.state = f"{work}/{name}.w"
         self.witness = self.p = None
         self.up_witness(new=True)
-        self.version = 0
+        self.version, self.control = 0, self.w
 
     def up_witness(self, new=False):
         self.witness = subprocess.Popen([f"{BUILD}/snc_witness", "--port", str(self.w), "--state", self.state, "--id", "0",
@@ -80,7 +83,7 @@ class Node:
 
     def start(self, *more):
         self.authority = ["--lease-authority", witness_state.authority_id(BUILD, self.w)]
-        args = ["--control", f"127.0.0.1:{self.w}", "--node-id", "1", "--data-dir", self.dir, "--admin-port",
+        args = ["--control", f"127.0.0.1:{self.control}", "--node-id", "1", "--data-dir", self.dir, "--admin-port",
                 str(self.admin), *self.authority, *more]
         at = os.path.getsize(self.log) if os.path.exists(self.log) else 0
         self.p = subprocess.Popen([f"{BUILD}/snc_server", *args], stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
@@ -282,16 +285,145 @@ def none(work, n):
         print("none: not on snc_server")
         return
     for s in (0, 1):
-        for what in ((rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1)), (rr.OPEN,)):
-            r = n.client(s).ask(*what)
-            assert (r[0], r[3], r[5]) == (MOVED, bytes(16), go(1)), (what, r)
+        r = n.client(s).ask(rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1))
+        assert (r[0], r[3], r[5]) == (MOVED, bytes(16), go(1)), r
+        sid = opened(n, s)
+        r = n.client(s).ask(rr.CREATE, rr.ACCOUNT, bytes(16), sid + struct.pack("<Q", 1) + rr.account(1), rr.SEQUENCED)
+        assert (r[0], r[3], r[5]) == (MOVED, bytes(16), go(1)), r
     for epoch, runs, only in ((2, "1*4095,0*1", 4095), (3, "1*6,0*1,1*4089", 6)):
         n.adopt(epoch, runs)
         assert {slot(n.client(s).create(1)) for s in (0, 1) for _ in range(5)} == {only}  # one shard has none
-        if epoch == 2:
-            sid = n.client(1).ask(rr.OPEN)[3]
-    r = n.client(1).ask(rr.CREATE, rr.ACCOUNT, bytes(16), sid + struct.pack("<Q", 1) + rr.account(1), rr.SEQUENCED)
-    assert (r[0], r[3], r[5]) == (MOVED, bytes(16), go(3)), r  # it can be made only where its session is
+        empty = 1 - only % 2
+        here, there = n.client(empty).create(1), next(i for i in iter(lambda: os.urandom(16), 0) if slot(i) % 2 == empty)
+        for sid in ([old] if epoch == 3 else []) + [opened(n, empty)]:
+            for k, kind, what, target, body, want in (
+                    (1, rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1), (NOT_OWNER, bytes(16), b"")),
+                    (2, rr.EXEC, rr.DEPOSIT, here, rr.amount(1), (NOT_OWNER, here, b"")),
+                    (3, rr.EXEC, rr.DEPOSIT, there, rr.amount(1), (MOVED, there, go(epoch)))):
+                r = n.client(empty).ask(kind, what, target, sid + struct.pack("<Q", k) + body, rr.SEQUENCED)
+                assert (r[0], r[3], r[5]) == want, (epoch, k, r)
+        old = opened(n, 1)
+        r = n.client(1 - empty).ask(rr.CREATE, rr.ACCOUNT, bytes(16), opened(n, 1 - empty) + struct.pack("<Q", 1) + rr.account(1),
+                                    rr.SEQUENCED)
+        assert r[0] == 0 and slot(r[3]) == only, r
+    n.stop()
+
+
+def opened(n, shard):
+    r = n.client(shard).ask(rr.OPEN)
+    assert r[0] == 0 and slot(r[3]) % 2 == shard, r
+    return r[3]
+
+
+def as_witness(server):
+    getattr(sys.modules.get("sitecustomize"), "witness", lambda port: None)(server.getsockname()[1])
+    return server
+
+
+def mute(witness):
+    """A control member in front of that one, which says nothing about the map until it is told to."""
+    control, mapless = as_witness(socket.create_server(("127.0.0.1", 0))), threading.Event()
+    mapless.set()
+
+    def serve():
+        while True:
+            try:
+                s, _ = control.accept()
+            except OSError:
+                return
+            with s, contextlib.suppress(OSError):
+                line = s.makefile().readline().strip()
+                if not (mapless.is_set() and line.startswith("PLACEMENT")):
+                    s.sendall(((fc.ask(witness, line, 5) or "") + "\n").encode())
+
+    threading.Thread(target=serve, daemon=True).start()
+    return control, mapless
+
+
+def unkept(work, n):
+    n.map(1, "0*4096")
+    if "snc_rs_server" not in n.start():
+        print("unkept: not on snc_server")
+        return
+    x = n.client().create(1000)
+    os.mkdir(f"{n.dir}/placement.tmp")  # where the next map is written first
+    n.map(2, without({slot(x)}))
+    said = f"control: cannot write {n.dir}/placement: placement epoch 2 is not adopted\n"
+    fc.wait(lambda: said in open(n.log).read(), "the refusal")
+    time.sleep(2.2)
+    assert open(n.log).read().count(said) == 1
+    for when in ("running", "started without the control plane"):
+        assert " epoch=1 " in fc.ask(n.admin, "HEALTH") and n.client().balance(x) == 1000, when
+        assert " epoch=1 " in open(f"{n.dir}/placement").read()
+        if when == "running":
+            n.stop(signal.SIGKILL)
+            control, mapless = mute(n.w)
+            n.control = control.getsockname()[1]
+            assert "provisional" in n.start()
+    os.rmdir(f"{n.dir}/placement.tmp")
+    mapless.clear()
+    n.at(2)
+    control.close()
+    assert " epoch=2 " in open(f"{n.dir}/placement").read() and n.client().ask(rr.EXEC, rr.BALANCE, x)[0] == MOVED
+    n.stop()
+
+
+def rival(work, n):
+    """Other starts on the same directory, and files that cannot be read."""
+    n.map(1, "0*4096")
+    if "snc_rs_server" not in n.start():
+        print("rival: not on snc_server")
+        return
+    args = ["--node-id", "1", "--data-dir", n.dir, *n.authority]
+    with as_witness(socket.create_server(("127.0.0.1", 0))) as control:  # answers with what was right when it was asked
+        text, asked, go_on = open(f"{n.dir}/placement").read().strip(), threading.Event(), threading.Event()
+
+        def serve():
+            while True:
+                try:
+                    s, _ = control.accept()
+                except OSError:
+                    return
+                with s, contextlib.suppress(OSError):  # one who asked is killed
+                    s.makefile().readline()
+                    asked.set()
+                    go_on.wait(20)
+                    s.sendall(f"MAP {text}\n".encode())
+
+        threading.Thread(target=serve, daemon=True).start()
+        late = ["--control", f"127.0.0.1:{control.getsockname()[1]}", *args]
+        in_use = f"control: data directory {n.dir} is in use by another engine (its lock is held)"
+        assert fails(late) == (1, in_use) and not asked.is_set()
+        # It had the directory first, and its answer is late: no other starts meanwhile.
+        n.stop()
+        p = subprocess.Popen([f"{BUILD}/snc_server", *late], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert asked.wait(20)
+        assert fails(["--control", f"127.0.0.1:{n.w}", *args]) == (1, in_use)
+        p.kill()
+        p.wait()
+        go_on.set()
+        n.start()
+        n.adopt(2, "0*4096")
+        assert fails(late) == (1, in_use) and " epoch=2 " in open(f"{n.dir}/placement").read()
+        n.stop()
+        assert fails(late) == (1, "control: the stored map is newer than the control plane's")
+    args = ["--control", f"127.0.0.1:{n.w}", *args]
+    for name, empty in (("node", "this data directory belongs to node "),
+                        ("placement", f"the stored placement map is malformed: {n.dir}/placement")):
+        at = f"{n.dir}/{name}"
+        had = open(at).read()
+        open(at, "w").close()
+        assert fails(args) == (1, f"control: {empty}"), name
+        os.unlink(at)
+        os.mkdir(at)
+        assert fails(args) == (1, f"control: cannot read {at}: Is a directory"), name
+        os.rmdir(at)
+        with open(at, "w") as f:
+            f.write(had[:-9])
+        assert fails(args)[0] == 1 or name == "node"
+        with open(at, "w") as f:
+            f.write(had)
+    n.start()
     n.stop()
 
 
@@ -487,7 +619,7 @@ def adopt(work, n):
 
 
 def main():
-    cases = {"orders": orders, "arrived": arrived, "kept": kept, "none": none, "before": before, "generation": generation,
+    cases = {"orders": orders, "arrived": arrived, "kept": kept, "none": none, "unkept": unkept, "rival": rival, "before": before, "generation": generation,
              "refused": refused, "adopt": adopt}
     for name in ONLY or ["listed", *cases]:
         work = tempfile.mkdtemp(prefix="snc-cmap-")

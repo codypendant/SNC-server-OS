@@ -1257,6 +1257,7 @@ fn what_waits_is_shown_as_the_cxx_engine_shows_it() {
         own.extend(exec(OP_TRANSFER, ids[1], &transfer_args(ids[2], 5, 1)));
         own.extend(exec(OP_SET_EMAIL, ids[1], &set_email_args(1, b"new@b"))); // its key waits in the index
         e.conns[0].write_all(&own).unwrap();
+        while e.fact("GAUGES", "s0.index_pending") + e.fact("GAUGES", "s1.index_pending") == 0 {} // the last of them
         e.conns[1].write_all(&exec(OP_DEPOSIT, ids[1], &amount_args(1, 1))).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         said.push(some("GAUGES", waiting, &e));
