@@ -282,9 +282,7 @@ def kept(work, n):
 
 def none(work, n):
     n.map(1, "1*4096")
-    if "snc_rs_server" not in n.start():
-        print("none: not on snc_server")
-        return
+    n.start()
     for s in (0, 1):
         r = n.client(s).ask(rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1))
         assert (r[0], r[3], r[5]) == (MOVED, bytes(16), go(1)), r
@@ -358,9 +356,7 @@ def mute(witness):
 
 def unkept(work, n):
     n.map(1, "0*4096")
-    if "snc_rs_server" not in n.start():
-        print("unkept: not on snc_server")
-        return
+    n.start()
     x = n.client().create(1000)
     os.mkdir(f"{n.dir}/placement.tmp")  # where the next map is written first
     n.map(2, without({slot(x)}))
@@ -387,9 +383,7 @@ def unkept(work, n):
 def rival(work, n):
     """Other starts on the same directory, and files that cannot be read."""
     n.map(1, "0*4096")
-    if "snc_rs_server" not in n.start():
-        print("rival: not on snc_server")
-        return
+    n.start()
     args = ["--node-id", "1", "--data-dir", n.dir, *n.authority]
     with as_witness(socket.create_server(("127.0.0.1", 0))) as control:  # answers with what was right when it was asked
         text, asked, go_on = open(f"{n.dir}/placement").read().strip(), threading.Event(), threading.Event()

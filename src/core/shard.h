@@ -541,6 +541,27 @@ class Shard {
   ObjectHeader* put_image(const SlotObject& so, u64& lsn);
   void drop_object(ObjectHeader* o, u64& lsn);
   Status refuse_unserved(u16 slot, RunOut& out);
+  void refuse_no_slot(RunOut& out);
+  // Mints on from `id` until it is in a slot that `want` takes; false: none is.
+  template <class F>
+  bool mint(const F& want, ObjectID& id) {
+    for (;;) {
+      for (u32 n = 0; n < kSlots; ++n, id = minter_.next()) {
+        if (want(slot_of(id))) return true;
+      }
+      u32 s = 0;
+      while (s < kSlots && !want(static_cast<u16>(s))) ++s;
+      if (s == kSlots) return false;
+    }
+  }
+  // For an object of the runtime's own, which stays with this shard whoever
+  // has its slot: another group's only where this shard has no other.
+  ObjectID own_id() {
+    ObjectID id = minter_.next();
+    const auto own = [&](u16 s) { return slots_.owner[s] == id_; };
+    if (!mint([&](u16 s) { return own(s) && !foreign_slot(s); }, id)) (void)mint(own, id);
+    return id;
+  }
 
   // One part chunk write (S3, docs/S3_WRITEBACK.md section 3). The write's
   // completion context: it owns the chunk's buffer from submit until that

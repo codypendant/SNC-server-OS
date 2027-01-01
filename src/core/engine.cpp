@@ -1079,6 +1079,7 @@ void Engine::recover() {
   // per data directory, held until stop.
   if (state_->dir_lock < 0) {
     state_->dir_lock = lock_data_dir(dir);
+    if (cfg_.locked) cfg_.locked();
   }
   io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
   DirRole role = read_role(dir);
