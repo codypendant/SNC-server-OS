@@ -495,7 +495,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         }
         f.leases = control.iter().map(|m| m.1).collect();
         f.home = Some(Home { map: map.into(), group, member });
-        f.control = Some(Control { from: control, seat });
+        f.control = Some(Control { from: control, node: id, seat });
     } else if !groups.is_empty() {
         let map = Map::new(groups.clone()).unwrap_or_else(|why| refuse(&format!("snc_server: refused: {why}")));
         f.home = Some(Home { map: map.into(), group, member });

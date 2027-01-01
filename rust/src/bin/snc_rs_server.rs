@@ -147,9 +147,16 @@ fn main() {
         let why = if remapped { " (shard count changed)" } else { "" };
         say(format_args!("recovery: checkpoint before serving{why} in {:.2}s", took.as_secs_f64()));
     }
-    if flags.control.is_some() && flags.space_uuid != Some(shards[0].space_uuid()) {
-        eprintln!("control: this data directory holds another space than its group's");
-        exit(1);
+    if let Some((c, dir)) = flags.control.as_ref().zip(dir) {
+        if flags.space_uuid != Some(shards[0].space_uuid()) {
+            eprintln!("control: this data directory holds another space than its group's");
+            exit(1);
+        }
+        let epoch = shards[0].home().map_or(0, |h| h.map.epoch);
+        plane::confirm(dir, c.node, &c.seat, epoch).unwrap_or_else(|why| {
+            eprintln!("control: {why}");
+            exit(1)
+        });
     }
     let ports = port.map_or("none".into(), |p| format!("{p}-{}", u32::from(p) + u32::from(flags.shards) - 1));
     eprintln!(

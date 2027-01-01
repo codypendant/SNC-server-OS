@@ -2005,8 +2005,12 @@ impl Shard {
         any.then(|| self.mint(|s, id| if here { s.fits(id) } else { s.serves(id) }))
     }
 
-    /// The refusal when there is none. It names the map, as `moved` does, so the client can look where else to go.
+    /// The refusal when there is none: another shard may have one, or else another group. That names the map, as `moved`
+    /// does, so the client can look where else to go.
     pub fn no_slots(&self) -> Pending {
+        if self.has_slots.1 {
+            return self.reply(Status::NotOwner, ObjectId::NULL, 0, 0);
+        }
         let mut p = self.reply(Status::Moved, ObjectId::NULL, 0, 0);
         p.reply.result = self.home.as_ref().expect("else there are slots").moved(0).to_vec();
         p
@@ -2107,7 +2111,8 @@ impl Shard {
         if !self.admit(wal::record_size(session::SIZE), WAITER) {
             return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
         }
-        let Some(id) = self.new_id(true) else { return self.no_slots() };
+        // It stays with the shard when its slot goes to another group, so where every slot has gone any of them does.
+        let id = self.new_id(true).unwrap_or_else(|| self.mint(|s, id| s.owns(id)));
         let payload = Session { touched: session::now_s(), ..Session::default() }.encode().to_vec();
         self.insert(id, session::TYPE_ID, session::TYPE.schema_ver, payload)
     }
