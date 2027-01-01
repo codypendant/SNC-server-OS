@@ -45,11 +45,14 @@ impl Default for CkptConfig {
     }
 }
 
-/// A struct of counts that also tells their names.
+/// A struct of counts that also tells their names, with what goes before each.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! gauges {
     ($(#[$m:meta])* $t:ident: $($name:ident)*) => {
+        $crate::gauges! { $(#[$m])* $t "": $($name)* }
+    };
+    ($(#[$m:meta])* $t:ident $before:literal: $($name:ident)*) => {
         $(#[$m])*
         #[derive(Clone, Copy, Default, Debug)]
         pub struct $t {
@@ -58,7 +61,7 @@ macro_rules! gauges {
 
         impl $t {
             pub fn each(&self) -> impl Iterator<Item = (&'static str, u64)> {
-                [$((stringify!($name), self.$name)),*].into_iter()
+                [$((concat!($before, stringify!($name)), self.$name)),*].into_iter()
             }
         }
     };

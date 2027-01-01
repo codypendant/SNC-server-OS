@@ -16,6 +16,7 @@ mod index;
 pub mod lease;
 mod links;
 mod node;
+mod node_link;
 pub mod pacer;
 mod part;
 pub mod placement;
@@ -35,6 +36,8 @@ pub mod trace;
 mod types;
 pub mod wal;
 pub mod witness;
+#[doc(hidden)]
+pub mod xnode;
 mod xxh3;
 
 #[doc(hidden)]
@@ -49,6 +52,7 @@ pub use index::MAX_KEY;
 pub use links::From as LinksFrom;
 #[doc(hidden)]
 pub use node::{hold, open_history, put, read_history};
+pub use node_link::{Config as LinkConfig, LinkGauges};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use promote::{Order, Team};
 #[doc(hidden)]

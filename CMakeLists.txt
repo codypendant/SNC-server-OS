@@ -210,6 +210,7 @@ if(PYTHON3)
   add_test(NAME test_retry_refund COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_retry_refund.py ${CMAKE_BINARY_DIR})
   # A standby and a primary made of bytes: every Hello, stray connections, records, bounded memory (AFR-R-15).
   add_test(NAME test_node_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_node_link.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_link_bytes COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_link_bytes.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_standby_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_standby_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_primary_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_seed_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_seed_link.py ${CMAKE_BINARY_DIR})

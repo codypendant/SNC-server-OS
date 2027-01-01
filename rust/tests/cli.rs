@@ -85,12 +85,13 @@ const BUILT: [(&str, Option<&str>); 65] = [
 ];
 
 /// Variables read here, and what a wrong one is told.
-const BUILT_VARS: [(&str, &str); 6] = [
+const BUILT_VARS: [(&str, &str); 7] = [
     ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
     ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
     ("SNC_FOLLOWUP_INTAKE", "SNC_FOLLOWUP_INTAKE must be on or off"),
     ("SNC_FOLLOWUP_WINDOW", "SNC_FOLLOWUP_WINDOW must be a number 0..1048576"),
     ("SNC_EXCHANGE_BUDGET", "SNC_EXCHANGE_BUDGET must be a number 0..16777216"),
+    ("SNC_LINK_HOLD_MAX", "SNC_LINK_HOLD_MAX must be a number 0..16777216"),
     ("SNC_XNODE_ACCOUNTING", "SNC_XNODE_ACCOUNTING must be on or off"),
 ];
 

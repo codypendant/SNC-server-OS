@@ -374,10 +374,9 @@ pub struct Greeting {
 /// One Hello, on a connection that then goes. None: no answer.
 pub(crate) fn greet(about: &About, to: &Replica, patience: Duration) -> Option<Greeting> {
     let mut s = dial(to, to.port.wrapping_add(about.shard), patience, patience).ok()?;
-    s.socket().set_read_timeout(Some(patience)).ok()?;
     s.write_all(&hello(about)).and_then(|_| s.flush()).ok()?;
     let mut a = [0; 32];
-    s.read_exact(&mut a).ok().filter(|_| a[..8] == *MAGIC)?;
+    s.read_exact_by(&mut a, Instant::now() + patience).ok().filter(|_| a[..8] == *MAGIC)?;
     Some(Greeting { status: u32_at(&a, 8), next_lsn: le64(&a[16..]), last_crc: u32_at(&a, 12) })
 }
 

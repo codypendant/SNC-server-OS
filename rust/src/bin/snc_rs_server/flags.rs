@@ -13,7 +13,8 @@ use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
 use snc_core::witness::net::{is_this_machine, resolve};
-use snc_core::{Admission, CkptConfig, Intake, LinksFrom, Rebind, Replica, allowed_cpus};
+use snc_core::xnode::Times;
+use snc_core::{Admission, CkptConfig, Intake, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
 use crate::plane::{self, Control, Members};
@@ -34,8 +35,7 @@ const WAITING: &[(&str, bool, &str)] = &[
 const WALK_US_MAX: u64 = 60_000_000;
 
 /// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] =
-    &[("SNC_LINK_HOLD_MAX", "clusters"), ("SNC_XNODE_ACCOUNTING", "clusters"), ("SNC_HA_KEEP", "clusters")];
+const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "clusters")];
 
 pub struct Flags {
     pub shards: u16,
@@ -99,6 +99,7 @@ pub struct Flags {
     /// What said so, if not --cluster.
     pub control: Option<Control>,
     pub links: LinksFrom,
+    pub xnode: LinkConfig,
 }
 
 /// The other node of the pair, which may have become the primary.
@@ -168,6 +169,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         home: None,
         control: None,
         links: LinksFrom::default(),
+        xnode: LinkConfig::default(),
     };
     let mut shards = 0;
     let mut standby_host = None;
@@ -621,21 +623,27 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             _ => refuse("snc_server: refused: SNC_FOLLOWUP_INTAKE must be on or off"),
         };
         if !f.intake.on {
-            f.intake.window = 0;
+            (f.intake.window, f.intake.from_links, f.xnode.accounting) = (0, 0, false);
         }
         eprintln!("snc: SNC_FOLLOWUP_INTAKE={v} overrides the follow-up intake gates");
     }
-    for (var, max, to) in
-        [("SNC_FOLLOWUP_WINDOW", 1 << 20, &mut f.intake.window), ("SNC_EXCHANGE_BUDGET", 1 << 24, &mut f.intake.budget)]
-    {
+    for (var, max, to) in [
+        ("SNC_FOLLOWUP_WINDOW", 1 << 20, &mut f.intake.window),
+        ("SNC_EXCHANGE_BUDGET", 1 << 24, &mut f.intake.budget),
+        ("SNC_LINK_HOLD_MAX", 1 << 24, &mut f.intake.from_links),
+    ] {
         if let Some(v) = env(var) {
             let n = number(&v).filter(|&n| n <= max);
             *to = n.unwrap_or_else(|| refuse(&format!("snc_server: refused: {var} must be a number 0..{max}")));
             eprintln!("snc: {var}={to} overrides the configured value");
         }
     }
-    if env("SNC_XNODE_ACCOUNTING").is_some_and(|v| v != "on" && v != "off") {
-        refuse("snc_server: refused: SNC_XNODE_ACCOUNTING must be on or off");
+    if let Some(v) = env("SNC_XNODE_ACCOUNTING") {
+        if v != "on" && v != "off" {
+            refuse("snc_server: refused: SNC_XNODE_ACCOUNTING must be on or off");
+        }
+        f.xnode.accounting = v == "on";
+        eprintln!("snc: SNC_XNODE_ACCOUNTING={v} overrides cross-node accounting");
     }
     if f.intake.on && f.intake.budget == 0 {
         refuse(
@@ -648,6 +656,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              >= T_dead (xnode_hb_ms {hb}, xnode_dead_ms {dead}, xnode_release_ms {release}, xnode_block_ms {block})"
         ));
     }
+    let ns = |ms: u32| u64::from(ms) * 1_000_000;
+    f.xnode.times = Times { beat: ns(hb), dead: ns(dead), release: ns(release) };
+    (f.xnode.block, f.xnode.host) = (ns(block), f.host);
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
             not_built(var, needs);

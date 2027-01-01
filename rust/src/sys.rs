@@ -1,6 +1,6 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
 //! superblock placement check, getifaddrs, clock_gettime, getrandom, close and _exit for the witness, the signal mask and
-//! sigwait for the server's clean stop, epoll, the listen backlog, CPU affinity and priority for the shard loop and its helpers. The
+//! sigwait for the server's clean stop, epoll, the listen backlog, SO_LINGER, CPU affinity and priority for the shard loop and its helpers. The
 //! crate's only direct system calls.
 #![allow(unsafe_code)]
 
@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
     fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout_ms: i32) -> i32;
     fn eventfd(init: u32, flags: i32) -> i32;
+    fn setsockopt(fd: i32, level: i32, name: i32, value: *const i32, len: u32) -> i32;
     fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
     fn setpriority(which: u32, who: u32, nice: i32) -> i32;
@@ -76,6 +77,7 @@ pub const EPOLLIN: u32 = 0x1;
 pub const EPOLLOUT: u32 = 0x4;
 pub const EPOLLERR: u32 = 0x8;
 pub const EPOLLHUP: u32 = 0x10;
+pub const EPOLLRDHUP: u32 = 0x2000;
 pub const EPOLLONESHOT: u32 = 1 << 30;
 const EPOLL_CLOEXEC: i32 = 0o2_000_000;
 const EFD_CLOEXEC_NONBLOCK: i32 = 0o2_004_000;
@@ -338,6 +340,14 @@ pub fn random_u64() -> u64 {
         assert!(e.kind() == io::ErrorKind::Interrupted, "getrandom: {e}");
     }
     r
+}
+
+/// Closed, it sends nothing more, not even what it took, and tells the other end so.
+pub fn reset_on_close(s: &std::net::TcpStream) -> io::Result<()> {
+    const SOL_SOCKET: i32 = 1;
+    const SO_LINGER: i32 = 13;
+    let at_once = [1i32, 0];
+    check(unsafe { setsockopt(s.as_raw_fd(), SOL_SOCKET, SO_LINGER, at_once.as_ptr(), 8) }).map(|_| ())
 }
 
 /// Changes how many connections wait unaccepted; std asks for 128.
