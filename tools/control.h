@@ -204,7 +204,7 @@ inline std::optional<std::string> read_small(const std::string& path) {
   return s.substr(0, s.find('\n'));
 }
 
-// Written whole and synced, then renamed into place.
+// Written whole and synced, then renamed into place. True: it is there after a power cut too.
 inline bool write_synced(const std::string& path, const std::string& text) {
   const std::string tmp = path + ".tmp";
   int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
@@ -214,12 +214,11 @@ inline bool write_synced(const std::string& path, const std::string& text) {
   ::close(fd);
   if (!ok || ::rename(tmp.c_str(), path.c_str()) != 0) return false;
   const std::string dir = path.substr(0, path.rfind('/'));
-  int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (dfd >= 0) {
-    ::fsync(dfd);
-    ::close(dfd);
-  }
-  return true;
+  fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool synced = ::fsync(fd) == 0;
+  ::close(fd);
+  return synced;
 }
 
 // What the data directory says: whether it names this node (throws if

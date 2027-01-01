@@ -260,19 +260,19 @@ contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_N
 contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
 contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:136	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
 contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	yes	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
-contract.control.fetch.newest-kept	A running node ignores a map of another cluster, and adopts a newer map than the one on disk only once it has stored it. One that cannot be stored is asked for again	tools/control.h:381	CONTROL_PLANE	test_control.py test_cluster_map.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster || !take(p)) return false;
+contract.control.fetch.newest-kept	A running node ignores a map of another cluster, and adopts a newer map than the one on disk only once it has stored it. One that cannot be stored is asked for again	tools/control.h:380	CONTROL_PLANE	test_control.py test_cluster_map.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster || !take(p)) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:88	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
 contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:157	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	partial	1		const u64 count = std::max(want, kLeaseBlock);
 contract.control.leases.short-block	A block smaller than the caller needs, or an answer without an authority identity, is not used. A block smaller than the 65,536 asked for is used if it covers the need	tools/control.h:164	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
 contract.control.members.name-once	In TLS mode a member name given twice is refused	tools/control.h:58	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	5		if (names[j] == name) return "the member name " + name + " is given twice";
 contract.control.members.trailing-comma	A member list with a trailing comma, a bad port or a bad name is refused whole	tools/control.h:43	CONTROL_PLANE	test_control.py	no	5		if (!text.empty() && text.back() == ',') return false;
 contract.control.node.files-synced	The node and placement files are written to a temporary file, synced and renamed, so a crash leaves the old or the new one	tools/control.h:213	CONTROL_PLANE	test_control.py	no	5		const bool ok = ::write(fd, s.data(), s.size()) == static_cast<ssize_t>(s.size()) && ::fsync(fd) == 0;
-contract.control.node.locked	A start reads and writes the node and placement files only while it holds the directory's lock, and looks at them again once the engine holds it	tools/control.h:274	CONTROL_PLANE	test_cluster_map.py	no	5		lock.fd = lock_data_dir(data_dir);
-contract.control.node.newer-stored	A stored map newer than the control plane's refuses the start	tools/control.h:303	CONTROL_PLANE	test_control.py	no	5		if (stored->epoch > p.epoch) {
-contract.control.node.no-placement	A cluster without a placement refuses the start, even when a map is stored	tools/control.h:288	CONTROL_PLANE	test_control.py	no	5		why = "the cluster has no placement yet (snc_ctl init)";
-contract.control.node.other-cluster	A control plane that serves another cluster than the stored map's refuses the start	tools/control.h:299	CONTROL_PLANE	test_control.py	no	5		if (stored->cluster_id != p.cluster_id) {
-contract.control.node.other-owner	A data directory that records another NodeID, or an empty one, is refused	tools/control.h:234	CONTROL_PLANE	test_control.py test_cluster_map.py	no	5		if (*had != std::to_string(node_id)) throw
-contract.control.node.stored-map	A node starts on its stored map when no control member answers in time, and refuses to start if it has none. A directory that was last a standby does not start as a primary on the stored map	tools/control.h:296	CONTROL_PLANE	test_control.py	no	5		p = *stored; out.stored = true;
+contract.control.node.locked	A start reads and writes the node and placement files only while it holds the directory's lock, and looks at them again once the engine holds it	tools/control.h:273	CONTROL_PLANE	test_cluster_map.py	no	5		lock.fd = lock_data_dir(data_dir);
+contract.control.node.newer-stored	A stored map newer than the control plane's refuses the start	tools/control.h:302	CONTROL_PLANE	test_control.py	no	5		if (stored->epoch > p.epoch) {
+contract.control.node.no-placement	A cluster without a placement refuses the start, even when a map is stored	tools/control.h:287	CONTROL_PLANE	test_control.py	no	5		why = "the cluster has no placement yet (snc_ctl init)";
+contract.control.node.other-cluster	A control plane that serves another cluster than the stored map's refuses the start	tools/control.h:298	CONTROL_PLANE	test_control.py	no	5		if (stored->cluster_id != p.cluster_id) {
+contract.control.node.other-owner	A data directory that records another NodeID, or an empty one, is refused	tools/control.h:233	CONTROL_PLANE	test_control.py test_cluster_map.py	no	5		if (*had != std::to_string(node_id)) throw
+contract.control.node.stored-map	A node starts on its stored map when no control member answers in time, and refuses to start if it has none. A directory that was last a standby does not start as a primary on the stored map	tools/control.h:295	CONTROL_PLANE	test_control.py	no	5		p = *stored; out.stored = true;
 contract.control.sync.malformed-stops	A linearizable read that returns no placement or a malformed one fails and does not try another member	tools/control.h:127	CONTROL_PLANE	test_control.py	no	5		why = "no placement (or a malformed one) in the control plane"; return false;
 contract.engine.adopt.durable-before-answer	A standby that takes on its primary's newer term first writes it to its superblock, then ends the link of the older term on every shard, and only then lets any shard answer the new primary	src/core/engine.cpp:857	AFR_R60_Owner_Decision	test_standby_term.cpp	yes	4		run_on_all_([&](u16) { current_shard()->adopt_term(term); });
 contract.engine.adopt.takes-turns	Taking on a term, a checkpoint and a promotion run one at a time. A standby promoted first does not take on the term; one that took it on first refuses the promotion decided for its older term	src/core/engine.cpp:848	AFR_R60_Owner_Decision	test_standby_term.cpp	yes	4		if (!standby_() || term <= sb_.term) return true;
@@ -1196,9 +1196,9 @@ file./lease_authority	file or directory /lease_authority (4 places)	src/core/eng
 file./links_generation	file or directory /links_generation	src/core/engine.cpp:992	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp test_xnode_proc.py	no	5		
 file./manifest	file or directory /manifest (2 places)	src/core/storage.cpp:865	CORE_CONTRACTS 13A	test_ckpt_stale.cpp test_lease_authority.cpp +6	yes	2		
 file./manifest.tmp	file or directory /manifest.tmp	src/core/storage.cpp:865	CORE_CONTRACTS 13A	none	partial	2		
-file./node	file or directory /node (3 places)	tools/control.h:233	CONTROL_PLANE	test_afr_r33.cpp test_backup_restore.py +47	no	5		
+file./node	file or directory /node (3 places)	tools/control.h:232	CONTROL_PLANE	test_afr_r33.cpp test_backup_restore.py +47	no	5		
 file./part-%03u.ckpt	file or directory /part-%03u.ckpt	src/core/storage.cpp:157	CORE_CONTRACTS 13A	test_lease_authority.cpp	yes	2		
-file./placement	file or directory /placement (4 places)	tools/control.h:237	CONTROL_PLANE	test_afr_r33.cpp test_baseline_move.py +27	no	5		
+file./placement	file or directory /placement (4 places)	tools/control.h:236	CONTROL_PLANE	test_afr_r33.cpp test_baseline_move.py +27	no	5		
 file./role	file or directory /role (2 places)	src/core/engine.cpp:193	none	test_afr_r33.py test_async_failover.py +30	yes	4		
 file./spare.tmp	file or directory /spare.tmp	src/core/storage.cpp:1431	WAL_FORMAT_V1	test_afr_r33.cpp test_io_fence.cpp +1	yes	2		
 file./superblock.a	file or directory /superblock.a	src/core/storage.cpp:467	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +4	yes	0		
@@ -1648,13 +1648,13 @@ refuse.cluster.cluster-bad-entry-9f06	cluster: bad entry '…'	src/core/cluster.
 refuse.cluster.cluster-bad-number-in-880f	cluster: bad number in '…'	src/core/cluster.cpp:91	CLUSTER	none	no	5		
 refuse.cluster.cluster-expected-host-link-port-shards-be74	cluster: expected host:link_port:shards[:client_port], got '…'	src/core/cluster.cpp:83	CLUSTER	none	no	5		
 refuse.cluster.cluster-members-of-one-group-with-e910	cluster: members of one group with different shard counts in '…'	src/core/cluster.cpp:97	CLUSTER	none	no	5		
-refuse.control.another-server-kept-another-map-in-e528	another server kept another map in this data directory meanwhile	tools/control.h:347	CONTROL_PLANE	none	no	5		
+refuse.control.another-server-kept-another-map-in-e528	another server kept another map in this data directory meanwhile	tools/control.h:346	CONTROL_PLANE	none	no	5		
 refuse.control.cannot-read-3ced	cannot read …:	tools/control.h:203	CONTROL_PLANE	test_cluster_map.py	no	5		
-refuse.control.cannot-write-24a9	cannot write	tools/control.h:245	CONTROL_PLANE	test_cluster_map.py	no	5		
-refuse.control.control-no-linearizable-placement-read-fff3	control: no linearizable placement read: %s	tools/control.h:391	CONTROL_PLANE	none	no	5		
-refuse.control.control-the-control-plane-serves-another-21a9	control: the control plane serves another cluster	tools/control.h:395	CONTROL_PLANE	none	no	5		
-refuse.control.the-stored-placement-map-is-malformed-326c	the stored placement map is malformed:	tools/control.h:240	CONTROL_PLANE	test_cluster_map.py	no	5		
-refuse.control.this-data-directory-belongs-to-node-976f	this data directory belongs to node	tools/control.h:234	CONTROL_PLANE	test_cluster_map.py	no	5		
+refuse.control.cannot-write-24a9	cannot write	tools/control.h:244	CONTROL_PLANE	test_cluster_map.py	no	5		
+refuse.control.control-no-linearizable-placement-read-fff3	control: no linearizable placement read: %s	tools/control.h:390	CONTROL_PLANE	none	no	5		
+refuse.control.control-the-control-plane-serves-another-21a9	control: the control plane serves another cluster	tools/control.h:394	CONTROL_PLANE	none	no	5		
+refuse.control.the-stored-placement-map-is-malformed-326c	the stored placement map is malformed:	tools/control.h:239	CONTROL_PLANE	test_cluster_map.py	no	5		
+refuse.control.this-data-directory-belongs-to-node-976f	this data directory belongs to node	tools/control.h:233	CONTROL_PLANE	test_cluster_map.py	no	5		
 refuse.engine.a-new-primary-s-space-uuid-4bfd	a new primary's space UUID is generated, or comes from the --control placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports	src/core/engine.cpp:1067	CONTROL_PLANE	test_lease_authority.cpp	no	5		
 refuse.engine.a-superblock-appeared-after-the-restart-7ebf	a superblock appeared after the restart checks found none; not checked against the standby	src/core/engine.cpp:1136	WAL_FORMAT_V1	test_restart_yield.py	yes	4		
 refuse.engine.a-superblock-copy-in-is-missing-4091	a superblock copy in … is missing or damaged, and a first lease block needs both (AD-2): if it is a standby whose role file reads 'standby', restart it once as one to rewrite it; otherwise reseed it	src/core/engine.cpp:291	WAL_FORMAT_V1	none	yes	2		
@@ -1940,11 +1940,11 @@ reply.control.no-control-member-answered-3911	no control member answered (2 plac
 reply.control.no-no-control-member-answered-9c86	NO no control member answered	tools/control.h:141	CONTROL_PLANE	none	no	5		
 reply.control.no-placement-or-a-malformed-one-06bf	no placement (or a malformed one) in the control plane	tools/control.h:127	CONTROL_PLANE	none	no	5		
 reply.control.node-b081	node-	tools/control.h:71	CONTROL_PLANE	none	no	5		
-reply.control.node-is-in-no-group-of-6856	node … is in no group of the placement map	tools/control.h:309	CONTROL_PLANE	none	no	5		
-reply.control.the-cluster-has-no-placement-yet-cf9b	the cluster has no placement yet (snc_ctl init)	tools/control.h:288	CONTROL_PLANE	none	no	5		
-reply.control.the-control-plane-serves-another-cluster-43d8	the control plane serves another cluster than the stored map's	tools/control.h:300	CONTROL_PLANE	none	no	5		
+reply.control.node-is-in-no-group-of-6856	node … is in no group of the placement map	tools/control.h:308	CONTROL_PLANE	none	no	5		
+reply.control.the-cluster-has-no-placement-yet-cf9b	the cluster has no placement yet (snc_ctl init)	tools/control.h:287	CONTROL_PLANE	none	no	5		
+reply.control.the-control-plane-serves-another-cluster-43d8	the control plane serves another cluster than the stored map's	tools/control.h:299	CONTROL_PLANE	none	no	5		
 reply.control.the-member-name-is-given-twice-5a9a	the member name … is given twice	tools/control.h:58	CONTROL_PLANE	none	no	5		
-reply.control.the-stored-map-is-newer-than-7ef4	the stored map is newer than the control plane's	tools/control.h:304	CONTROL_PLANE	none	no	5		
+reply.control.the-stored-map-is-newer-than-7ef4	the stored map is newer than the control plane's	tools/control.h:303	CONTROL_PLANE	none	no	5		
 reply.ha.0-0-0-0-e562	0.0.0.0	tools/ha.h:151	none	none	yes	4		
 reply.ha.age-cap-1744	age cap	tools/ha.h:415	none	none	partial	4		
 reply.ha.does-not-resolve-to-an-ipv4-924d	: does not resolve to an IPv4 address	tools/ha.h:380	none	none	yes	4		
@@ -2237,7 +2237,7 @@ text.cluster_client.group-a-member-with-no-client-8592	group …: a member with 
 text.cluster_client.group-f693	group …:	src/net/cluster_client.cpp:125	CLUSTER	none	no	none		
 text.cluster_client.group-no-members-881b	group …: no members	src/net/cluster_client.cpp:114	CLUSTER	none	no	none		
 text.conn_set.client-d2a0	client	src/net/conn_set.cpp:73	PORT_AUTHENTICATION_DESIGN	none	partial	4		
-text.control.and-no-map-is-stored-6f5a	, and no map is stored	tools/control.h:293	CONTROL_PLANE	none	no	5		
+text.control.and-no-map-is-stored-6f5a	, and no map is stored	tools/control.h:292	CONTROL_PLANE	none	no	5		
 text.control.block-97d7	BLOCK %llu %llu %llx	tools/control.h:164	AFR_LEASE_BLOCKS_FIRST_START	ports.py test_port_auth.py +2	yes	1		
 text.control.leases-id-349c	LEASES ID	tools/control.h:181	AFR_LEASE_BLOCKS_FIRST_START	test_refound_state.py	yes	4		
 text.control.leases-take-bd9b	LEASES TAKE	tools/control.h:162	AFR_LEASE_BLOCKS_FIRST_START	test_health_baseline.py test_port_auth.py +3	yes	1		
@@ -2649,7 +2649,7 @@ text.tls.the-server-is-not-a-member-a9cb	the server is … …, not a member	src
 text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136	PORT_AUTHENTICATION_DESIGN	none	yes	4		
 time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	partial	exempt		
 time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:273	RETRIES	none	no	none		
-time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:263	CONTROL_PLANE	none	no	5		
+time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:262	CONTROL_PLANE	none	no	5		
 time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:156	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 time.engine.Op	Op waits or counts, in order: milliseconds(1)	src/core/engine.cpp:411	none	none	no	none		
 time.engine.checkpoint	checkpoint waits or counts, in order: milliseconds(1), milliseconds(1)	src/core/engine.cpp:1926	CORE_CONTRACTS 13A	none	no	2		

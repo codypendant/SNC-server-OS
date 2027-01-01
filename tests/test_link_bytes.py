@@ -445,6 +445,7 @@ def case_port(c):
         c.start()
         c.says(f"snc: node link: cannot listen on 127.0.0.1:{c.link} (Address already in use), retrying\n")
         c.accepts(shard=1)
+        assert all(w.to[1] == 1 for w in c.waiting)
         for p in c.peers:
             p.settimeout(0.7)
             with contextlib.suppress(TimeoutError):

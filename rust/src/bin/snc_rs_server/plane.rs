@@ -296,3 +296,26 @@ pub fn decided(from: &Members, cluster: [u8; 16]) -> Option<Placement> {
     }
     Some(p)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_gives_way_to_what_another_kept_meanwhile() {
+        let map = |cluster: &str, epoch: u64| {
+            let space = "1".repeat(32);
+            let text = format!("v1 cluster={cluster} epoch={epoch} nodes=1@a:1 groups=1/{space}/1:2:3 slots=0*4096");
+            Placement::decode(&text).unwrap()
+        };
+        let (ours, other) = ("a".repeat(32), "b".repeat(32));
+        let dir = std::env::temp_dir().join(format!("snc-confirm-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let seat = Seat { placement: map(&ours, 2), group: 0, member: 0, stored: false };
+        for (cluster, epoch, goes) in [(&ours, 2, true), (&ours, 3, false), (&other, 1, false)] {
+            keep(&dir, "placement", &map(cluster, epoch).to_string()).unwrap();
+            assert_eq!(confirm(&dir, 1, &seat, 2).is_ok(), goes, "{cluster} {epoch}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

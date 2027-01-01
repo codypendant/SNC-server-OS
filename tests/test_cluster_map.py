@@ -8,8 +8,8 @@ the map: nothing of it runs.
   arrived  a slot that came with a move this node never saw: E_MIGRATING, counted as unproven
   kept     the map outlives a restart without the control plane; an older map and another cluster's are not taken
   none     a shard without a slot has the other make its objects and keeps sessions of its own, and a group without one
-           refuses creates (on snc_rs_server; on snc_server that shard never ends looking for an ID, D-30)
-  unkept   a map that cannot be written is not gone by either (snc_rs_server; D-32)
+           refuses creates (D-30)
+  unkept   a map that cannot be written, or not for good, is not gone by either (D-32)
   rival    a second start on the directory changes nothing there, and an unreadable file is not taken for none (D-32)
 
   before   what comes before "another group's": a standby's refusal, and of a create or a delete that of a full shard
@@ -133,7 +133,7 @@ def listed(work):
     try:
         long = "h" * 70
         p = subprocess.Popen([f"{BUILD}/snc_server", "--port", str(a), "--cluster",
-                              f"127.0.0.1:{link}:2|other.example:{link2}:2:{b},{long}:9:6:10", "--group", "0", "--member", "0",
+                              f"127.0.0.1:{link}:2|other.example: {link2}x:+2:{b}.5,{long}:9:6:10", "--group", "0", "--member", "0",
                               "--links-generation-file", f"{work}/gen", *auth.args], stdout=subprocess.PIPE, text=True)
         line = next(x for x in p.stdout if x.startswith("cluster: "))
         crc, = re.search(r"map crc (\w+), placement epoch 1\)", line).groups()
@@ -257,10 +257,11 @@ def kept(work, n):
     n.map(5, "0*4096")
     assert "control: node 1, group 0 member 0, placement epoch 5\n" in n.start()
     x = n.client().create(1000)
-    n.map(6, without({slot(x)}), cluster=OTHER)
-    n.map(4, without({slot(x)}))
-    time.sleep(2.5)
-    assert " epoch=5 " in fc.ask(n.admin, "HEALTH") and n.client().balance(x) == 1000
+    for epoch, cluster in ((6, OTHER), (4, OURS)):
+        n.map(epoch, without({slot(x)}), cluster=cluster)
+        time.sleep(2.5)
+        assert " epoch=5 " in fc.ask(n.admin, "HEALTH") and " epoch=5 " in open(f"{n.dir}/placement").read(), epoch
+        assert n.client().balance(x) == 1000
     n.adopt(7, without({slot(x)}))
     assert "epoch=7" in open(f"{n.dir}/placement").read()
     with open(n.log) as f:
@@ -373,10 +374,24 @@ def unkept(work, n):
             n.control = control.getsockname()[1]
             assert "provisional" in n.start()
     os.rmdir(f"{n.dir}/placement.tmp")
-    mapless.clear()
-    n.at(2)
+    n.stop()
     control.close()
-    assert " epoch=2 " in open(f"{n.dir}/placement").read() and n.client().ask(rr.EXEC, rr.BALANCE, x)[0] == MOVED
+    # It is in place, but a power cut could take it back.
+    armed, n.control = f"{work}/armed", n.w
+    n.map(3, "0*4096")
+    with fc.unsynced(n.dir, armed):
+        n.start()
+    n.at(3)
+    open(armed, "w").close()
+    n.map(4, without({slot(x)}))
+    said = said.replace("epoch 2", "epoch 4")
+    fc.wait(lambda: said in open(n.log).read(), "the refusal")
+    time.sleep(2.2)
+    assert open(n.log).read().count(said) == 1 and open(n.log).read().count("failed sync /n1\n") == 1
+    assert " epoch=3 " in fc.ask(n.admin, "HEALTH") and n.client().balance(x) == 1000
+    os.unlink(armed)
+    n.at(4)
+    assert " epoch=4 " in open(f"{n.dir}/placement").read() and n.client().ask(rr.EXEC, rr.BALANCE, x)[0] == MOVED
     n.stop()
 
 

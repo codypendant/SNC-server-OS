@@ -265,7 +265,8 @@ The rules (`src/core/shard.cpp`, `Shard::stale`, `on_link_frame`,
 - **Every follow-up carries the placement epoch it was emitted at**: its low
   32 bits, on node links and within a node, and each shard records as many
   per slot. **The rules hold for epochs below 2^32, and a cluster must not go
-  past that**: 4,294,967,295 committed moves, one each second for 136 years.
+  past epoch 4,294,967,295**: a move takes one, so that is 136 years of one
+  each second.
   Nothing refuses a larger epoch. Past it a stale follow-up is no longer told
   from a new one: transfers may stop or go on, by how the node got there
   (`tests/test_link_transfers.py epoch32 skipped restarted`), and nothing is
