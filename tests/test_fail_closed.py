@@ -110,6 +110,19 @@ def wait(cond, what, timeout=20):
     raise AssertionError(f"timed out: {what}")
 
 
+def in_time(case, work, auth, for_s=180):
+    """Runs it; one that never ends fails there, with what its processes said."""
+    def late(*_):
+        said = [f"{f}:\n{open(f, errors='replace').read()}" for f in glob.glob(f"{work}/**/*log", recursive=True)]
+        raise AssertionError("\n".join([f"not over after {for_s} s", *said]))
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(for_s)
+    try:
+        return case(work, auth)
+    finally:
+        signal.alarm(0)
+
+
 def oid_bytes(text):
     """ObjectID::to_string is hi then lo, 16 hex digits each; the wire
     carries the struct {u64 hi, u64 lo} little-endian."""
