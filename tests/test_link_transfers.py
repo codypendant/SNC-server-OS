@@ -12,7 +12,9 @@ groups 0 and 1 are played here.
   retired  what a run of a member sent under a map to come goes when that run does
   budget   1024 open transfers at another group hold up new ones, unless that group is out of reach
   sums     every counter of the links after one transfer each way, and after endings of more than is open
-  epoch32  links carry the low half of the epoch: past 2^32 - 1 transfers between groups stop, and none is applied twice
+  epoch32  links carry the low half of the epoch, so epochs end below 2^32 (docs/MIGRATION.md). What a server does past
+           that: adopted one by one, transfers between groups stop
+  skipped, restarted  2^32 - 1 passed it by, or it starts at 2^32: then what has the new epoch is taken
 
 Usage: test_link_transfers.py BUILD [CASE...]
 """
@@ -304,6 +306,39 @@ def case_epoch32(c):
     time.sleep(1)
     assert fc.balance(c.port, x) == (fc.OK, START + 93) and not peer.got, peer.got
     assert c.audit()[:1] in ((1,), (2,)), c.audit()
+
+
+def past32(c, get_there):
+    peer, s, x, moving = c.peers[0], made_by(c, 0), fc.create_here(c.port), made_by(c, 1)
+    b = fc.oid_bytes(x)
+    before = 2**32 - 2
+    c.write(before, slot(moving), 0)
+    c.adopt(before)
+    pay(peer, before, s, b, 1, 100)
+    c.has(x, 100)
+    fc.wait(lambda: peer.saw(SETTLE, b, s), "the answer")
+    peer.send(before, s, b, FORGET, 1)
+    get_there(moving)
+    pay(peer, before, s, b, 1, 100)
+    pay(peer, 0, s, b, 2, 10)
+    c.has(x, 110)
+    time.sleep(1)
+    c.has(x, 110)
+
+
+def case_skipped(c):
+    past32(c, lambda moving: c.jump((2**32 - 1, slot(moving), 1), (2**32, slot(moving), 0)))
+
+
+def case_restarted(c):
+    def again(moving):
+        for n in (2**32 - 1, 2**32):
+            c.write(n, slot(moving), n % 2)
+            c.adopt(n)
+        c.server.kill()
+        c.server.wait()
+        c.start()
+    past32(c, again)
 
 
 if __name__ == "__main__":

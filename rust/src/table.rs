@@ -6,12 +6,14 @@ use crate::shard::Object;
 
 pub struct Table {
     slots: Vec<IdMap<Object>>,
+    /// How often an object came to the slot or went.
+    changes: Vec<u32>,
     len: usize,
 }
 
 impl FromIterator<(ObjectId, Object)> for Table {
     fn from_iter<I: IntoIterator<Item = (ObjectId, Object)>>(all: I) -> Table {
-        let mut t = Table { slots: (0..SLOTS).map(|_| IdMap::default()).collect(), len: 0 };
+        let mut t = Table { slots: (0..SLOTS).map(|_| IdMap::default()).collect(), changes: vec![0; SLOTS], len: 0 };
         all.into_iter().for_each(|(id, o)| drop(t.insert(id, o)));
         t
     }
@@ -20,6 +22,20 @@ impl FromIterator<(ObjectId, Object)> for Table {
 impl Table {
     pub fn slot(&self, slot: u16) -> &IdMap<Object> {
         &self.slots[usize::from(slot)]
+    }
+
+    /// The next `n` of a slot after those `seen`: in the same order for as long as `changes` stays what it is.
+    pub fn some(&self, slot: u16, seen: usize, n: usize) -> impl Iterator<Item = ObjectId> {
+        self.slot(slot).keys().skip(seen).take(n).copied()
+    }
+
+    pub fn changes(&self, slot: u16) -> u32 {
+        self.changes[usize::from(slot)]
+    }
+
+    fn changed(&mut self, slot: u16) {
+        let n = &mut self.changes[usize::from(slot)];
+        *n = n.wrapping_add(1);
     }
 
     pub fn len(&self) -> usize {
@@ -46,13 +62,19 @@ impl Table {
 
     pub fn insert(&mut self, id: ObjectId, o: Object) -> Option<Object> {
         let was = self.slots[usize::from(id.slot())].insert(id, o);
-        self.len += usize::from(was.is_none());
+        if was.is_none() {
+            self.len += 1;
+            self.changed(id.slot());
+        }
         was
     }
 
     pub fn remove(&mut self, id: &ObjectId) -> Option<Object> {
         let was = self.slots[usize::from(id.slot())].remove(id);
-        self.len -= usize::from(was.is_some());
+        if was.is_some() {
+            self.len -= 1;
+            self.changed(id.slot());
+        }
         was
     }
 

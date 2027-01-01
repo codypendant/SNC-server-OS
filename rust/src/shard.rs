@@ -2229,10 +2229,13 @@ impl Shard {
 
     /// The refusal of a request for an object that this node does not serve; `create`: near it.
     pub fn moved(&self, id: ObjectId, create: bool) -> Pending {
+        self.not_served(id.slot(), if create { ObjectId::NULL } else { id })
+    }
+
+    fn not_served(&self, slot: u16, id: ObjectId) -> Pending {
         let h = self.home.as_ref().expect("only in a cluster");
-        let status = if h.owns(id.slot()) { Status::Migrating } else { Status::Moved };
-        let mut p = self.reply(status, if create { ObjectId::NULL } else { id }, 0, 0);
-        p.reply.result = h.moved(id.slot(), self.leaves_to(id.slot()));
+        let mut p = self.reply(if h.owns(slot) { Status::Migrating } else { Status::Moved }, id, 0, 0);
+        p.reply.result = h.moved(slot, self.leaves_to(slot));
         p
     }
 
@@ -2241,15 +2244,14 @@ impl Shard {
         self.mint(|s, slot| if here { s.fits(slot) } else { s.serves_slot(slot) })
     }
 
-    /// The refusal when there is none: another shard may have one, or else another group. That names the map, as `moved`
-    /// does, so the client can look where else to go.
+    /// The refusal when there is none: another shard may have one. Else this group will, if a slot of its own is not served
+    /// yet, or another group has: that is the answer `moved` gives for such a slot.
     pub fn no_slots(&self) -> Pending {
         if (0..SLOTS as u16).any(|slot| self.serves_slot(slot)) {
             return self.reply(Status::NotOwner, ObjectId::NULL, 0, 0);
         }
-        let mut p = self.reply(Status::Moved, ObjectId::NULL, 0, 0);
-        p.reply.result = self.home.as_ref().expect("else there are slots").moved(0, None);
-        p
+        let own = |slot: &u16| self.home.as_ref().is_some_and(|h| h.owns(*slot));
+        self.not_served((0..SLOTS as u16).find(own).unwrap_or(0), ObjectId::NULL)
     }
 
     /// Whether an object of this shard can be created in the slot.
