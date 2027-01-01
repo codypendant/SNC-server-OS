@@ -110,10 +110,11 @@ impl Home {
         &self.map.groups[usize::from(self.group)].members[usize::from(self.member)]
     }
 
-    /// Only who owns what ever changes: who the groups are is as it was at the start. Whether the map is newer.
+    /// Only who owns what ever changes: who the groups are is as it was at the start. Whether the map is newer;
+    /// one of the same epoch counts too, as in C++.
     pub fn adopt(&mut self, p: &Placement) -> bool {
         let newer = p.epoch > self.map.epoch;
-        if newer {
+        if p.epoch >= self.map.epoch {
             let mut map = Map::clone(&self.map);
             (map.group_of, map.arrived, map.epoch) = (p.slots, p.arrived, p.epoch);
             self.map = Arc::new(map);
