@@ -127,15 +127,14 @@ def case_from_standby(work, auth):
 
 def case_kept(work, auth):
     """Checkpoints go on while one is sent. That one stays, and so does the log from it on until a standby is past it."""
-    p = primary(work, auth, "--checkpoint-s", "2")
+    p = primary(work, auth, "--replica-timeout-ms", "2000", "--checkpoint-s", "2")
     n = p.linked()
 
     def follow(want):
         """Writes until there is a checkpoint after that one."""
         while checkpoints(p.dir)[-1] <= want:
             s = p.ask(OPEN)
-            n.follow(0.1)
-            assert pl.answered(s)[0] == pl.OK
+            assert n.answers(s)[0] == pl.OK
 
     follow(1)
     while True:
@@ -218,8 +217,7 @@ def case_slow(work, auth):
     p = primary(work, auth, "--replica-timeout-ms", "1000")
     n = p.linked()
     s = p.ask(OPEN)
-    n.follow(0.2)
-    assert pl.answered(s)[0] == pl.OK
+    assert n.answers(s)[0] == pl.OK
     first = pl.end_of_log(p)
     pl.fill(p, 1)
     last = pl.end_of_log(p)
@@ -271,8 +269,7 @@ class Fetch:
         return s, struct.unpack("<8s16sQ", pl.exactly(s, 32))
 
     def text(self):
-        self.log.seek(0)
-        return self.log.read()
+        return open(self.log.name).read()
 
     def kill(self):
         self.proc.kill()
@@ -505,7 +502,7 @@ def main():
         work = tempfile.mkdtemp(prefix="snc-seed-")
         auth = witness_state.Authority(BUILD, work)
         try:
-            n = case(work, auth)
+            n = fc.in_time(case, work, auth)
             assert n.proc.poll() is None, n.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
