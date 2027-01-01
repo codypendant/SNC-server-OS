@@ -29,6 +29,8 @@ mod control;
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
 mod gauges;
+#[path = "snc_rs_server/moves.rs"]
+mod moves;
 #[path = "snc_rs_server/plane.rs"]
 mod plane;
 #[path = "snc_rs_server/start.rs"]
@@ -39,7 +41,8 @@ mod witnesses;
 mod worker;
 
 use control::{Control, Desks, Timed};
-use plane::Watch;
+use moves::{Moves, Settings};
+use plane::Plane;
 use witnesses::{Duty, Witnesses};
 
 fn main() {
@@ -189,7 +192,7 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if let Some(h) = &flags.home {
-        eprintln!("snc_rs_server: moving slots is not built yet: needs moves");
+        eprintln!("snc_rs_server: a move that meets a start or a promotion is not built yet: needs the start barrier");
         let m = &h.map;
         let ((lo, hi), link) = (h.range(), h.me().link_port);
         say(format_args!(
@@ -234,6 +237,10 @@ fn main() {
     let desks: Arc<[_]> = desks.into();
     let timed = Arc::new(Timed::default());
     let orders = checkpointer.as_ref().map(Checkpointer::orders);
+    let plane = flags.control.zip(flags.home).zip(dir).map(|((c, home), dir)| {
+        let own = (dir.to_path_buf(), c.seat.placement.cluster);
+        Arc::new(Plane::new(c.from, own, home, Desks(desks.clone()), progress.clone()))
+    });
     let admin = (flags.admin_port != 0).then(|| {
         let at = flags.admin_port as u16;
         let listener =
@@ -246,10 +253,12 @@ fn main() {
             Some(r) if r.witnessed || (r.sync && r.timeout.is_zero()) => 2,
             _ => 1,
         };
-        let what = admin::Role { copies, primary: replica.is_some(), moves: flags.control.is_some() };
+        let what = admin::Role { copies, primary: replica.is_some() };
+        let settings = Settings { turns: flags.move_units.then_some(flags.move_turns) };
+        let moves = plane.clone().map(|p| Moves::new(desks.clone(), p, progress.clone(), settings));
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress.clone());
-        let node = admin::Node::new(uuid.clone(), shared, orders.clone(), what, audit, debug, flags.keep);
+        let node = admin::Node::new(uuid.clone(), shared, orders.clone(), (what, moves), audit, debug, flags.keep);
         admin::start(listener, node).unwrap_or_else(|e| die("the admin port", e))
     });
     thread::scope(|t| {
@@ -264,11 +273,7 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         let (watch_no_more, unwatched) = channel();
-        let watch = flags.control.zip(flags.home).zip(dir).map(|((c, home), dir)| {
-            let (dir, cluster, desks) = (dir.to_path_buf(), c.seat.placement.cluster, Desks(desks.clone()));
-            let progress = progress.clone();
-            thread::spawn(move || Watch { from: c.from, dir, cluster, home, desks, progress }.run(unwatched))
-        });
+        let watch = plane.map(|p| thread::spawn(move || p.watch(unwatched)));
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {

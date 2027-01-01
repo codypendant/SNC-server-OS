@@ -2,8 +2,10 @@
 
 use std::array::from_fn;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 use crate::id::SLOTS;
+use crate::slot;
 use crate::wal::MAX_SHARDS;
 use crate::xxh3::xxh64;
 
@@ -85,9 +87,24 @@ pub struct Home {
     pub map: Arc<Map>,
     pub group: u16,
     pub member: u16,
+    /// What is known here of each slot (`slot::SlotState`). The shard that has the slot writes it, and every shard of the
+    /// node reads it.
+    phases: Arc<[AtomicU8; SLOTS]>,
 }
 
 impl Home {
+    pub fn new(map: Arc<Map>, group: u16, member: u16) -> Home {
+        Home { map, group, member, phases: Arc::new(from_fn(|_| AtomicU8::new(slot::NONE))) }
+    }
+
+    pub(crate) fn phase(&self, slot: u16) -> u8 {
+        self.phases[usize::from(slot)].load(Relaxed)
+    }
+
+    pub(crate) fn set_phase(&self, slot: u16, phase: u8) {
+        self.phases[usize::from(slot)].store(phase, Relaxed);
+    }
+
     pub fn me(&self) -> &Member {
         &self.map.groups[usize::from(self.group)].members[usize::from(self.member)]
     }
@@ -102,24 +119,18 @@ impl Home {
         (mine().min().unwrap_or(SLOTS as u16), mine().max().unwrap_or(0))
     }
 
-    /// Whether this node may serve the slot. One that arrived by a move needs a record of that here, and this build keeps
-    /// none yet.
+    /// Whether this node may serve the slot: it is its group's, not on its way, and all of it is here.
     pub fn serves(&self, slot: u16) -> bool {
-        self.owns(slot) && self.map.arrived[usize::from(slot)].by == 0
+        self.owns(slot) && self.phase(slot) <= slot::ACTIVE
     }
 
-    /// The result of a request refused because of `slot` (`MovedResult`): who has it, by which map.
-    pub fn moved(&self, slot: u16) -> [u8; 16] {
-        let (epoch, group) = (self.map.epoch.to_le_bytes(), self.map.group_of[usize::from(slot)]);
-        from_fn(|i| {
-            if i < 8 {
-                epoch[i]
-            } else if i == 8 {
-                group
-            } else {
-                0
-            }
-        })
+    /// The result of a request refused because of `slot` (`MovedResult`): who has it, by which map. `leaves_to`: who will.
+    pub fn moved(&self, slot: u16, leaves_to: Option<u16>) -> Vec<u8> {
+        let group = leaves_to.unwrap_or(self.map.group_of[usize::from(slot)].into());
+        let mut b = self.map.epoch.to_le_bytes().to_vec();
+        b.extend(group.to_le_bytes());
+        b.resize(16, 0);
+        b
     }
 }
 

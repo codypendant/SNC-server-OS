@@ -22,11 +22,14 @@ use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, boot_ns, trace};
 use crate::audit::{self, AuditDir};
 use crate::control::{Desks, Timed};
 use crate::gauges::{self, Snapshot};
+use crate::moves::{DROPPED, DROPS, Moves};
 use crate::worker::{Desk, State};
 
 const READ: Duration = Duration::from_millis(500);
 const WRITE: Duration = Duration::from_secs(5);
 const LINE_MAX: usize = 64 << 10;
+/// A slot's objects come in one line.
+const MOVE_MAX: usize = 256 << 20;
 /// Connections whose line is incomplete.
 const HALF_MAX: usize = 256;
 /// Replies on their way.
@@ -50,9 +53,6 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static ACCEPT_HOLD: AtomicU64 = AtomicU64::new(0);
 
 const STOPPING: &str = "NO stopping";
-
-/// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -180,8 +180,6 @@ pub struct Role {
     pub copies: u8,
     /// It has a standby, or will once it is promoted.
     pub primary: bool,
-    /// The control plane says who owns what, so it may order a slot's move.
-    pub moves: bool,
 }
 
 pub struct Node {
@@ -192,6 +190,8 @@ pub struct Node {
     /// None in memory.
     orders: Option<Sender<Order>>,
     is: Role,
+    /// The control plane says who owns what, so a slot can move.
+    moves: Option<Moves>,
     audit_dir: Option<AuditDir>,
     debug: bool,
     half: Crowd,
@@ -216,7 +216,7 @@ impl Node {
         uuid: String,
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
         orders: Option<Sender<Order>>,
-        is: Role,
+        (is, moves): (Role, Option<Moves>),
         audit_dir: Option<AuditDir>,
         debug: bool,
         keep: bool,
@@ -229,6 +229,7 @@ impl Node {
             progress,
             orders,
             is,
+            moves,
             audit_dir,
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
@@ -250,6 +251,7 @@ impl Node {
     /// Returns once the running request is answered and the waiting ones are refused, as are later ones for the shards.
     pub fn stop(&self) {
         self.stopping.store(true, Relaxed);
+        self.moves.iter().for_each(Moves::stop);
         std::mem::forget(self.serving.write());
     }
 }
@@ -290,10 +292,14 @@ enum Line {
     Gone,
 }
 
-fn read_line(s: &mut Stream) -> Line {
+fn longest(line: &[u8], moves: bool) -> usize {
+    if moves && line.starts_with(b"MOVE ") { MOVE_MAX } else { LINE_MAX }
+}
+
+fn read_line(s: &mut Stream, moves: bool) -> Line {
     let end = Instant::now() + READ;
     let mut line = Vec::new();
-    let mut buf = [0u8; 4096];
+    let mut buf = vec![0u8; 64 << 10];
     loop {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -308,8 +314,9 @@ fn read_line(s: &mut Stream) -> Line {
                     return Line::Whole(line, nl + 1 < n);
                 }
                 line.extend_from_slice(&buf[..n]);
-                if line.len() > LINE_MAX {
-                    return Line::TooLong;
+                let max = longest(&line, moves);
+                if line.len() > max {
+                    return if max == LINE_MAX { Line::TooLong } else { Line::Gone };
                 }
             }
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
@@ -324,8 +331,8 @@ enum Ask {
     Whole { seq: String, line: String },
 }
 
-/// "K <seq> <line>\n" and nothing after it.
-fn kept_request(b: &[u8]) -> Ask {
+/// "K <seq> <line>\n" and nothing after it. `new`: where what came last begins.
+fn kept_request(b: &[u8], new: usize, moves: bool) -> Ask {
     if b[0] != b'K' || b.get(1).is_some_and(|&c| c != b' ') {
         return Ask::Wrong;
     }
@@ -341,8 +348,9 @@ fn kept_request(b: &[u8]) -> Ask {
     }
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     let line = &rest[digits + 1..];
-    match line.iter().position(|&c| c == b'\n') {
-        None if b.len() > LINE_MAX => Ask::Wrong,
+    let seen = new.saturating_sub(digits + 3);
+    match line[seen..].iter().position(|&c| c == b'\n').map(|nl| seen + nl) {
+        None if b.len() > longest(line, moves) => Ask::Wrong,
         None => Ask::More,
         Some(nl) if nl + 1 < line.len() => Ask::Wrong,
         Some(nl) => Ask::Whole { seq: text(&rest[..digits]), line: text(&line[..nl]) },
@@ -368,7 +376,7 @@ fn ms(t: Duration) -> f64 {
 impl Node {
     fn connection(&self, id: u64, c: &mut Accepted) {
         let accepted = Instant::now();
-        let line = read_line(&mut c.s);
+        let line = read_line(&mut c.s, self.moves.is_some());
         let kept = self.half.leave(id);
         let _serving;
         let reply = match line {
@@ -433,7 +441,7 @@ impl Node {
         let until = c.s.kept_until();
         let mut reply = "OK keep".to_string();
         let mut serving = None;
-        let mut buf = [0u8; 4096];
+        let mut buf = vec![0u8; 64 << 10];
         loop {
             self.kept.used(id);
             if !self.send(id, &mut c.s, reply) {
@@ -443,6 +451,7 @@ impl Node {
             self.kept.idle(id);
             let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
             let (seq, line) = loop {
+                let new = got.len();
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
@@ -472,7 +481,7 @@ impl Node {
                     }
                     Err(_) => return,
                 }
-                match kept_request(&got) {
+                match kept_request(&got, new, self.moves.is_some()) {
                     Ask::More => {}
                     Ask::Whole { seq, line } => break (seq, line),
                     Ask::Wrong => {
@@ -498,7 +507,6 @@ impl Node {
         let inline = match (verb, arg) {
             ("HEALTH", None) => Some(self.health()),
             ("GAUGES", _) => Some(self.gauges(arg.unwrap_or_default())),
-            ("MOVE", Some(a)) if self.is.moves => Some(self.a_move(a)),
             ("DEBUG", Some(a)) if self.debug => Some(self.debug(a)),
             _ => None,
         };
@@ -509,6 +517,9 @@ impl Node {
             return (reply, None);
         }
         let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
+        if let (Some(moves), "MOVE", Some(a)) = (&self.moves, verb, arg) {
+            return (moves.answer(a, || self.role_in_moves()), Some(serving));
+        }
         // One place is kept for the request that has its turn.
         let before = self.queue.fetch_add(1, Relaxed);
         let reply = if before > QUEUE_MAX {
@@ -576,17 +587,12 @@ impl Node {
         Ok((next, force))
     }
 
-    fn a_move(&self, what: &str) -> String {
-        let (p, verb) = (&self.progress, what.split_ascii_whitespace().next().unwrap_or_default());
-        if verb != "ROLE" {
-            return format!("NO MOVE {verb} is not built yet");
-        }
-        let role = match self.role() {
-            _ if p.promoting.load(Relaxed) => 'm',
+    fn role_in_moves(&self) -> char {
+        match self.role() {
+            _ if self.progress.promoting.load(Relaxed) => 'm',
             'n' => 'p',
             role => role,
-        };
-        format!("ROLE {role} {} {:x}", p.epoch.load(Relaxed), p.lineage.load(Relaxed))
+        }
     }
 
     fn health(&self) -> String {
@@ -723,7 +729,7 @@ impl Node {
         let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits, mut blocked) = (0, 0, 0, 0, 0, 0, 0);
         let mut unproven = 0;
         for d in self.desks.iter() {
-            let ask = |s: &State| {
+            let ask = |s: &mut State| {
                 let (link, pair) = (s.shard.link().unwrap_or_default(), s.shard.pair());
                 (s.shard.stats().waiters, link, pair, s.shard.unproven())
             };
@@ -886,9 +892,16 @@ impl Node {
             crate::say(format_args!("debug: admin accept held for {ms} ms"));
             return "OK".into();
         }
+        if let ("DROP-ANSWERS 1" | "DROP-ANSWERS 0", yes) = (what, what.ends_with('1')) {
+            DROPS.store(yes, Relaxed);
+            crate::say(format_args!("debug: answers {}", if yes { "dropped" } else { "sent" }));
+            return format!("OK dropped={}", DROPPED.load(Relaxed));
+        }
+        if let (Some(moves), Some(what)) = (&self.moves, what.strip_prefix("MOVE-STOP ")) {
+            return moves.halt(what);
+        }
         let Some(stall) = what.strip_prefix("STALL ") else {
-            let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
-            return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };
+            return "NO unknown request".into();
         };
         let mut n = stall.split_whitespace().map(|n| n.parse::<usize>().ok());
         match (n.next().flatten(), n.next().flatten()) {

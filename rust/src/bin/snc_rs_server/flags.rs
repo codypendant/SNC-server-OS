@@ -14,7 +14,7 @@ use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
 use snc_core::witness::net::{is_this_machine, resolve};
 use snc_core::xnode::Times;
-use snc_core::{Admission, CkptConfig, Intake, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, Limits, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
 use crate::plane::{self, Control, Members};
@@ -28,14 +28,12 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
-    ("--move-units", true, "moves"), ("--move-unit-us", true, "moves"),
-    ("--move-unit-bytes", true, "moves"), ("--move-window-bytes", true, "moves"),
 ];
 
 const WALK_US_MAX: u64 = 60_000_000;
 
 /// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "moves")];
+const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "kept witness connections")];
 
 pub struct Flags {
     pub shards: u16,
@@ -80,6 +78,9 @@ pub struct Flags {
     pub session_ttl_s: u32,
     pub ckpt: CkptConfig,
     pub admission: Admission,
+    pub move_turns: Limits,
+    /// Whether a stage is done in such turns, or in one.
+    pub move_units: bool,
     pub intake: Intake,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
@@ -156,6 +157,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         session_ttl_s: 3600,
         ckpt: CkptConfig::default(),
         admission: Admission::default(),
+        move_turns: Limits { time: Duration::from_millis(1), bytes: 1 << 20, window: 8 << 20 },
+        move_units: true,
         intake: Intake::default(),
         pending_budget: 131_072,
         witnesses: Vec::new(),
@@ -253,6 +256,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 }
                 _ => refuse("--admission takes s1 or legacy"),
             },
+            "--move-units" => match val().as_str() {
+                "on" => f.move_units = true,
+                "off" => f.move_units = false,
+                _ => refuse("--move-units takes on or off"),
+            },
+            "--move-unit-us" => match positive(&k, &val()) {
+                us if us <= 10_000_000 => f.move_turns.time = Duration::from_micros(us),
+                _ => refuse("--move-unit-us takes a positive number"),
+            },
+            "--move-unit-bytes" => f.move_turns.bytes = positive(&k, &val()),
+            "--move-window-bytes" => f.move_turns.window = positive(&k, &val()),
             "--wal-buffer-budget-bytes" => f.admission.wal_buffer_bytes = positive(&k, &val()),
             "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
             "--pending-budget" => f.pending_budget = positive(&k, &val()),
@@ -496,11 +510,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             refuse("--leases: with --control, mint leases come from the control members");
         }
         f.leases = control.iter().map(|m| m.1).collect();
-        f.home = Some(Home { map: map.into(), group, member });
+        f.home = Some(Home::new(map.into(), group, member));
         f.control = Some(Control { from: control, node: id, seat });
     } else if !groups.is_empty() {
         let map = Map::new(groups.clone()).unwrap_or_else(|why| refuse(&format!("snc_server: refused: {why}")));
-        f.home = Some(Home { map: map.into(), group, member });
+        f.home = Some(Home::new(map.into(), group, member));
     }
     if f.home.is_some() {
         let Some(g) = groups.get(usize::from(group)) else {

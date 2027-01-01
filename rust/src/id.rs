@@ -40,7 +40,11 @@ impl ObjectId {
 
     /// Where an object lives: the top 12 bits of its hash, one of `SLOTS`.
     pub fn slot(&self) -> u16 {
-        (hash16(self.hi, self.lo) >> 52) as u16
+        (self.hash() >> 52) as u16
+    }
+
+    pub(crate) fn hash(&self) -> u64 {
+        hash16(self.hi, self.lo)
     }
 
     pub fn is_null(&self) -> bool {
@@ -65,7 +69,7 @@ pub(crate) fn le64(b: &[u8]) -> u64 {
 
 impl Hash for ObjectId {
     fn hash<H: Hasher>(&self, to: &mut H) {
-        to.write_u64(hash16(self.hi, self.lo));
+        to.write_u64(ObjectId::hash(self));
     }
 }
 
@@ -79,7 +83,9 @@ impl Hasher for IdHasher {
     }
 
     fn write_u64(&mut self, hash: u64) {
-        self.0 = hash;
+        // A table takes its tags from the top bits and its places from the low ones; the top 12 are the slot, which all
+        // objects of a `Table`'s part share.
+        self.0 = hash.rotate_left(32);
     }
 
     fn finish(&self) -> u64 {
