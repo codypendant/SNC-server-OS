@@ -861,3 +861,93 @@ fn a_copy_is_made_in_turns_and_waits_for_the_disk() {
     t.b().commit();
     assert_eq!((t.b().stage(&mut c, &most), c.put, c.unsynced()), (Status::Ok, 5, 2 * record));
 }
+
+/// Much is left here of a slot that comes with little, or with nothing.
+#[test]
+fn what_is_left_of_a_slot_goes_in_turns_too() {
+    const LEFT: usize = 30_000;
+    let mut t = Two::new();
+    let old = |t: &mut Two| {
+        t.b_is_empty();
+        let p = t.a().export(SLOT, 5, false, &[]).unwrap().0.remove(0);
+        let images = (0..LEFT).map(|_| Image { id: t.a().mint(|_, at| at == SLOT).unwrap(), ..p.clone() }).collect();
+        assert_eq!(whole(t.b(), &mut Chain::new((SLOT, 5, 0, 2), None, images)), Status::Ok);
+        t.b().commit();
+    };
+    for (kept, disturbed) in [(5, false), (0, false), (5, true)] {
+        old(&mut t);
+        if disturbed {
+            // A session whose slot is that one: this group has none at the moment.
+            let none = Map { epoch: 2, group_of: [0; 4096], ..Map::clone(&t.map) };
+            t.b().set_map(Arc::new(none));
+            let some = |s: &mut Shard| {
+                let all: Vec<_> = (0..1000).map(|_| s.open_session()).collect();
+                s.commit();
+                all.into_iter().any(|p| s.wait(p).id.slot() == SLOT)
+            };
+            while !some(t.b()) {}
+            let back = Map { epoch: 3, ..Map::clone(&t.map) };
+            t.b().set_map(Arc::new(back));
+        }
+        let (id, other) = (t.ids[0], t.b().mint(|s, at| s.home().unwrap().serves(at)).unwrap());
+        let p = t.b().create_as(other, TYPE_ID, &create_args(0, 1, b"a", b"b"));
+        t.b().wait(p);
+        let (images, sum) = t.a().export(SLOT, 5, false, &[]).unwrap();
+        let (images, sum) = if kept == 0 { (Vec::new(), (0, 0)) } else { (images, sum) };
+        let mut c = Chain::new((SLOT, 6, 0, 2), Some(sum), images);
+        let (mut turns, mut served) = (BTreeMap::new(), 0);
+        while c.step != Step::Done {
+            let step = c.step;
+            assert_eq!(t.b().stage(&mut c, &ONE), Status::Ok);
+            *turns.entry(step).or_insert(0) += 1;
+            if turns.values().sum::<usize>() % 100 == 0 {
+                let p = t.b().execute(other, OP_DEPOSIT, &amount_args(1, 1), ExecOptions::default());
+                t.b().commit();
+                assert_eq!(t.b().wait(p).status, Status::Ok);
+                served += 1;
+            }
+            if disturbed && turns.get(&Step::Scan) == Some(&(LEFT / 2)) {
+                t.b().expire_sessions(u32::MAX, 0);
+                t.b().commit();
+            }
+        }
+        let scans = LEFT + kept + if disturbed { LEFT / 2 } else { 0 };
+        assert!((scans + LEFT / 4096..scans + 40).contains(&turns[&Step::Scan]), "{turns:?}");
+        assert!(served > LEFT / 100, "{served}");
+        assert_eq!((c.dropped, c.live), (LEFT as u64, sum));
+        t.b().commit();
+        let r = t.b().report(SLOT);
+        assert_eq!((r.state.phase, r.live, r.durable), (3, sum, true));
+        // So it is after a crash.
+        t.b_is_empty();
+        t.nodes[1] = start(&t.dirs[t.dirs.len() - 2], &t.map, 1);
+        let r = t.b().report(SLOT);
+        assert_eq!((r.state.phase, r.live), (3, sum));
+        assert_eq!(t.b().images(SLOT).iter().any(|i| i.id == id), kept > 0);
+    }
+}
+
+/// A group with one slot, which leaves: its clients wait for what comes of that, and are not sent back to it.
+#[test]
+fn a_create_waits_while_the_only_slot_is_sealed() {
+    let mut t = Two::new();
+    let mut map = Map { epoch: 2, group_of: [1; 4096], ..Map::clone(&t.map) };
+    map.group_of[usize::from(SLOT)] = 0;
+    t.a().set_map(Arc::new(map));
+    let p = t.a().open_session();
+    let session = t.a().wait(p).id;
+    let ask = |t: &mut Two, n: u64| {
+        let args = create_args(0, 1, b"a", b"b");
+        let all =
+            [t.a().create(TYPE_ID, &args), t.a().create_in(Seq { session, n }, ObjectId::NULL, TYPE_ID, 0, &args)];
+        t.a().commit();
+        all.map(|p| t.a().wait(p))
+            .map(|r| (r.status, r.id.is_null() != (r.id.slot() == SLOT && r.status == Status::Ok), r.result))
+    };
+    assert!(ask(&mut t, 1).iter().all(|r| r.0 == Status::Ok && r.1));
+    t.seal(5);
+    let to_1 = [2u64.to_le_bytes(), 1u64.to_le_bytes()].concat();
+    assert_eq!(ask(&mut t, 2), [0, 1].map(|_| (Status::Migrating, true, to_1.clone())));
+    t.a().unseal(SLOT, 5).unwrap();
+    assert!(ask(&mut t, 2).iter().all(|r| r.0 == Status::Ok && r.1));
+}

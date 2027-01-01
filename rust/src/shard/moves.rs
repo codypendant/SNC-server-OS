@@ -8,6 +8,9 @@ use super::*;
 use crate::cluster::Arrival;
 use crate::slot::{ACTIVE, NONE, SEALED, STAGED, SlotState, UNPROVEN};
 
+/// So many IDs of a slot are listed at once.
+const WALK: usize = 4096;
+
 /// An object as it travels.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Image {
@@ -106,8 +109,10 @@ pub struct Chain {
     pub step: Step,
     at: usize,
     token: u64,
-    /// The slot's objects here, while one step walks them.
+    /// The step that walks the slot's objects here: the next of them, how many it has taken, and `Table::changes`.
     here: Vec<ObjectId>,
+    seen: usize,
+    changes: u32,
     listed: IdMap<()>,
     gone: Vec<ObjectId>,
     pub live: (u64, u64),
@@ -152,6 +157,12 @@ impl Chain {
 
     fn goes_to(&mut self, step: Step) {
         (self.step, self.at) = (step, 0);
+    }
+
+    fn walks(&mut self, changes: u32) {
+        (self.seen, self.changes, self.live) = (0, changes, (0, 0));
+        self.here.clear();
+        self.gone.clear();
     }
 }
 
@@ -490,16 +501,22 @@ impl Shard {
                     }
                 }
                 None => {
-                    c.here = self.objects.slot(c.slot).iter().filter(|(_, o)| o.moves()).map(|(id, _)| *id).collect();
+                    c.walks(self.objects.changes(c.slot));
                     c.goes_to(if c.last { Step::Scan } else { Step::Count });
                 }
             },
             // Of the last one: nothing else may be here. What is not listed is gone at the source.
-            Step::Scan | Step::Count => match c.here.get(at) {
-                Some(id) if c.last && !c.listed.contains_key(id) => c.gone.push(*id),
-                Some(id) => {
-                    let o = &self.objects.get(id).expect("only this chain changes the slot");
-                    c.live = (c.live.0 + 1, c.live.1.wrapping_add(digest(*id, o.version, o.crc())));
+            Step::Scan | Step::Count => match c.here.pop() {
+                // An object of the runtime's own came or went, so the order is another.
+                _ if c.changes != self.objects.changes(c.slot) => c.walks(self.objects.changes(c.slot)),
+                Some(id) => match self.objects.get(&id).filter(|o| o.moves()) {
+                    Some(_) if c.last && !c.listed.contains_key(&id) => c.gone.push(id),
+                    Some(o) => c.live = (c.live.0 + 1, c.live.1.wrapping_add(digest(id, o.version, o.crc()))),
+                    None => {}
+                },
+                None if c.seen < self.objects.slot(c.slot).len() => {
+                    c.here.extend(self.objects.some(c.slot, c.seen, WALK));
+                    c.seen += c.here.len();
                 }
                 None if !c.last => c.goes_to(Step::Done),
                 None if c.live != (c.count, c.digest) => return Err(Status::VersionConflict),

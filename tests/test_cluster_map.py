@@ -306,6 +306,21 @@ def none(work, n):
         r = n.client(1 - empty).ask(rr.CREATE, rr.ACCOUNT, bytes(16), opened(n, 1 - empty) + struct.pack("<Q", 1) + rr.account(1),
                                     rr.SEQUENCED)
         assert r[0] == 0 and slot(r[3]) == only, r
+    # Its only slot came back and waits for its data: not another group's, and no shard of this one has any other.
+    for epoch, back in ((4, 6), (6, 4095)):
+        n.adopt(epoch, "1*4096")
+        r = n.client().ask(rr.CREATE, rr.ACCOUNT, bytes(16), rr.account(1))
+        assert (r[0], r[5]) == (MOVED, go(epoch)), r
+        n.adopt(epoch + 1, without(set(range(4096)) - {back}), arrived=f"{back}:77:3")
+        for when in ("adopted", "restarted"):
+            for s in (0, 1):
+                sid = opened(n, s)
+                for k, body, flags in ((0, b"", 0), (1, sid + struct.pack("<Q", 1), rr.SEQUENCED)):
+                    r = n.client(s).ask(rr.CREATE, rr.ACCOUNT, bytes(16), body + rr.account(1), flags)
+                    assert (r[0], r[3], r[5]) == (MIGRATING, bytes(16), go(epoch + 1, 0)), (when, s, k, r)
+            if when == "adopted":
+                n.stop(signal.SIGKILL)
+                n.start()
     n.stop()
 
 
