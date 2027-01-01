@@ -72,6 +72,8 @@ pub struct FollowUp {
     pub op: u32,
     /// Runs on the sender, with the same arguments, if there is no such object; 0: nothing does.
     pub fail_op: u32,
+    /// Bytes of `args` that are its arguments: exactly what the op takes, or it is refused.
+    pub len: u8,
     pub args: [u64; 2],
 }
 

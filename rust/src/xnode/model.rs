@@ -373,7 +373,7 @@ impl Sim {
                 break;
             }
             let w = self.nodes[n].work.swap_remove(self.rng.below(some) as usize);
-            let what = FollowUp { op: 2, fail_op: 0, args: [w.id, 0] };
+            let what = FollowUp { op: 2, fail_op: 0, len: 16, args: [w.id, 0] };
             let d = Data { source: ObjectId::NULL, target: ObjectId::NULL, what, epoch: 1 };
             let answers = ending || !self.rng.one_in(3);
             if !answers {
@@ -390,7 +390,7 @@ impl Sim {
         let l = self.nodes[n].links.as_mut().unwrap();
         if l.ready(0) && l.room(0) {
             self.next += 1;
-            let what = FollowUp { op: 1, fail_op: 0, args: [id, self.next] };
+            let what = FollowUp { op: 1, fail_op: 0, len: 16, args: [id, self.next] };
             l.push_counted(0, Data { source: ObjectId::NULL, target: ObjectId::NULL, what, epoch: 1 }, self.now);
         }
     }
@@ -605,7 +605,7 @@ fn what_a_replaced_run_sent_is_ended_for_nobody() {
         a.connected(0, run, now);
         let conn = b.accepted(now + 2 * run * DEAD);
         assert!(b.hello(conn, a.unsent(0), now + 2 * run * DEAD));
-        let what = FollowUp { op: 1, fail_op: 0, args: [run, 0] };
+        let what = FollowUp { op: 1, fail_op: 0, len: 16, args: [run, 0] };
         let d = Data { source: ObjectId::NULL, target: ObjectId::NULL, what, epoch: 1 };
         let got = b.frame(conn, &Frame::Data(d, Counted::There).encode(), now).unwrap();
         (got.0, b.todo())
@@ -620,7 +620,7 @@ fn what_a_replaced_run_sent_is_ended_for_nobody() {
         Data {
             source: ObjectId::NULL,
             target: ObjectId::NULL,
-            what: FollowUp { op: 1, fail_op: 0, args: [0; 2] },
+            what: FollowUp { op: 1, fail_op: 0, len: 16, args: [0; 2] },
             epoch: 1
         },
         now

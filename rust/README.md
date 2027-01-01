@@ -40,8 +40,15 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   shards the debit is on record in the source, and follow-ups credit the recipient and close the record, or refund it.
   An op gets the second object, and returns at most one follow-up, by its type (`Apply::Pair`, `Apply::Reply`); one that
   runs as a follow-up can only answer its source, and one that logs nothing can send nothing. A follow-up leaves for
-  another shard once all it reflects is durable, a refund for a deleted recipient too (S3-2). After a start the accounts with
-  something open send it again, 256 of them a turn.
+  another shard once all it reflects is durable, a refund for a deleted recipient too (S3-2). After a start, a promotion,
+  a newer map, and when a link to another group comes up, the accounts with something open send it again, 256 of them a
+  turn.
+- **Transfers to other groups** (`src/followup.rs`, `docs/MIGRATION.md`, "Follow-ups across a move"). They go over the
+  links below, and carry the epoch of the map they were decided under. One of a newer map waits for that map, which the
+  server then asks for at once; one from before a slot of either end moved is dropped, and sent again by who owns the
+  source now. A transfer that is open at another group counts against the 1,024 here until that group says that it ended,
+  or is out of reach for 3 s. While 1,024 follow-ups of other groups wait here (`SNC_LINK_HOLD_MAX`), nothing more is read
+  from the links, until half are gone.
 - **Limits on follow-ups** (`src/followup.rs`, `docs/FOLLOWUP_INTAKE_DESIGN.md`). A follow-up and its answers are one
   exchange, of which one message exists at a time. A shard refuses a transfer that would begin one beyond 1,024 (X); has
   at most 64 follow-ups at another that has not begun them (W); and runs them only while its log has room beyond what
@@ -201,7 +208,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs clusters`.
+  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs moves`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
@@ -210,15 +217,15 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - `--cluster` and `--control` (`src/placement.rs`, `src/links.rs`, `snc_rs_server/plane.rs`): the server serves the
   slots its map gives its group, refuses the others with `E_MOVED` and answers `CLUSTER`. It keeps the map in the file
-  `placement` and takes a newer one from the control plane every second. Transfers to other
-  groups are not built: one waits until they are, and the server says so at start. Nor is the barrier between a start
-  or a promotion and a slot move, so do not move slots to or from a Rust server.
+  `placement` and takes a newer one from the control plane every second. Moving slots is not
+  built, and the server says so at start. Nor is the barrier between a start or a promotion and a slot move, so do not
+  move slots to or from a Rust server.
 - While it is its group's primary, each shard links to every shard of the other groups as in C++ (wire version 2,
   `docs/CROSS_NODE_EXCHANGE_DESIGN.md`; `tests/test_link_bytes.py` holds both to the same bytes). `src/xnode.rs` is the
   protocol as a function without sockets, and `src/xnode/model.rs` runs it against a count of its own through random
   cuts, delays, pauses, restarts and replaced members (`SNC_MODEL_RUNS=N` for more than 1,000 runs).
-  `src/node_link.rs` has the sockets. What other groups send is not taken yet: they are told that it ended, and ask again
-  when a link comes up.
+  `src/node_link.rs` has the sockets. `tests/test_link_transfers.py` and `tests/test_node_link.py` send transfers byte by
+  byte; `tests/test_xnode_proc.py` kills and replaces primaries under load, with groups of either engine.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
   in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
@@ -259,7 +266,8 @@ Where it still differs from `snc_server` started the same way:
   it does in C++.
 - A seed's request, and a standby's answer to a start, have 1 s and 2 s in all; in C++ every read has that time again.
 - `intake_resume_objects` counts the
-  accounts that had something open; C++ counts all it looked at.
+  accounts that had something open; C++ counts all it looked at. Rust keeps a list of them, so no pass walks all objects,
+  and `intake_resume_restarts` stays 0.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 

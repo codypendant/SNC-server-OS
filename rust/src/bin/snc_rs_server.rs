@@ -189,7 +189,7 @@ fn main() {
         p.max_age / 1_000_000
     ));
     if let Some(h) = &flags.home {
-        eprintln!("snc_rs_server: sending to other groups is not built yet: needs clusters");
+        eprintln!("snc_rs_server: moving slots is not built yet: needs moves");
         let m = &h.map;
         let ((lo, hi), link) = (h.range(), h.me().link_port);
         say(format_args!(
@@ -266,7 +266,8 @@ fn main() {
         let (watch_no_more, unwatched) = channel();
         let watch = flags.control.zip(flags.home).zip(dir).map(|((c, home), dir)| {
             let (dir, cluster, desks) = (dir.to_path_buf(), c.seat.placement.cluster, Desks(desks.clone()));
-            thread::spawn(move || Watch { from: c.from, dir, cluster, home, desks }.run(unwatched))
+            let progress = progress.clone();
+            thread::spawn(move || Watch { from: c.from, dir, cluster, home, desks, progress }.run(unwatched))
         });
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });

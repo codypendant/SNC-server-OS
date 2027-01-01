@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
+use std::mem::replace;
 use std::net::{SocketAddrV4, TcpListener};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -34,7 +35,7 @@ use crate::types::{
     op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
-use crate::xnode::Counted;
+use crate::xnode::Links;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -191,8 +192,12 @@ pub struct Shard {
     /// The newest connection that used each session held here (AFR-R-62).
     newest: IdMap<u64>,
     follow_ups: FollowUps,
-    /// Recovered objects with something unfinished.
-    unfinished: Vec<ObjectId>,
+    /// Objects with something unfinished.
+    open: IdMap<()>,
+    /// Those that are still to send it again in this pass.
+    resuming: Vec<ObjectId>,
+    /// Another pass follows.
+    resume: bool,
     minter: Minter,
     block: Block,
     /// The superblock's; 0 in memory.
@@ -229,6 +234,10 @@ pub struct Shard {
     abroad: NodeLinks,
     /// The first record here that an answer waits for the standby to have, and since when.
     unshipped: (u64, u64),
+    /// Nothing is read from those links, as too much waits that came over them.
+    paused: bool,
+    /// That another node sent a follow-up to an op that is none was said.
+    odd: bool,
 }
 
 /// A primary's standby, and whether an OK stands for both copies.
@@ -437,6 +446,12 @@ pub struct Stats {
     pub gated: u64,
     /// Recovered objects that sent again what they had open.
     pub resumed: u64,
+    pub resume_passes: u64,
+    pub resume_triggers: u64,
+    /// Asked for while one was under way or to come.
+    pub resume_coalesced: u64,
+    /// Times that nothing was read from other groups, as too much waited here.
+    pub link_pauses: u64,
     pub waiters: u64,
     pub waiters_peak: u64,
     pub waiter_bytes: u64,
@@ -1281,16 +1296,16 @@ impl Shard {
             objects.values_mut().for_each(|o| o.last_lsn = 0);
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             let mut index = Index::default();
-            let mut unfinished = Vec::new();
+            let mut open = IdMap::default();
             for (id, o) in &objects {
                 index.insert(o.key(), *id);
                 if !standby && !o.unfinished().is_empty() {
-                    unfinished.push(*id);
+                    open.insert(*id, ());
                 }
             }
             // C++ has every account look, so it counts them all; a standby's do not.
             let accounts = objects.values().filter(|o| !standby && o.type_id == crate::account::TYPE_ID).count();
-            let resumed = accounts.saturating_sub(unfinished.len()) as u64;
+            let resumed = accounts.saturating_sub(open.len()) as u64;
             let mut wal = Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?;
             wal.last_crc = end.last_crc;
             let mut shard = Shard {
@@ -1300,9 +1315,11 @@ impl Shard {
                 index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
-                follow_ups: FollowUps::new(s, shards, cfg.intake.window),
+                follow_ups: FollowUps::new(s, shards, cfg.intake.window, cfg.cluster.clone()),
                 stats: Stats { payload_bytes, resumed, ..Stats::default() },
-                unfinished,
+                open,
+                resuming: Vec::new(),
+                resume: false,
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
@@ -1326,7 +1343,12 @@ impl Shard {
                 has_slots: has_slots(cfg.cluster.as_ref(), s, shards),
                 abroad: NodeLinks::new(cfg.xnode, links.clone()),
                 unshipped: (0, 0),
+                paused: false,
+                odd: false,
             };
+            if !standby {
+                shard.resume_all();
+            }
             if let Some(to) = replica {
                 shard.replicate(to.clone())?;
             }
@@ -1379,8 +1401,10 @@ impl Shard {
             index: Index::default(),
             tombstones: VecDeque::new(),
             newest: IdMap::default(),
-            follow_ups: FollowUps::new(id, shards, intake.window),
-            unfinished: Vec::new(),
+            follow_ups: FollowUps::new(id, shards, intake.window, cfg.cluster.clone()),
+            open: IdMap::default(),
+            resuming: Vec::new(),
+            resume: false,
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
@@ -1405,6 +1429,8 @@ impl Shard {
             has_slots: has_slots(cfg.cluster.as_ref(), id, shards),
             abroad: NodeLinks::new(cfg.xnode, links.clone()),
             unshipped: (0, 0),
+            paused: false,
+            odd: false,
         };
         Ok((0..shards).map(shard).collect())
     }
@@ -1659,8 +1685,9 @@ impl Shard {
         self.standby = false;
         let accounts = self.objects.iter().filter(|(_, o)| o.type_id == crate::account::TYPE_ID);
         let (open, done): (Vec<_>, Vec<_>) = accounts.partition(|(_, o)| !o.unfinished().is_empty());
-        self.unfinished = open.into_iter().map(|(id, _)| *id).collect();
+        self.open = open.into_iter().map(|(id, _)| (*id, ())).collect();
         self.stats.resumed += done.len() as u64;
+        self.resume_all();
     }
 
     /// Takes in what a standby's primary sent and answers it. Whether there was anything to do.
@@ -1679,7 +1706,11 @@ impl Shard {
             return false;
         }
         if self.progress.fenced.load(Acquire) {
-            return self.abroad.leave();
+            let left = self.abroad.leave();
+            if left {
+                self.follow_ups.purge(None);
+            }
+            return left;
         }
         let now = now_ns();
         let blocked = self.pair.as_ref().is_some_and(|p| {
@@ -1691,21 +1722,38 @@ impl Shard {
             p.holds() && (!p.link.live() || (first != 0 && now - self.unshipped.1 >= self.abroad.times().dead))
         });
         let mut did = self.abroad.block(blocked, home, self.id, now);
+        if did && self.abroad.links().is_none() {
+            self.follow_ups.purge(None);
+        }
+        let (most, here) = (self.intake.from_links, self.follow_ups.counts().from_links);
+        let paused = most != 0 && here > if self.paused { most / 2 } else { most - 1 };
+        self.stats.link_pauses += u64::from(paused && !self.paused);
+        self.paused = paused;
+        let room = if most == 0 { u64::MAX >> 1 } else { most.saturating_sub(here) };
         let mut got = Vec::new();
-        did |= self.abroad.poll(false, u64::MAX >> 1, now, &mut got);
-        if let Some(links) = self.abroad.links() {
-            for e in got {
-                // Nothing takes it yet. Who sent it is told that it is not here, and asks again once a link comes up.
-                if let Event::Arrived(tag, _, Counted::There) = e {
-                    links.dispose(tag);
+        did |= self.abroad.poll(paused, room, now, &mut got);
+        for e in got {
+            match e {
+                Event::Arrived(tag, d, counted) => {
+                    if d.epoch > home.map.epoch as u32 {
+                        self.progress.epoch_seen.fetch_max(d.epoch.into(), Relaxed);
+                    }
+                    self.follow_ups.land(tag, d, counted);
                 }
+                Event::Gone(tag) => self.follow_ups.purge(Some(tag)),
             }
         }
+        if self.abroad.links().is_some_and(Links::resume) {
+            // What was sent before the link came up may be lost.
+            self.resume_all();
+            did = true;
+        }
+        did |= self.follow_ups.ship(self.abroad.links(), now);
         self.abroad.flush(now) || did
     }
 
     pub fn link_gauges(&self) -> LinkGauges {
-        self.abroad.gauges()
+        self.abroad.gauges(self.follow_ups.lost())
     }
 
     /// None but on a standby.
@@ -1797,7 +1845,6 @@ impl Shard {
 
     pub fn intake_gauges(&self) -> IntakeGauges {
         let (c, s, on) = (self.follow_ups.counts(), &self.stats, u64::from(self.intake.on));
-        let starts = u64::from(!self.standby);
         IntakeGauges {
             emits_now: c.now,
             emits_peak: c.peak,
@@ -1813,7 +1860,7 @@ impl Shard {
             intake_gated: s.gated,
             intake_refused_exchange: s.refused_exchange,
             intake_refused_owner: s.refused_owner,
-            intake_exchanges_live: c.live,
+            intake_exchanges_live: self.follow_ups.live(),
             intake_exchanges_live_peak: c.live_peak,
             intake_exchanges_started: c.started,
             intake_exchanges_ended: c.ended,
@@ -1821,11 +1868,21 @@ impl Shard {
             intake_staged_peak: c.staged_peak,
             intake_window_outstanding: c.there,
             intake_window_waits: c.window_waits,
-            intake_resume_active: (!self.unfinished.is_empty()).into(),
-            intake_resume_passes: starts, // of the start
-            intake_resume_triggers: starts,
+            intake_link_held_now: c.from_links,
+            intake_link_held_peak: c.from_links_peak,
+            intake_link_paused: self.paused.into(),
+            intake_link_pauses: s.link_pauses,
+            intake_resume_active: (!self.resuming.is_empty()).into(),
+            intake_resume_owed: self.resume.into(),
+            intake_resume_passes: s.resume_passes,
+            intake_resume_triggers: s.resume_triggers,
+            intake_resume_coalesced: s.resume_coalesced,
             intake_resume_objects: s.resumed,
         }
+    }
+
+    pub fn follow_ups(&self) -> &FollowUps {
+        &self.follow_ups
     }
 
     pub fn part_gauges(&self) -> &PartGauges {
@@ -2029,12 +2086,43 @@ impl Shard {
         self.home.as_ref()
     }
 
-    /// A newer map: which slots this node serves from now on.
+    /// A newer map: which slots this node serves from now on, and where its follow-ups go.
     pub fn set_map(&mut self, map: Arc<Map>) {
         self.progress.epoch.store(map.epoch, Relaxed);
         self.home.iter_mut().for_each(|h| h.map = map.clone());
         self.abroad.links().into_iter().for_each(|l| l.set_epoch(map.epoch));
         self.has_slots = has_slots(self.home.as_ref(), self.id, self.shards);
+        self.follow_ups.set_map(&map);
+        // What went by the old map may have found nobody.
+        if !self.standby && !self.fenced() {
+            self.resume_all();
+        }
+    }
+
+    /// Every object here sends again what it has unfinished.
+    fn resume_all(&mut self) {
+        self.stats.resume_triggers += 1;
+        if self.resuming.is_empty() {
+            self.start_pass();
+        } else {
+            self.resume = true;
+            self.stats.resume_coalesced += 1;
+        }
+    }
+
+    fn start_pass(&mut self) {
+        self.resume = false;
+        self.stats.resume_passes += 1;
+        self.resuming.extend(self.open.keys());
+    }
+
+    /// What `id` has unfinished has changed.
+    fn reopen(&mut self, id: ObjectId) {
+        if self.objects.get(&id).is_some_and(|o| !o.deleted && !o.unfinished().is_empty()) {
+            self.open.insert(id, ());
+        } else {
+            self.open.remove(&id);
+        }
     }
 
     /// Whether `id` belongs to another group.
@@ -2453,14 +2541,15 @@ impl Shard {
         }
         let lsn = self.objects.get_mut(&id).unwrap().log(&mut self.wal, RecType::Update, id, 0);
         if let Some(what) = sends {
+            self.reopen(id);
             let i = self.follow_ups.begin(id, second, what);
-            self.send(i, lsn);
+            self.follow_ups.send(i, lsn, self.safe());
         }
         Ok((version, lsn))
     }
 
     fn exchanges_full(&self) -> bool {
-        self.intake.on && self.follow_ups.counts().live >= self.intake.budget
+        self.intake.on && self.follow_ups.live() >= self.intake.budget
     }
 
     /// Too many follow-ups wait here for a new change to go before them.
@@ -2497,35 +2586,32 @@ impl Shard {
 
     /// Runs one.
     fn follow_up(&mut self, i: Item) {
-        if !self.serves(i.target) {
-            return self.follow_ups.end(&i); // its slot went while it was on its way
-        }
         let answer = self.follow_up_answer(i);
+        self.reopen(i.target);
         let Some((what, lsn)) = answer else { return self.follow_ups.end(&i) };
-        let back = Item { source: i.target, target: i.source, what, origin: i.origin };
-        self.send(back, lsn);
-    }
-
-    /// Once `lsn` is durable. One for another group goes nowhere yet: its source has it on record and sends it again
-    /// after a start.
-    fn send(&mut self, i: Item, lsn: u64) {
-        if self.serves(i.target) {
-            self.follow_ups.send(i, lsn, self.safe());
-        } else {
-            self.follow_ups.end(&i);
-        }
+        let back = self.follow_ups.answer(&i, what);
+        self.follow_ups.send(back, lsn, self.safe());
     }
 
     /// What goes back to its source, and the record that reflects.
     fn follow_up_answer(&mut self, i: Item) -> Option<(FollowUp, u64)> {
-        let (t, op) = op_desc(i.what.op).expect("a follow-up to a known op");
+        let desc = op_desc(i.what.op).filter(|(_, op)| !matches!(op.apply, Apply::Create(_) | Apply::Delete));
         let found = self.objects.get_mut(&i.target);
         let seen = found.as_ref().map_or(0, |o| o.last_lsn).max(self.recovered);
-        let Some(obj) = found.filter(|o| !o.deleted && o.type_id == t.type_id) else {
+        let found = found.filter(|o| !o.deleted).zip(desc).filter(|(o, (t, _))| o.type_id == t.type_id);
+        let Some((obj, (t, op))) = found else {
             // It waits until the delete is durable: undone by a crash, that would bring the target back (X-21).
-            let what = FollowUp { op: i.what.fail_op, fail_op: 0, args: i.what.args };
+            let what = FollowUp { op: i.what.fail_op, fail_op: 0, ..i.what };
             return (what.op != 0).then_some((what, seen));
         };
+        // Only another node sends one that is none. It is not run, and this node goes on.
+        let none = !matches!(op.apply, Apply::Reply(_) | Apply::Unlogged(_));
+        if none && !replace(&mut self.odd, true) {
+            eprintln!("snc: shard {}: dropped a follow-up to op {}, which is not a follow-up op", self.id, op.op_id);
+        }
+        if none || i.source.is_null() || usize::from(i.what.len) != op.max_args {
+            return None;
+        }
         let before = obj.payload.len() as u64;
         let sends = match op.apply {
             Apply::Reply(apply) => {
@@ -2538,25 +2624,28 @@ impl Shard {
                 apply(i.source, &mut obj.payload, i.what.args);
                 None
             }
-            _ => unreachable!("a follow-up to an op that is none"),
+            _ => unreachable!("refused above"),
         };
         debug_assert!((t.check)(&obj.payload));
         self.stats.payload_bytes = self.stats.payload_bytes - before + obj.payload.len() as u64;
         sends
     }
 
-    /// Runs the follow-ups for this shard's own objects while the log has room, and has some of the recovered ones send
-    /// again what they have unfinished. Whether there was anything to do.
+    /// Runs the follow-ups for this shard's own objects while the log has room, and has some of those that are to send
+    /// again what they have unfinished do so. Whether there was anything to do.
     pub fn run_follow_ups(&mut self) -> bool {
         if self.fenced() {
             return false; // the new primary asks for them again
         }
         let mut did = false;
+        if self.resume && self.resuming.is_empty() {
+            self.start_pass();
+        }
         for _ in 0..PAGE {
             if self.exchanges_full() {
                 break;
             }
-            let Some(source) = self.unfinished.pop() else { break };
+            let Some(source) = self.resuming.pop() else { break };
             did = true;
             let Some(o) = self.objects.get(&source).filter(|o| !o.deleted) else { continue };
             self.stats.resumed += 1;
@@ -2564,7 +2653,7 @@ impl Shard {
             let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
             for (target, what) in o.unfinished() {
                 let i = self.follow_ups.begin(source, target, what);
-                self.send(i, lsn);
+                self.follow_ups.send(i, lsn, self.safe());
             }
         }
         for _ in 0..self.follow_ups.counts().staged {
@@ -2573,8 +2662,9 @@ impl Shard {
                 break;
             }
             did = true;
-            let i = self.follow_ups.next().expect("as many as counted");
-            self.follow_up(i);
+            if let Some(i) = self.follow_ups.next() {
+                self.follow_up(i);
+            }
         }
         did
     }
@@ -2627,6 +2717,7 @@ impl Shard {
         obj.version += 1;
         obj.deleted = true;
         let payload = std::mem::take(&mut obj.payload);
+        self.open.remove(&id);
         self.stats.payload_bytes -= payload.len() as u64;
         let version = obj.version;
         let lsn = obj.log(&mut self.wal, RecType::Delete, id, 0);

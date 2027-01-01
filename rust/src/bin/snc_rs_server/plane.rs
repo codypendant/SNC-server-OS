@@ -6,6 +6,7 @@ use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use snc_core::tls::{self, Chan};
 use snc_core::trace::Caller;
 use snc_core::wal::strerror;
 use snc_core::witness::net::ask;
-use snc_core::{Team, lock, put};
+use snc_core::{Progress, Team, lock, put};
 
 use crate::control::Desks;
 
@@ -24,6 +25,7 @@ const ANSWER: Duration = Duration::from_secs(2);
 const PATIENCE: Duration = Duration::from_secs(10);
 /// From one look at the map to the next.
 const EVERY: Duration = Duration::from_secs(1);
+const HINTED: Duration = Duration::from_millis(50);
 
 /// The members, each as the operator named it.
 pub type Members = Vec<(String, SocketAddr)>;
@@ -166,6 +168,7 @@ pub struct Watch {
     pub cluster: [u8; 16],
     pub home: Home,
     pub desks: Desks,
+    pub progress: Arc<Progress>,
 }
 
 impl Watch {
@@ -189,10 +192,18 @@ impl Watch {
                     Err(_) => {}
                 }
             }
-            if stop.recv_timeout(EVERY) != Err(RecvTimeoutError::Timeout) {
-                return;
+            let asked = Instant::now();
+            // At once when another group has a newer one, but not all the time.
+            while asked.elapsed() < if self.behind() { HINTED } else { EVERY } {
+                if stop.recv_timeout(Duration::from_millis(10)) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
             }
         }
+    }
+
+    fn behind(&self) -> bool {
+        self.progress.epoch_seen.load(Relaxed) > self.home.map.epoch
     }
 
     fn adopt(&mut self, p: &Placement) {

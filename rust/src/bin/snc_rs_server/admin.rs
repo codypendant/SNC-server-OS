@@ -764,12 +764,12 @@ impl Node {
     }
 
     fn resources(&self) -> String {
-        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
+        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits, mut held) = (0, 0, 0, 0, 0, 0);
         let (mut kept, mut unacked, mut alone, mut blocked) = (0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                let emits = s.shard.intake_gauges().emits_now;
+                let emits = (s.shard.follow_ups().counts().now, s.shard.follow_ups().held());
                 let pair = s.shard.pair().unwrap_or_default();
                 (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, emits, pair)
             });
@@ -781,7 +781,8 @@ impl Node {
             waiters += one.1;
             overflow += one.2;
             undurable += one.3;
-            emits += one.4;
+            emits += one.4.0;
+            held += one.4.1;
         }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb = |key| -> i64 {
@@ -789,7 +790,7 @@ impl Node {
             line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
         };
         format!(
-            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held={held} \
              repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked={blocked} degraded={alone} \
              disk_readers={} disk_queued={} disk_queued_hwm={} disk_started={} disk_stopped_on_cancel={} \
              ckpt_running={} ckpts={}",
@@ -818,8 +819,9 @@ impl Node {
         };
         let list = to.is_some();
         let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
+        let (mut held, mut misrouted) = (0, 0);
         for d in self.desks.iter() {
-            let (n, sum, pending, some) = d.ask(move |s| {
+            let (n, sum, pending, some, lost) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 // A standby serves none of its accounts.
                 let served = s
@@ -835,15 +837,19 @@ impl Node {
                         let _ = writeln!(text, "{id} {cents}");
                     }
                 }
-                (n, sum, open, text)
+                let c = s.shard.follow_ups().counts();
+                (n, sum, open, text, (c.held, c.misrouted))
             });
             accounts += n;
             total = total.wrapping_add(sum);
             open += pending;
             text += &some;
+            (held, misrouted) = (held + lost.0, misrouted + lost.1);
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} {open} {} 0 0", self.progress.epoch.load(Relaxed)),
+            Ok(()) => {
+                format!("AUDIT {accounts} {total} {open} {} {held} {misrouted}", self.progress.epoch.load(Relaxed))
+            }
             Err(no) => no,
         }
     }

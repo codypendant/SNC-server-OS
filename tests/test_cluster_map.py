@@ -456,11 +456,13 @@ def before(work, n):
     near = (rr.CREATE, rr.ACCOUNT, far, rr.account(1))
     asks = [(rr.EXEC, rr.BALANCE, far), (rr.EXEC, rr.DEPOSIT, far, rr.amount(1)), (rr.DELETE, 0, far), near]
     assert [n.client().ask(*a)[0] for a in asks] == [MOVED] * 4
-    assert fc.ask(n.admin, "DEBUG STALL 1 4000") == "OK"  # so what goes there stays here
     for to, of in ((far, some[:18]), (beside, some[18:])):
+        if to == beside:
+            assert fc.ask(n.admin, "DEBUG STALL 1 4000") == "OK"  # so what goes there stays here
         for i in of:
-            for _ in range(64):
-                c.send(rr.EXEC, rr.TRANSFER, i, to + rr.amount(1), rr.APPLIED)
+            # What no disk has yet counts too. The last of each batch to the other group waits for it.
+            for k in range(64):
+                c.send(rr.EXEC, rr.TRANSFER, i, to + rr.amount(1), 0 if k == 63 and to == far else rr.APPLIED)
             said = {c.recv()[0] for _ in range(64)}
             assert said == {0} or to == beside and said <= {0, OVERLOADED}, (to, said)
     got = [n.client().ask(*a) for a in asks]

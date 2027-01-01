@@ -28,14 +28,14 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
-    ("--move-units", true, "clusters"), ("--move-unit-us", true, "clusters"),
-    ("--move-unit-bytes", true, "clusters"), ("--move-window-bytes", true, "clusters"),
+    ("--move-units", true, "moves"), ("--move-unit-us", true, "moves"),
+    ("--move-unit-bytes", true, "moves"), ("--move-window-bytes", true, "moves"),
 ];
 
 const WALK_US_MAX: u64 = 60_000_000;
 
 /// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "clusters")];
+const WAITING_ENV: &[(&str, &str)] = &[("SNC_HA_KEEP", "moves")];
 
 pub struct Flags {
     pub shards: u16,
