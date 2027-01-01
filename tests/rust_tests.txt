@@ -56,8 +56,7 @@ test_two_copy.py t10 : pass
 test_primary_lease.py : pass
 test_proven.py : pass
 test_standby_term_pair.py : pass
-test_empty_primary.py both degraded rejoin peer nomaj found early twice : pass
-test_empty_primary.py move : needs the start barrier
+test_empty_primary.py : pass
 test_promote_guard.py : pass
 test_restart_yield.py : pass
 test_ready_order.py : pass
