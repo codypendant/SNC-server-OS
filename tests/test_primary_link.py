@@ -825,17 +825,21 @@ def case_lends(work, auth):
     n.until(end)
     assert answered(s)[0] == OK
 
+    stamps = iter(range(5, 1000))  # none twice, so a leave says which ask it answers
+
     def lent(n, acked, last=4):
-        """Whether it lets it, asked four times in 0.4 s, or until it does."""
-        got = []
-        for i in range(last):
-            n.s.sendall(struct.pack("<QQQQ", acked, 5 + i, 10**9, 0))
+        """Whether it lets it, asked four times in 0.4 s, or until it does; for nothing but what was asked here."""
+        asked, got = set(), []
+        for _ in range(last):
+            asked.add(stamp := next(stamps))
+            n.s.sendall(struct.pack("<QQQQ", acked, stamp, 10**9, 0))
             until = time.monotonic() + 0.1
             while (left := until - time.monotonic()) > 0:
                 if not waits(n.s, left):
                     f = n.frame()
                     n.ack(acked, f[1] if f[0] == PING else 0)
                     got += [f[1]] if f[0] == LENT else []
+            assert asked.issuperset(got), (asked, got)
             if last > 4 and got:
                 break
         return got
