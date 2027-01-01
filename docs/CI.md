@@ -10,7 +10,7 @@ The workflow is `.github/workflows/ci.yml`, on GitHub-hosted `ubuntu-24.04` runn
 
 | Job | Triggers | Runs | Time limit |
 |---|---|---|---|
-| `fast` (build + fast tests) | every pull request (any base), every push to `main`, nightly, on demand | clean RelWithDebInfo build of every target, then `ctest -LE slow -j1` | 45 min |
+| `fast` (build + fast tests) | every pull request (any base), every push to `main`, nightly, on demand | clean RelWithDebInfo build of every target, then `ctest -LE slow -j1` | 60 min |
 | `full` (build + full suite) | pushes to `main`, nightly (07:17 UTC), on demand (`workflow_dispatch`) | clean build, then the whole suite, `ctest -j1` | 90 min |
 | `tls` (process tests in TLS mode) | every pull request, plus `full`'s triggers | clean build, then `ctest -L tls_suite -j1` with `SNC_TEST_TLS=1` and `tests/tls_suite` on `PYTHONPATH` | 120 min |
 
@@ -50,7 +50,7 @@ Tests are tiered by a ctest label in `CMakeLists.txt`, not by a separate list:
   `test_baseline_retry`, `test_sync_readiness`, `test_baseline_move`, `test_baseline_ha`,
   `test_ready_order`, `test_backup_restore`. Each takes about a minute or more serially (QA timings,
   `docs/audit-20261113-working-notes/qa/ctest_serial.log`), except `test_backup_restore` (about 30 s), kept out of
-  the fast job, which already runs near its time limit (45 minutes since #664).
+  the fast job, which already takes about 45 of its 60 minutes.
 - **fast**: every other registered test, including every C++ unit test other than `test_xnode`
   (object model, pages, runtime, execute, persistence, crash recovery, transfers, replication,
   cluster, migration, admission, pacing, writeback, lifecycle, sync tokens, WAL capacity, intake)
