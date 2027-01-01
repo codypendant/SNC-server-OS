@@ -417,8 +417,9 @@ impl Node {
             if at == out.len() && !s.owes() || Instant::now() >= end {
                 break false;
             }
-            match s.in_time(end, |s| s.write(&out[at..])) {
-                Ok(n) => at += n,
+            // What went out counts, also when it is late.
+            match s.in_time(end, |s| s.write(&out[at..]).map(|n| at += n)) {
+                Ok(()) => {}
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => break true,
             }
