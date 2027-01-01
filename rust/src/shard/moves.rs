@@ -10,9 +10,6 @@ use crate::placement::Move;
 use crate::slot::{ACTIVE, NONE, SEALED, STAGED, SlotState, UNPROVEN};
 use crate::trace;
 
-/// So many IDs of a slot are listed at once.
-const WALK: usize = 4096;
-
 /// An object as it travels.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Image {
@@ -111,7 +108,8 @@ pub struct Chain {
     pub step: Step,
     at: usize,
     token: u64,
-    /// The step that walks the slot's objects here: the next of them, how many it has taken, and `Table::changes`.
+    /// The step that walks the slot's objects here: the next of them, how many parts it has taken, and
+    /// `Table::changes`.
     here: Vec<ObjectId>,
     seen: usize,
     changes: u32,
@@ -290,7 +288,7 @@ impl Shard {
     }
 
     fn sum(&self, slot: u16) -> (u64, u64) {
-        let all = self.objects.slot(slot).iter().filter(|(_, o)| o.moves());
+        let all = self.objects.slot(slot).filter(|(_, o)| o.moves());
         all.fold((0, 0), |(n, sum), (id, o)| (n + 1, sum.wrapping_add(digest(*id, o.version, o.crc()))))
     }
 
@@ -301,7 +299,7 @@ impl Shard {
 
     /// What is here of a slot, without the payloads.
     pub fn images(&self, slot: u16) -> Vec<Image> {
-        self.objects.slot(slot).iter().filter(|(_, o)| o.moves()).map(|(id, o)| o.travels(*id)).collect()
+        self.objects.slot(slot).filter(|(_, o)| o.moves()).map(|(id, o)| o.travels(*id)).collect()
     }
 
     /// Whether the record is durable, for whoever waits for that; or why it never will be.
@@ -413,7 +411,7 @@ impl Shard {
         }
         let have: IdMap<_> = have.iter().map(|i| (i.id, (i.version, i.crc))).collect();
         let (mut out, mut sum) = (Vec::new(), 0u64);
-        for (id, o) in self.objects.slot(slot).iter().filter(|(_, o)| o.moves()) {
+        for (id, o) in self.objects.slot(slot).filter(|(_, o)| o.moves()) {
             if id.lease() < FIRST_BLOCK_LEASE {
                 return Err(Status::Lineage);
             }
@@ -544,13 +542,15 @@ impl Shard {
                     Some(o) => c.live = (c.live.0 + 1, c.live.1.wrapping_add(digest(id, o.version, o.crc()))),
                     None => {}
                 },
-                None if c.seen < self.objects.slot(c.slot).len() => {
-                    c.here.extend(self.objects.some(c.slot, c.seen, WALK));
-                    c.seen += c.here.len();
-                }
-                None if !c.last => c.goes_to(Step::Done),
-                None if c.live != (c.count, c.digest) => return Err(Status::VersionConflict),
-                None => c.goes_to(Step::Drop),
+                None => match self.objects.part(c.slot, c.seen) {
+                    Some(ids) => {
+                        c.here.extend(ids);
+                        c.seen += 1;
+                    }
+                    None if !c.last => c.goes_to(Step::Done),
+                    None if c.live != (c.count, c.digest) => return Err(Status::VersionConflict),
+                    None => c.goes_to(Step::Drop),
+                },
             },
             Step::Drop => match c.gone.get(at) {
                 Some(id) => {

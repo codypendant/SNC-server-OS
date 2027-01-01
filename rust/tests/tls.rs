@@ -2,10 +2,10 @@
 //! tests/test_port_auth*.py and tests/test_tls_edges.py, against both engines.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -181,6 +181,35 @@ const LONG: Duration = Duration::from_secs(2);
 
 type Script = dyn Fn(&mut Stream, usize) -> Option<()> + Send + Sync;
 
+/// The wire to the witness passes on a few bytes at a time: of its answers, of what it is asked.
+static TRICKLE: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
+/// The far end of a wire.
+fn wire(near: TcpStream) -> TcpStream {
+    let (l, at) = listener();
+    let (to, far) = (TcpStream::connect(at).unwrap(), l.accept().unwrap().0);
+    for (way, from, to) in [(0, to.try_clone(), near.try_clone()), (1, Ok(near), Ok(to))] {
+        let (mut from, mut to): (TcpStream, TcpStream) = (from.unwrap(), to.unwrap());
+        thread::spawn(move || {
+            let mut b = vec![0; 1 << 20];
+            while let Ok(n) = from.read(&mut b)
+                && n != 0
+            {
+                // Each wait is well within what a request below may take, and two are not.
+                let slow = TRICKLE[way].load(Relaxed);
+                for part in b[..n].chunks(if slow { n.div_ceil(3) } else { n }) {
+                    if to.write_all(part).is_err() {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(if slow { 200 } else { 0 }));
+                }
+            }
+            let _ = (to.shutdown(Shutdown::Both), from.shutdown(Shutdown::Both));
+        });
+    }
+    far
+}
+
 /// A witness that does `script` with its n-th connection, from 1. How many there were. One at a time: a name has one
 /// address.
 fn witness(
@@ -202,7 +231,7 @@ fn witness(
                 let n = count.fetch_add(1, Relaxed) + 1;
                 thread::spawn(move || {
                     let mut a = Acceptor::new("test", Chan::Witness, MEMBER).unwrap();
-                    a.add(s.unwrap(), HERE);
+                    a.add(wire(s.unwrap()), HERE);
                     let mut one = loop {
                         match a.take() {
                             Some(one) => break one.s,
@@ -357,5 +386,36 @@ fn a_request_ends_in_time_whatever_is_slow() {
         assert_eq!(said(&k, &what, Duration::from_millis(300)), "", "{slow}");
         let took = since.elapsed().as_millis();
         assert!((290..450).contains(&took), "{slow}: {took} ms");
+    }
+}
+
+/// Though every part of it comes in time.
+#[test]
+fn a_request_in_small_pieces_ends_in_time_and_is_not_made_again() {
+    for (way, what) in [(0, "PREPARE x".to_string()), (1, "PREPARE ".to_string() + &"x".repeat(32 << 20))] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (k, count, _turn) = witness({
+            let asked = asked.clone();
+            move |s, _| {
+                keep(s)?;
+                loop {
+                    let (what, seq) = request(s)?;
+                    asked.lock().unwrap().push(what[..9].to_string());
+                    say(s, &format!("{seq} done"))?;
+                }
+            }
+        });
+        assert_eq!(said(&k, "PREPARE a", LONG), "done");
+        TRICKLE[way].store(true, Relaxed);
+        let since = Instant::now();
+        assert_eq!(said(&k, &what, Duration::from_millis(300)), "", "{way}");
+        let took = since.elapsed().as_millis();
+        TRICKLE[way].store(false, Relaxed);
+        assert!((290..390).contains(&took), "{way}: {took} ms");
+        // What is left of it is for nobody: the next goes by another connection.
+        assert_eq!((said(&k, "PREPARE b", LONG), count.load(Relaxed)), ("done".into(), 2), "{way}");
+        thread::sleep(Duration::from_millis(500));
+        let asked = asked.lock().unwrap();
+        assert!(asked.iter().filter(|a| *a == "PREPARE x").count() == 1 - way, "{way}: {asked:?}");
     }
 }
