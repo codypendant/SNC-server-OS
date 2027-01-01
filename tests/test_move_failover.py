@@ -42,17 +42,40 @@ UP = ("p", "n")
 
 
 class Watch:
-    """Asks a node of one group, one of the other and the first again: all three serving is two owners."""
+    """Asks a node of one group, one of the other and the first again: all three serving is two owners.
+
+    On connections that stay: one for each request filled a CI runner's connection table (nf_conntrack) in seconds."""
 
     def __init__(self, c, slot):
         self.c, self.slot, self.rounds, self.epoch, self.bad, self.over = c, slot, 0, 0, None, False
+        self.kept = {}
         self.t = threading.Thread(target=self.run, daemon=True)
         self.t.start()
+
+    def ask(self, k):
+        try:
+            if k not in self.kept:
+                s = socket.create_connection(("127.0.0.1", self.c.admin[k]), 1)
+                self.kept[k] = s, s.makefile("rwb")
+                self.kept[k][1].write(b"KEEP 1\n")
+            f = self.kept[k][1]
+            f.write(f"K 1 MOVE INFO {self.slot}\n".encode())
+            f.flush()
+            line = f.readline()
+            if line == b"OK keep\n":
+                line = f.readline()
+            if line:
+                return line.decode().split()[1:]
+        except OSError:
+            pass
+        if k in self.kept:
+            self.kept.pop(k)[0].close()
+        return []
 
     def serving(self, group):
         found = []
         for k in (2 * group + 1, 2 * group + 2):
-            r = (self.c.ask(k, f"MOVE INFO {self.slot}", 1) or "").split()
+            r = self.ask(k)
             if r[:1] == ["INFO"]:
                 self.epoch = max(self.epoch, int(r[10]))
                 found += [k] * (r[8] == "1")
