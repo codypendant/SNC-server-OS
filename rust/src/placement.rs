@@ -99,6 +99,11 @@ impl Placement {
             && self.under_way.iter().all(|m| usize::from(m.from) < n && usize::from(m.to) < n)
     }
 
+    /// The move that takes a slot from `group`, unless the slot is gone already.
+    pub fn leaving(&self, group: u16) -> Option<Move> {
+        self.under_way.clone().filter(|m| m.from == group && m.state != "committed")
+    }
+
     /// The group and the member that this node is.
     pub fn find(&self, id: u32) -> Option<(u16, u16)> {
         let member = |g: &Space| (0..).zip(&g.seats).find(|(_, s)| s.node == id).map(|(m, _)| m);

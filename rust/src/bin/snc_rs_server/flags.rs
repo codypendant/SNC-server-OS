@@ -14,7 +14,7 @@ use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
 use snc_core::witness::net::{is_this_machine, resolve};
 use snc_core::xnode::Times;
-use snc_core::{Admission, CkptConfig, Intake, Limits, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Halt, Intake, Limits, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
 use crate::plane::{self, Control, Members};
@@ -26,7 +26,6 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
 ];
 
@@ -48,6 +47,7 @@ pub struct Flags {
     pub audit_dir: Option<AuditDir>,
     /// Whether the admin port takes the DEBUG verbs.
     pub debug_admin: bool,
+    pub halt: Option<Halt>,
     /// Whether the admin port keeps a connection that asks for it.
     pub keep: bool,
     pub mint_local: bool,
@@ -138,6 +138,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         data_dir: None,
         audit_dir: None,
         debug_admin: false,
+        halt: None,
         keep: true,
         mint_local: true,
         placement_unchecked: false,
@@ -276,6 +277,14 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--data-dir" => f.data_dir = Some(raw().into()).filter(|d: &PathBuf| !d.as_os_str().is_empty()),
             "--audit-dir" => audit_dir = raw().into(),
             "--debug-admin" => f.debug_admin = true,
+            "--debug-barrier" => match val() {
+                v if v == "crash" => f.halt = Some(Halt::Crash),
+                v => match v.strip_prefix("hold:").map(leading_number) {
+                    Some(0) => {}
+                    Some(ms) => f.halt = Some(Halt::Hold(Duration::from_millis(ms as u32 as u64))),
+                    None => refuse("--debug-barrier takes hold:MS or crash"),
+                },
+            },
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
             "--no-mint-local" => f.mint_local = false,
@@ -392,6 +401,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if let Some((flag, needs)) = waiting {
         not_built(flag, needs);
+    }
+    if f.halt.is_some() && !f.debug_admin {
+        refuse("--debug-barrier is for tests: it needs --debug-admin");
     }
     if tls_dir.is_empty() != cluster_name.is_empty() {
         refuse("snc_server: --tls-dir and --cluster-name go together");

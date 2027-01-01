@@ -24,6 +24,7 @@ use crate::links::{self, Generation};
 use crate::node;
 use crate::node_link::{self, Event, LinkGauges, NodeLinks, Shared};
 use crate::part::{CkptConfig, PartGauges, PartWriter};
+use crate::placement::Placement;
 use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
 use crate::seed;
 use crate::sender::{Greeting, LEASE, Replica, Sender as Link, greet};
@@ -380,8 +381,36 @@ pub struct Config {
     /// What the operator says that a directory without a role is.
     pub adopt: Option<Adopt>,
     pub cluster: Option<Home>,
+    /// Asks for the placement after everything that was decided before. None: there is no control plane, and no moves.
+    pub placement: Option<Decided>,
+    /// Tests: what happens at the end of the start barrier.
+    pub halt: Option<Halt>,
     pub links: links::From,
     pub xnode: node_link::Config,
+}
+
+/// None: nobody answered.
+pub type Decided = Arc<dyn Fn() -> Option<Placement> + Send + Sync>;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Halt {
+    Hold(Duration),
+    Crash,
+}
+
+impl Halt {
+    pub(crate) fn here(self) {
+        match self {
+            Halt::Hold(time) => {
+                eprintln!("debug: start barrier held {} ms before role primary", time.as_millis());
+                thread::sleep(time);
+            }
+            Halt::Crash => {
+                eprintln!("debug: crash before role primary");
+                std::process::exit(9);
+            }
+        }
+    }
 }
 
 pub type Compared = Arc<dyn Fn(&[Probe]) + Send + Sync>;
@@ -491,6 +520,8 @@ impl Default for Config {
             adopt: None,
             cluster: None,
             links: links::From::default(),
+            placement: None,
+            halt: None,
             xnode: node_link::Config::default(),
         }
     }
@@ -1116,6 +1147,25 @@ impl Shard {
                 sb.lease_authority = a;
             }
         }
+        // What it holds may lack the end of its primary's log, and with it the seal of a slot that is on its way.
+        let mut home = cfg.cluster.clone();
+        let ask = cfg.placement.as_ref().filter(|_| taking_over);
+        let mut leaving = None;
+        if let (Some(ask), Some(h)) = (ask, &mut home) {
+            let Some(p) = ask() else {
+                let what = if legacy {
+                    "has no recorded role (a legacy directory may hold a standby's lossy prefix)"
+                } else {
+                    "was last a standby (its records may be a lossy prefix)"
+                };
+                return Err(OpenError::Unsupported(format!(
+                    "start barrier: this data directory {what}, so the placement must be read linearizably before it \
+                     serves, and the control plane did not answer"
+                )));
+            };
+            h.adopt(&p);
+            leaving = p.leaving(h.group);
+        }
         let fresh = !taking_over
             && sb.lease_hi == 0
             && sb.lease_authority == 0
@@ -1272,7 +1322,7 @@ impl Shard {
             (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
             wal::sync_dir(&dir.join("wal"))?;
         }
-        let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens, cfg.cluster.as_ref()));
+        let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens, home.as_ref()));
         progress.seeds.open(sb);
         progress.is(sb.term, standby, (block.lo, block.hi));
         progress.lineage.store(sb.lease_authority, Relaxed);
@@ -1308,7 +1358,7 @@ impl Shard {
                 index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
-                follow_ups: FollowUps::new(s, shards, cfg.intake.window, cfg.cluster.clone()),
+                follow_ups: FollowUps::new(s, shards, cfg.intake.window, home.clone()),
                 stats: Stats { payload_bytes, resumed, ..Stats::default() },
                 open,
                 resuming: Vec::new(),
@@ -1332,7 +1382,7 @@ impl Shard {
                 max_lease: end.max_lease,
                 receiver: None,
                 _lock: Some(lock.clone()),
-                home: cfg.cluster.clone(),
+                home: home.clone(),
                 states: BTreeMap::new(),
                 staging: BTreeMap::new(),
                 tokens: 0,
@@ -1343,6 +1393,9 @@ impl Shard {
                 odd: false,
             };
             shard.find_states();
+            if let Some(m) = &leaving {
+                shard.reseal(m);
+            }
             shard.activate();
             if !standby {
                 shard.resume_all();
@@ -1355,6 +1408,7 @@ impl Shard {
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
         let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, (progress, line.clone()));
         checkpointer.asked = Some(asked);
+        checkpointer.halt = cfg.halt;
         // A seed goes too: its images are of LSNs that this log does not have yet.
         if hole || remapped || seeded {
             let from = Instant::now();
@@ -1367,11 +1421,31 @@ impl Shard {
             seed::serve(at, dir, line, all[0].progress.clone())?;
         }
         if taking_over {
+            // The move may have gone on meanwhile.
+            if let (Some(ask), Some(h)) = (ask, &mut home) {
+                let p = ask().ok_or_else(|| {
+                    let why = "start barrier: the control plane stopped answering before this node could serve";
+                    OpenError::Unsupported(why.into())
+                })?;
+                let (newer, leaving) = (h.adopt(&p), p.leaving(h.group));
+                for s in &mut all {
+                    if newer {
+                        s.set_map(h.map.clone());
+                    }
+                    if let Some(m) = &leaving {
+                        s.reseal(m);
+                    }
+                    s.commit();
+                }
+            }
+            if let Some(halt) = cfg.halt {
+                halt.here();
+            }
+            node::write_role(dir, false)?;
             if legacy {
                 checkpointer.sb.track_role();
                 space::write(dir, &mut checkpointer.sb)?;
             }
-            node::write_role(dir, false)?;
             eprintln!("snc: start barrier done: serving as a primary");
         }
         checkpointer.first = before_serving;

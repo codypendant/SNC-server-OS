@@ -67,9 +67,9 @@ pub use sender::{PAUSED, READS, STALLED};
 pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
-    Admission, Adopt, Chain, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Image, Limits, Object, OpenError,
-    Pending, Probe, Rebind, Reply, Report, Shard, Stats, Step, init, init_with, lock, owner, read_superblock, recover,
-    replay,
+    Admission, Adopt, Chain, Config, DEFAULT_SEGMENT_BYTES, Decided, Durability, ExecOptions, Halt, Image, Limits,
+    Object, OpenError, Pending, Probe, Rebind, Reply, Report, Shard, Stats, Step, init, init_with, lock, owner,
+    read_superblock, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

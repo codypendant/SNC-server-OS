@@ -11,7 +11,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use snc_core::cluster::Home;
-use snc_core::placement::Placement;
+use snc_core::placement::{Move, Placement};
 use snc_core::tls::{self, Chan};
 use snc_core::trace::Caller;
 use snc_core::witness::net::ask;
@@ -88,7 +88,7 @@ fn read(path: &Path) -> String {
     String::from_utf8_lossy(b.split(|c| *c == b'\n').next().unwrap_or_default()).into_owned()
 }
 
-fn keep(dir: &Path, name: &str, text: &str) -> Result<(), String> {
+pub fn keep(dir: &Path, name: &str, text: &str) -> Result<(), String> {
     put(dir, name, format!("{text}\n").as_bytes()).map_err(|_| format!("cannot write {}", dir.join(name).display()))
 }
 
@@ -186,43 +186,66 @@ impl Plane {
     /// Every shard has the newest map a member knows when this returns.
     pub fn refresh(&self) {
         let _caller = Caller::enter("placement_fetch");
-        let Got::Map(p) = get(&self.from) else { return };
-        if p.cluster != self.cluster {
-            return;
+        if let Got::Map(p) = get(&self.from)
+            && p.cluster == self.cluster
+        {
+            self.adopt(&p);
         }
+    }
+
+    /// Before this standby serves: every shard has the map that is the last one decided, and this is the move that takes a
+    /// slot from its group. None: nobody answered.
+    pub fn leaving(&self) -> Option<Option<Move>> {
+        let p = decided(&self.from, self.cluster)?;
+        self.adopt(&p);
+        Some(p.leaving(self.group))
+    }
+
+    fn adopt(&self, p: &Placement) {
         let (home, kept) = &mut *self.seen.lock().unwrap();
         // A majority's answer may be older than one this node had.
         if p.epoch > *kept && keep(&self.dir, "placement", &p.to_string()).is_ok() {
             *kept = p.epoch;
         }
         let was = home.map.epoch;
-        if p.epoch <= was {
+        if !home.adopt(p) {
             return;
         }
-        // Only who owns what ever changes: who the groups are is as it was at the start.
-        let mut map = snc_core::cluster::Map::clone(&home.map);
-        (map.group_of, map.arrived, map.epoch) = (p.slots, p.arrived, p.epoch);
-        home.map = Arc::new(map);
         eprintln!("snc: placement epoch {} adopted (was {was})", p.epoch);
         let map = home.map.clone();
         self.desks.each(move |s| s.set_map(map.clone()));
     }
 
-    /// The placement after everything that was decided before this was asked.
     pub fn sync(&self) -> Result<Placement, String> {
-        let mut why = "no control member answered".to_string();
-        for (name, at) in &self.from {
-            let SocketAddr::V4(at) = at else { continue };
-            let Ok(said) = ask(*at, b"PLACEMENT SYNC", SYNCED) else { continue };
-            let said = String::from_utf8_lossy(&said);
-            let state = said.strip_prefix("STATE ").and_then(|s| s.trim_start().split_once(' ').or(Some((s, ""))));
-            let Some((_, body)) = state.filter(|(version, _)| version.parse::<u64>().is_ok()) else {
-                why = format!("{name}: {said}");
-                continue;
-            };
-            let p = Placement::decode(body).ok_or("no placement (or a malformed one) in the control plane")?;
-            return named(&p).map(|()| p);
-        }
-        Err(why)
+        sync(&self.from)
     }
+}
+
+/// The placement after everything that was decided before this was asked.
+fn sync(from: &Members) -> Result<Placement, String> {
+    let mut why = "no control member answered".to_string();
+    for (name, at) in from {
+        let SocketAddr::V4(at) = at else { continue };
+        let Ok(said) = ask(*at, b"PLACEMENT SYNC", SYNCED) else { continue };
+        let said = String::from_utf8_lossy(&said);
+        let state = said.strip_prefix("STATE ").and_then(|s| s.trim_start().split_once(' ').or(Some((s, ""))));
+        let Some((_, body)) = state.filter(|(version, _)| version.parse::<u64>().is_ok()) else {
+            why = format!("{name}: {said}");
+            continue;
+        };
+        let p = Placement::decode(body).ok_or("no placement (or a malformed one) in the control plane")?;
+        return named(&p).map(|()| p);
+    }
+    Err(why)
+}
+
+/// For the start barrier, which goes by nothing older.
+pub fn decided(from: &Members, cluster: [u8; 16]) -> Option<Placement> {
+    let _caller = Caller::enter("placement_sync");
+    let p = sync(from).inspect_err(|why| eprintln!("control: no linearizable placement read: {why}")).ok()?;
+    if p.cluster != cluster {
+        eprintln!("control: the control plane serves another cluster");
+        return None;
+    }
+    Some(p)
 }

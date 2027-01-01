@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::cluster::Arrival;
+use crate::placement::Move;
 use crate::slot::{ACTIVE, NONE, SEALED, STAGED, SlotState, UNPROVEN};
 
 /// An object as it travels.
@@ -304,6 +305,10 @@ impl Shard {
     /// Nothing in the slot changes from here on. All that changed before is in the log before the seal. Its LSN.
     pub fn seal(&mut self, slot: u16, by: u64, to: u16, epoch: u64) -> Result<u64, Status> {
         self.may_move()?;
+        self.seal_here(slot, by, to, epoch)
+    }
+
+    fn seal_here(&mut self, slot: u16, by: u64, to: u16, epoch: u64) -> Result<u64, Status> {
         let (was, lsn) = self.state(slot).unwrap_or_default();
         // Moves are numbered upwards. A request for an older one is late, and one whose seal was undone never returns.
         if was.by > by || (was.by == by && was.unsealed()) {
@@ -332,6 +337,25 @@ impl Shard {
                 Ok(lsn)
             }
         }
+    }
+
+    /// The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a): the seal of a slot that is on its way may not have reached
+    /// this log. So it is sealed before anything is served, also when the move is only about to do that.
+    pub(crate) fn reseal(&mut self, m: &Move) {
+        let (slot, by) = (m.slot, m.id);
+        if slot % self.shards != self.id || self.state(slot).is_some_and(|(s, _)| s.phase == SEALED && s.by == by) {
+            return;
+        }
+        if self.home.as_ref().is_some_and(|h| h.phase(slot) == UNPROVEN) {
+            let why = "unproven here, so not served";
+            return eprintln!("snc: shard {}: slot {slot} not re-sealed for move {by:x}: {why}", self.id);
+        }
+        let done = match self.seal_here(slot, by, m.to, m.epoch) {
+            Ok(_) => "OK",
+            Err(Status::Moved) => "E_MOVED",
+            Err(_) => "E_MIGRATING",
+        };
+        eprintln!("snc: shard {}: slot {slot} re-sealed for move {by:x} at the start barrier: {done}", self.id);
     }
 
     /// Its move was given up.
