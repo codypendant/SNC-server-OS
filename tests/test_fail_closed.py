@@ -1170,6 +1170,7 @@ def scenario_asked(c, ev):
     b = 3 if a == 1 else 1
     qa = c.peer(a)
     before = {w: ask(w, "PLACEMENT GET") for w in c.wports}
+    decided, first = ask(c.wports[0], "PLACEMENT SYNC"), []
     silent, fronts = threading.Event(), [socket.create_server(("127.0.0.1", 0)) for _ in c.wports]
     silent.set()
 
@@ -1183,6 +1184,8 @@ def scenario_asked(c, ev):
                 line = s.makefile().readline().strip()
                 if line == "PLACEMENT GET":
                     s.sendall((before[witness] + "\n").encode())
+                elif line == "PLACEMENT SYNC" and first:
+                    s.sendall((first.pop() + "\n").encode())
                 elif line != "PLACEMENT SYNC" or not silent.is_set():
                     s.sendall(((ask(witness, line, 5) or "") + "\n").encode())
 
@@ -1218,10 +1221,12 @@ def scenario_asked(c, ev):
             refused("cannot write " if c.how == "offline" else "is not adopted")
             os.rmdir(f"{c.work}/n{qa}/placement.tmp")
         if c.how == "offline":
+            first.append(decided)  # the move commits after the start has asked, and before it serves
             c.start(qa, extra=behind)
         else:
             assert c.ask(qa, "PROMOTE") == "OK"
         wait(lambda: c.role(qa) in ("p", "n"), "A's standby took over", timeout=60)
+        assert not first
         iq = c.info(qa, S)
         ev.update(slot=S, info=iq, old_group=statuses(c.client[qa], ids), dest=statuses(c.client[b], ids))
         assert iq["serving"] == 0 and iq["map_group"] == c.group_of(b), iq

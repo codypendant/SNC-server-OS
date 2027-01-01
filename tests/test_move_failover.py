@@ -147,7 +147,8 @@ def scenario(name, work):
             assert i["serving"] == (g == owner), (k, i)
             assert i["live_count"] >= 24 if g == owner else i["phase"] == 2 or owner != to, (k, i)
             other = c.peer(k)
-            if c.server[other].poll() is None:
+            ahead = "(a primary crash lost them after shipping): reseed it" in open(f"{work}/n{k}.log").read()
+            if c.server[other].poll() is None and not ahead:
                 fc.wait(lambda: c.info(other, slot)["phase"] == i["phase"], f"node {other} holds what {k} does")
                 assert c.info(other, slot)["serving"] == 0
         watch.over = True
