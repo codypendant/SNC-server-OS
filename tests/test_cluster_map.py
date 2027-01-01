@@ -380,8 +380,8 @@ def refused(work, n):
     got = fails(["--cluster", ",".join(["a:1:1"] * 256), *member[2:], *auth])
     assert got == (2, "snc_server: refused: cluster: 1 to 255 groups"), got
     for spec, why in (("a:1", "expected host:link_port:shards[:client_port], got 'a:1'"),
-                     
-                      ("a:x:1", "bad number in 'a:x:1'"), ("a:0:1", "bad entry 'a:0:1'"), ("a:1:0", "bad entry 'a:1:0'"), ("a:1:70000", "bad entry 'a:1:70000'"),
+                      ("a:x:1", "bad number in 'a:x:1'"), ("a:0:1", "bad entry 'a:0:1'"), ("a:1:0", "bad entry 'a:1:0'"),
+                      ("a:1:70000", "bad entry 'a:1:70000'"),
                       ("a:1:1|b:1:2", "members of one group with different shard counts in 'a:1:1|b:1:2'")):
         got = fails(["--cluster", spec, *member[2:], *auth])
         assert got == (2, f"snc_server: --cluster refused: cluster: {why}"), got
