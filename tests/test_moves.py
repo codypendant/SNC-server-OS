@@ -53,7 +53,7 @@ class Move:
         assert n > 1, "snc_load names the slot only then"
         self.c = c
         self.ids, self.slot = c.create(1, 1, in_slot=n - 1)
-        self.authority = c.lease_authority
+        self.authority = f"{int(c.lease_authority, 16):x}"  # the nodes write no leading zeros, snc_ctl does
 
     def until(self, step):
         out, err = self.c.ctl("move", "--stop-after", step, self.slot, 1)
