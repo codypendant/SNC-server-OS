@@ -1313,29 +1313,37 @@ void x26_not_bound() {
   Ledger L = make_ledger(net, 8);
   Engine& A = *net.nodes[0].eng;
   u16 m0 = 0;
-  wait_until([&] {
-    for (u16 m = 0; m < 2; ++m) {
-      if (bound_to(A, 1, m)) {
-        m0 = m;
-        return true;
-      }
-    }
-    return false;
-  }, "bound to a member");
-  const u16 m1 = static_cast<u16>(1 - m0);
   double after = 0;
   u64 debt_q = 0, debt_end = 0;
   {
-    Load ab(net, L, 0, static_cast<u16>(1 + m0));
-    sleep_ms(200);
+    std::unique_ptr<Load> load;
+    EntryView before;
+    // Steering may move the link to the other member meanwhile: then again with that one.
+    for (bool held = false; !held;) {
+      wait_until([&] { return bound_to(A, 1, 0) || bound_to(A, 1, 1); }, "bound to a member");
+      m0 = bound_to(A, 1, 0) ? 0 : 1;
+      load = std::make_unique<Load>(net, L, 0, static_cast<u16>(1 + m0));
+      sleep_ms(200);
+      LinkProxy& wire = net.px(0, static_cast<u16>(1 + m0));
+      wire.set(LinkProxy::HOLD, LinkProxy::PASS);  // items on member m0's wire, never delivered
+      before = entry(A, 1, m0);
+      wait_until([&] {
+        const auto now = entry(A, 1, m0).out;
+        const bool same = now.bound && now.member == m0 && now.conn == before.out.conn;
+        held = same && now.pushed > before.out.pushed;
+        return held || !same;
+      }, "an item held on member m0's wire");
+      if (!held) {
+        wire.set(LinkProxy::PASS, LinkProxy::PASS);
+        load.reset();
+      }
+    }
     LinkProxy& p0 = net.px(0, static_cast<u16>(1 + m0));
-    p0.set(LinkProxy::HOLD, LinkProxy::PASS);  // items on member m0's wire, never delivered
-    const u64 pushed = entry(A, 1, m0).out.pushed;
-    wait_until([&] { return entry(A, 1, m0).out.pushed > pushed; }, "an item held on member m0's wire");
+    const u16 m1 = static_cast<u16>(1 - m0);
     p0.refuse(true);
     p0.cut();
     wait_until([&] { return bound_to(A, 1, m1); }, "failed over to the other member");
-    ab.stop();
+    load->stop();
     wait_until([&] { return quarantined(A, 1, m0); }, "the first member quarantined", 10);
     const EntryView v = entry(A, 1, m0);
     // The binding may have gone before the cut (m0 hears nothing from A while held).
@@ -1343,8 +1351,8 @@ void x26_not_bound() {
     // Still connected and unblocked: not the In-down or blocked trigger. (Its own
     // links quarantine us meanwhile, its In side from us being down, and
     // reconnect: that is the design, 2.8 trigger 1 at the peer.)
-    CHECK(v.c.q_not_bound >= 1);  // by the not-bound trigger
-    CHECK(v.c.q_in_down == 0 && v.c.q_blocked == 0);
+    CHECK(v.c.q_not_bound > before.c.q_not_bound);  // by the not-bound trigger
+    CHECK(v.c.q_in_down == before.c.q_in_down && v.c.q_blocked == before.c.q_blocked);
     CHECK(v.e.count > 0);
     debt_q = v.e.count;
     sleep_ms(300);
