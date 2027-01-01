@@ -59,8 +59,8 @@ class Watch:
         try:
             if k not in self.kept:
                 s = socket.create_connection(("127.0.0.1", self.c.admin[k]), 1)
-                self.kept[k] = s, s.makefile("rwb")
                 s.sendall(b"KEEP 1\n")
+                self.kept[k] = s, s.makefile("rwb")
                 assert self.kept[k][1].readline() in (b"OK keep\n", b"")
             f = self.kept[k][1]
             f.write(f"K 1 MOVE INFO {self.slot}\n".encode())
@@ -244,6 +244,8 @@ def frozen(c, watch):
         assert s.recv(64)
         asked.append(s)
     c.server[old].send_signal(signal.SIGSTOP)
+    tasks = f"/proc/{c.server[old].pid}/task"
+    fc.wait(lambda: all("\nState:\tT" in open(f"{tasks}/{t}/status").read() for t in os.listdir(tasks)), "it stands still")
     for s, i in zip(asked, ids):
         args = struct.pack("<qQ", 5, 1)
         s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), 1, 0, 0, fc.OP_DEPOSIT, 0, 1, fc.oid_bytes(i), 0) + args)
