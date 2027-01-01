@@ -27,7 +27,7 @@ use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::placement::Placement;
 use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
 use crate::seed;
-use crate::sender::{Greeting, LEASE, Replica, Sender as Link, greet};
+use crate::sender::{Greeting, LEASE, Replica, Sender as Link, Shipped, greet};
 use crate::session::{self, Seq, Session, request_hash};
 use crate::slot;
 use crate::space::{self, Superblock};
@@ -284,6 +284,9 @@ pub struct PairStats {
     pub ready: bool,
     /// It came back without what it had acknowledged.
     pub regressed: bool,
+    /// It lacks records that are gone, or holds others.
+    pub lost: bool,
+    pub shipped: Shipped,
     pub kept_bytes: u64,
     /// Records on this disk that the standby has not acknowledged.
     pub unacked: u64,
@@ -1619,6 +1622,8 @@ impl Shard {
             blocked: p.blocked,
             ready: !p.blocked && p.link.holds(w.durable_lsn()) && boot_ns() < p.link.lease_until(),
             regressed: p.link.regressed(),
+            lost: p.link.lost(),
+            shipped: p.link.shipped(),
             kept_bytes: p.link.kept_bytes(),
             unacked: w.durable_lsn().saturating_sub(p.link.acked()),
         })

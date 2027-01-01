@@ -114,6 +114,14 @@ pub(crate) struct Sender {
     proof: Option<u64>,
     lent_until: u64,
     pace: Pace,
+    shipped: Shipped,
+}
+
+/// Bytes sent over every link, and those of them that came from the disk.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Shipped {
+    pub all: u64,
+    pub from_disk: u64,
 }
 
 struct Kept {
@@ -544,6 +552,7 @@ impl Sender {
             left: 0,
             regressed: false,
             lost: false,
+            shipped: Shipped::default(),
             fenced: false,
             down_since: None,
             lease_until: 0,
@@ -593,6 +602,14 @@ impl Sender {
 
     pub fn kept_bytes(&self) -> u64 {
         self.kept_bytes
+    }
+
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
+
+    pub fn shipped(&self) -> Shipped {
+        self.shipped
     }
 
     pub fn live(&self) -> bool {
@@ -893,6 +910,8 @@ impl Sender {
                 Ok(n) => {
                     (o.off, turn) = (o.off + n, turn + n);
                     l.owed = l.owed.max(o.last);
+                    self.shipped.all += n as u64;
+                    self.shipped.from_disk += if o.from_disk { n as u64 } else { 0 };
                     if o.from_disk && self.pace.rate != 0 {
                         self.pace.tokens -= n as u64;
                     }

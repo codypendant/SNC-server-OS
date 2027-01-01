@@ -211,7 +211,12 @@ def frozen(c, watch):
     watch(slot)
     old, new = 1, 2
     fc.wait(lambda: c.caught_up(new, slot, len(ids)), "the standby caught up")
-    asked = [socket.create_connection(("127.0.0.1", c.client[old])) for _ in ids]
+    asked = []
+    for i in ids:  # each in use before the next: with TLS the server has to answer first
+        s = socket.create_connection(("127.0.0.1", c.client[old]))
+        s.sendall(struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, fc.OP_GET_BALANCE, 0, 1, fc.oid_bytes(i), 0))
+        assert s.recv(64)
+        asked.append(s)
     c.server[old].send_signal(signal.SIGSTOP)
     for s, i in zip(asked, ids):
         args = struct.pack("<qQ", 5, 1)

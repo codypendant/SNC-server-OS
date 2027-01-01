@@ -51,7 +51,7 @@ test_refound_state.py : pass
 test_backup_restore.py : pass
 test_afr_r33.py : pass
 test_async_failover.py : pass
-test_two_copy.py s1 s2 s5 s6 s7 t1 t2 t3 t4 t5 t6a t6b t7a t7b t7c t7c_ckpt t7d t7d_fewer t8 t9 t11 t12 : pass
+test_two_copy.py s1 s2 s5 s6 s7 s8 t1 t2 t3 t4 t5 t6a t6b t7a t7b t7c t7c_ckpt t7d t7d_fewer t8 t9 t11 t12 : pass
 test_two_copy.py t10 : pass
 test_primary_lease.py : pass
 test_proven.py : pass
@@ -63,14 +63,15 @@ test_ready_order.py : pass
 test_sync_readiness.py : pass
 test_health.py : pass
 test_ckpt_failover.py : pass
-test_baseline_ha.py : needs reports
+# As ctest runs it.
+test_baseline_ha.py h1_measurement q3_runtime q3_restart q4_normal : pass
 # Not q1_blocked: it fails on C++ too. Its client gives up after 30 s, and no node may answer in the 40 s it waits.
 test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q5_kill_kill q5_kill_stop q5_catchup_race q5_catchup_race_late b3_stalled_catchup r11_guard : pass
 
 test_cluster_shards.py : pass
 test_control.py : pass
 test_cluster_map.py : pass
-test_health_baseline.py : needs kept witness connections, trace lines
+test_health_baseline.py : pass
 test_fail_closed.py f1 f2 f3 f4 f5 f5b f6 f7 f8_f9 f10 copying_small f11 f15 asked f17:f1 f17:f5 f17:f6 f17:asked : pass
 test_fail_closed.py f18 role backfill stuck prepared f10_reseal f7_prepared legacy_primary legacy_standby legacy_stale f19 f19r admin_pool size init_fail : pass
 test_move_failover.py driver witness : pass

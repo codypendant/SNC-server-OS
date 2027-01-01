@@ -1,14 +1,15 @@
 //! Mint leases (docs/AFR_LEASE_BLOCKS_FIRST_START.md): every ID comes from a block that one named authority gave to this
 //! directory and to no one else. There is no local counter.
 
-use std::io::{self, Read, Write};
+use std::io;
 use std::net::SocketAddr;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::shard::OpenError;
 use crate::space::Superblock;
-use crate::tls;
+use crate::trace::Caller;
+use crate::witness::net;
 
 /// Below this, leases came from the counter older builds kept in the superblock.
 pub const FIRST_BLOCK_LEASE: u64 = 1 << 32;
@@ -82,6 +83,7 @@ impl Leases {
 }
 
 fn ask_members(members: &[SocketAddr], want: u64) -> Option<Block> {
+    let _caller = Caller::enter("lease_blocks");
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         for m in members {
@@ -113,25 +115,8 @@ fn parse_block(line: &str) -> Option<Block> {
 #[doc(hidden)]
 pub fn ask(to: &SocketAddr, line: &str, timeout: Duration) -> io::Result<String> {
     let SocketAddr::V4(to) = to else { return Err(io::ErrorKind::PermissionDenied.into()) };
-    let end = Instant::now() + timeout;
-    let mut s = tls::dial(*to, end)?;
-    s.socket().set_write_timeout(Some(timeout))?;
-    s.write_all(line.as_bytes())?;
-    s.flush()?;
-    let mut got = Vec::new();
-    while !got.contains(&b'\n') {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() || got.len() > 4096 {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        s.socket().set_read_timeout(Some(left))?;
-        let mut b = [0u8; 256];
-        match s.read(&mut b)? {
-            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
-            n => got.extend_from_slice(&b[..n]),
-        }
-    }
-    String::from_utf8(got).map_err(io::Error::other)
+    let reply = net::ask(*to, line.trim_end().as_bytes(), timeout)?;
+    String::from_utf8(reply).map_err(io::Error::other)
 }
 
 #[cfg(test)]

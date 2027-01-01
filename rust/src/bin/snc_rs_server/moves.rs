@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::slot::SEALED;
+use snc_core::trace;
 use snc_core::{Chain, Image, Limits, ObjectId, Progress, Report, SLOTS, Status, Step};
 
 use crate::plane::Plane;
@@ -171,7 +172,7 @@ impl Moves {
     /// A request for a move that is over, or at another step, comes from someone who was overtaken. The groups also refuse
     /// what is older than they know; this keeps a move that was given up from leaving a seal behind.
     fn current(&self, slot: u16, by: u64, state: &str) -> Result<(), No> {
-        let p = self.plane.sync()?;
+        let p = self.plane.sync_move()?;
         let now = p.under_way.as_ref().is_some_and(|m| m.id == by && m.slot == slot && m.state == state);
         now.then_some(()).ok_or_else(|| "not the step of the move in progress".into())
     }
@@ -189,8 +190,17 @@ impl Moves {
         };
         self.current(slot, by, "prepared")?;
         let sealed = self.same(peer).and_then(|()| {
-            let lsn = self.desk(slot).ask(move |s| s.shard.seal(slot, by, to, epoch))?;
-            self.durable(slot, lsn)
+            let from = Instant::now();
+            let lsn = self.desk(slot).ask(move |s| s.shard.seal(slot, by, to, epoch));
+            let ran = from.elapsed();
+            let done = lsn.and_then(|lsn| self.durable(slot, lsn));
+            trace::emit(format_args!(
+                "seal slot={slot} move={by:x} on_shard_ms={:.1} wait_lsn_ms={:.1} status={}",
+                ms(ran),
+                ms(from.elapsed() - ran),
+                name(done.err().unwrap_or(Status::Ok))
+            ));
+            done
         });
         self.outcome(slot, sealed)
     }
@@ -227,13 +237,23 @@ impl Moves {
                 let lsn = self.desk(slot).ask(move |s| s.shard.sealed_at(slot, by));
                 self.durable(slot, lsn)?;
             }
-            self.desk(slot).ask(move |s| s.shard.export(slot, by, last, &have))
+            let (from, had) = (Instant::now(), have.len());
+            let out = self.desk(slot).ask(move |s| s.shard.export(slot, by, last, &have));
+            trace::emit(format_args!(
+                "export slot={slot} move={by:x} final={} have={had} out={} on_shard_ms={:.1} status={}",
+                u8::from(last),
+                out.as_ref().map_or(0, |o| o.0.len()),
+                ms(from.elapsed()),
+                name(*out.as_ref().err().unwrap_or(&Status::Ok))
+            ));
+            out
         };
         let (images, (count, digest)) = out().map_err(name)?;
         Ok(format!("OBJS {count} {digest} authority={:x}{}", self.lineage(), encode(&images)))
     }
 
     fn stage(&self, slot: u16, words: &mut SplitAsciiWhitespace) -> Result<String, No> {
+        let since = Instant::now();
         let (by, from, epoch, peer) = (hex(words), number(words), number(words), authority(words));
         let (last, count, digest) = (number::<i32>(words), number(words), number(words));
         let (Some(by), Some(from), Some(epoch), Some(peer)) = (by, from, epoch, peer) else { return Err(bad()) };
@@ -241,7 +261,17 @@ impl Moves {
             return Err(bad());
         };
         let last = last != 0;
-        self.current(slot, by, if last { "sealed" } else { "prepared" })?;
+        let decoded = since.elapsed();
+        let current = self.current(slot, by, if last { "sealed" } else { "prepared" });
+        trace::emit(format_args!(
+            "move_stage_req slot={slot} final={} objs={} decode_ms={:.1} control_check_ms={:.1} current={}",
+            u8::from(last),
+            images.len(),
+            ms(decoded),
+            ms(since.elapsed() - decoded),
+            u8::from(current.is_ok())
+        ));
+        current?;
         let p = &self.progress;
         if p.record.asked.load(Relaxed) && !p.record.is_named(p.term.load(Acquire)) {
             return Err("the witnesses have not recorded this group's primary yet".into());
@@ -262,6 +292,11 @@ impl Moves {
     /// Turn by turn, so that the shard serves others in between.
     fn chain(&self, mut c: Chain) -> (Chain, Result<(), Status>) {
         let (from, slot, objs) = (Instant::now(), c.slot, c.images.len());
+        let (by, last) = (c.by, u8::from(c.last));
+        trace::emit(format_args!(
+            "stage_begin slot={slot} move={by:x} final={last} objs={objs} shard={}",
+            usize::from(slot) % self.desks.len()
+        ));
         let most = self.settings.turns;
         let mut turns = [0u64; Step::Done as usize + 1];
         let (mut took, mut high, mut waits) = (Vec::new(), 0, 0);
@@ -285,6 +320,16 @@ impl Moves {
                 if step != Step::Admit || most.is_none() {
                     turns[step as usize] += 1;
                     took.push(time);
+                    trace::emit(format_args!(
+                        "stage_unit slot={slot} move={by:x} final={last} phase={} unit_us={} put={} dropped={} \
+                         pending={} status={}",
+                        STEPS.iter().find(|s| s.1 == step).map_or("admit", |s| s.0),
+                        time.as_micros(),
+                        c.put,
+                        c.dropped,
+                        c.unsynced(),
+                        name(status)
+                    ));
                 }
                 if status != Status::Ok {
                     return Err(status);
@@ -315,7 +360,6 @@ impl Moves {
         }
         if c.last && !took.is_empty() {
             took.sort();
-            let ms = |d: Duration| d.as_secs_f64() * 1e3;
             let at = |p: usize| ms(took[(took.len() * p / 100).min(took.len() - 1)]);
             let [_, check, put, scan, drop, stage, ..] = turns;
             eprintln!(
@@ -336,6 +380,14 @@ impl Moves {
                 ms(from.elapsed())
             );
         }
+        trace::emit(format_args!(
+            "stage_end slot={slot} move={by:x} final={last} objs={objs} units={} max_unit_ms={:.3} chain_ms={:.1} \
+             status={}",
+            took.len(),
+            took.iter().max().map_or(0.0, |&d| ms(d)),
+            ms(from.elapsed()),
+            name(done.err().unwrap_or(Status::Ok))
+        ));
         (c, done)
     }
 
@@ -374,6 +426,10 @@ impl Moves {
         crate::say(format_args!("debug: move stop at {said}"));
         "OK".into()
     }
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
 }
 
 /// As C++ writes it: E_NOT_FOUND.

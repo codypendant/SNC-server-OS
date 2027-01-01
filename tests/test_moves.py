@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_fail_closed as fc  # noqa: E402
@@ -298,6 +299,39 @@ def case_long(c):
                 got = b""
         assert got == want, (size, got)
     assert m.ask(1, "REFRESH") == "OK 1"
+
+
+def case_asks(c):
+    """How the nodes and the witnesses ask for a move: in TLS mode on connections that stay, unless SNC_HA_KEEP=0; and
+    what SNC_TRACE says of the move."""
+    tls = bool(os.environ.get("SNC_TEST_TLS"))
+    for keep in "1", "0":
+        with tempfile.TemporaryDirectory(prefix="snc-moves-") as work, \
+                mock.patch.dict(os.environ, SNC_TRACE="1", SNC_HA_KEEP=keep):
+            d = fc.Cluster(work)
+            try:
+                m = Move(d)
+                m.done()
+            finally:
+                d.stop()
+            said = {n: open(os.path.join(work, n), errors="replace").read() for n in os.listdir(work)
+                    if os.path.isfile(os.path.join(work, n))}
+        asks = [(n[0], *a) for n, text in said.items()
+                for a in re.findall(r"ha_ask caller=(\S+) verb=(.*) port=\d+ conn=(\S+) ok=1", text)]
+        kept = {(who, verb) for who, _, verb, how in asks if how == "kept"}
+        assert kept == ({("n", "PLACEMENT SYNC"), ("w", "READ placement"), ("w", "PREPARE placement")}
+                        if tls and keep == "1" else set()), (keep, kept)
+        assert any(how == "handshake" for *_, how in asks) == bool(kept)
+        all_said = "".join(said.values())
+        for line in (r"move_stage_req slot=\d+ final=1 objs=\d+ decode_ms=\S+ control_check_ms=\S+ current=1",
+                     r"seal slot=\d+ move=[0-9a-f]+ on_shard_ms=\S+ wait_lsn_ms=\S+ status=OK",
+                     r"export slot=\d+ move=[0-9a-f]+ final=1 have=\d+ out=\d+ on_shard_ms=\S+ status=OK",
+                     r"stage_begin slot=\d+ move=[0-9a-f]+ final=1 objs=\d+ shard=\d+",
+                     r"stage_unit slot=\d+ move=[0-9a-f]+ final=1 phase=stage unit_us=\d+ put=\d+ dropped=0 "
+                     r"pending=\d+ status=OK",
+                     r"stage_end slot=\d+ move=[0-9a-f]+ final=1 objs=\d+ units=\d+ .*status=OK",
+                     r"slot_active slot=\d+ move=[0-9a-f]+ epoch=2"):
+            assert re.search(r"^T \d+ \d+ " + line, all_said, re.M), line
 
 
 if __name__ == "__main__":

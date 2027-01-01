@@ -49,15 +49,15 @@ pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
 
 /// Reads one line, without its newline, within `timeout`.
 pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
-    let end = Instant::now() + timeout;
+    read_by(s, Instant::now() + timeout).map(|(line, _)| line)
+}
+
+/// A line, and whether anything came after it.
+fn read_by(s: &mut Stream, by: Instant) -> io::Result<(Vec<u8>, bool)> {
     let mut line = Vec::new();
     let mut buf = [0u8; 16384];
     while line.len() < MAX_LINE {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        s.socket().set_read_timeout(Some(left))?;
+        s.socket().set_read_timeout(Some(left(by)?))?;
         let n = match s.read(&mut buf) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(n) => n,
@@ -66,11 +66,16 @@ pub fn read_line(s: &mut Stream, timeout: Duration) -> io::Result<Vec<u8>> {
         };
         if let Some(nl) = buf[..n].iter().position(|b| *b == b'\n') {
             line.extend_from_slice(&buf[..nl]);
-            return Ok(line);
+            return Ok((line, nl + 1 != n));
         }
         line.extend_from_slice(&buf[..n]);
     }
     Err(io::ErrorKind::InvalidData.into())
+}
+
+fn left(by: Instant) -> io::Result<Duration> {
+    let left = by.saturating_duration_since(Instant::now());
+    if left.is_zero() { Err(io::ErrorKind::TimedOut.into()) } else { Ok(left) }
 }
 
 pub fn write_line(s: &mut Stream, line: &[u8]) -> io::Result<()> {
@@ -79,13 +84,35 @@ pub fn write_line(s: &mut Stream, line: &[u8]) -> io::Result<()> {
     s.flush()
 }
 
+fn write_by(s: &mut Stream, line: &[u8], by: Instant) -> io::Result<()> {
+    let line = [line, b"\n"].concat();
+    let mut rest = &line[..];
+    while !rest.is_empty() {
+        s.socket().set_write_timeout(Some(left(by)?))?;
+        match s.write(rest) {
+            Ok(n) => rest = &rest[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    s.flush()
+}
+
+/// `line` out and a line back on a connection that stays: nothing may follow the reply.
+pub(super) fn exchange(s: &mut Stream, line: &[u8], by: Instant) -> io::Result<Vec<u8>> {
+    write_by(s, line, by)?;
+    let (reply, more) = read_by(s, by)?;
+    if more { Err(io::ErrorKind::InvalidData.into()) } else { Ok(reply) }
+}
+
 /// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
 pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
+    let by = Instant::now() + timeout;
     let reply = (|| {
-        let mut s = tls::dial(to, Instant::now() + timeout)?;
-        write_line(&mut s, line)?;
-        read_line(&mut s, timeout)
+        let mut s = tls::dial(to, by)?;
+        write_by(&mut s, line, by)?;
+        read_by(&mut s, by)
     })();
-    trace::asked(line, to.port(), reply.is_ok());
-    reply
+    trace::asked(line, to.port(), "oneshot", reply.is_ok());
+    reply.map(|(reply, _)| reply)
 }

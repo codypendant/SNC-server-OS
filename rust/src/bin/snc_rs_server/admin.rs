@@ -518,7 +518,14 @@ impl Node {
         }
         let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
         if let (Some(moves), "MOVE", Some(a)) = (&self.moves, verb, arg) {
-            return (moves.answer(a, || self.role_in_moves()), Some(serving));
+            let run = Instant::now();
+            trace::emit(format_args!("admin_move_in verb={a:.24} bytes={}", line.len()));
+            let reply = moves.answer(a, || self.role_in_moves());
+            trace::emit(format_args!(
+                "admin_move_out verb={a:.24} handle_ms={:.1} reply={reply:.40}",
+                ms(run.elapsed())
+            ));
+            return (reply, Some(serving));
         }
         // One place is kept for the request that has its turn.
         let before = self.queue.fetch_add(1, Relaxed);

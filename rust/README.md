@@ -207,8 +207,8 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
-- Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs kept witness connections`.
+- `--pages` is refused by name with exit 3 (no `snc_server` status):
+  `snc_rs_server: --pages is not built yet: needs huge pages`. Every `SNC_` variable it reads has its meaning here.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
@@ -371,6 +371,8 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   engines. `the_admin_port_answers_as_the_cxx_engine` in `tests/differential.rs` compares every admin reply.
   `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 
+- `../tests/test_moves.py asks`: with TLS a slot move asks the witnesses, and they each other, on connections that stay
+  (`src/witness/kept.rs`), not with `SNC_HA_KEEP=0`; and the lines `SNC_TRACE=1` writes for a move, both engines.
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.
 - `tests/recovery.rs`: a torn last flush (any subset of its blocks, or a block cut at a sector) always recovers a

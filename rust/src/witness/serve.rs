@@ -145,11 +145,11 @@ impl Witness {
         };
         match l.word() {
             Some(b"GET") => {
-                let v = self.paxos.read_latest(PLACEMENT).ok_or("no quorum")?;
+                let v = self.paxos.read_latest(PLACEMENT, false).ok_or("no quorum")?;
                 Ok(if v.body.is_empty() { b"NONE".to_vec() } else { [b"MAP ", &v.body[..]].concat() })
             }
             Some(b"SYNC") => {
-                let v = self.paxos.read_linear(PLACEMENT).ok_or("no quorum")?;
+                let v = self.paxos.read_linear(PLACEMENT, l.word() == Some(b"MOVE")).ok_or("no quorum")?;
                 Ok([b"STATE ", &v.text()[..]].concat())
             }
             Some(b"CAS") => {

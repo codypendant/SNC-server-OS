@@ -8,15 +8,17 @@ use std::path::Path;
 use std::process::{abort, exit};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
+use snc_core::trace::Caller;
 use snc_core::wal::{errno, strerror};
 use snc_core::{
-    Checkpointer, Config, Decided, OpenError, Order, Replica, Shard, Talk, allowed_cpus, block_stop_signals,
-    pin_to_cpu, recover, set_backlog, wait_signal,
+    Checkpointer, Config, Decided, OpenError, Order, Progress, Replica, Shard, Shipped, Talk, allowed_cpus,
+    block_stop_signals, pin_to_cpu, recover, set_backlog, wait_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -44,6 +46,7 @@ use control::{Control, Desks, Timed};
 use moves::{Moves, Settings};
 use plane::Plane;
 use witnesses::{Duty, Witnesses};
+use worker::Desk;
 
 fn main() {
     // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
@@ -52,6 +55,7 @@ fn main() {
         report(p);
         abort()
     }));
+    let _caller = Caller::enter("start");
     let mut flags = flags::parse(std::env::args_os().skip(1));
     let (host, port) = (flags.host, flags.port);
     let standby_at = if flags.standby_host_given {
@@ -287,6 +291,11 @@ fn main() {
         }
         let (watch_no_more, unwatched) = channel();
         let watch = plane.clone().map(|p| thread::spawn(move || p.watch(unwatched)));
+        let (report_no_more, over) = channel();
+        let report = flags.report.map(|every| {
+            let (desks, progress) = (desks.clone(), progress.clone());
+            thread::spawn(move || reports(every, &desks, &progress, over))
+        });
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {
@@ -302,7 +311,10 @@ fn main() {
         while wait_signal() {
             let _ = orders.as_ref().map(|to| to.send(Order::Promote { term: 0, force: false }));
         }
-        drop((ask_no_more, watch_no_more));
+        drop((ask_no_more, watch_no_more, report_no_more));
+        if let Some(r) = report {
+            let _ = r.join();
+        }
         if let Some(w) = watch {
             let _ = w.join();
         }
@@ -318,6 +330,33 @@ fn main() {
         stop.stop(&wakers);
         exit(0)
     });
+}
+
+/// Says every so often how the other node is, until `over` is closed.
+fn reports(every: Duration, desks: &[Desk], progress: &Progress, over: Receiver<()>) {
+    let begun = Instant::now();
+    let mut next = every;
+    while over.recv_timeout(next.saturating_sub(begun.elapsed())) == Err(RecvTimeoutError::Timeout) {
+        next += every;
+        let all: Vec<_> = desks.iter().map(|d| d.ask(|s| (s.shard.pair(), s.shard.link()))).collect();
+        let t = begun.elapsed().as_secs_f64();
+        if progress.standby.load(Relaxed) {
+            let links: Vec<_> = all.iter().map(|a| a.1.unwrap_or_default()).collect();
+            let (live, records) = (links.iter().all(|l| l.live), links.iter().map(|l| l.records).sum::<u64>());
+            say(format_args!("report t={t:.2} standby live={} records={records}", u8::from(live)));
+        } else {
+            let pairs: Vec<_> = all.iter().map(|a| a.0.unwrap_or_default()).collect();
+            let mib = |of: fn(&Shipped) -> u64| pairs.iter().map(|p| of(&p.shipped)).sum::<u64>() as f64 / 1_048_576.0;
+            say(format_args!(
+                "report t={t:.2} live={} lost={} lag={} shipped_mib={:.1} from_disk_mib={:.1}",
+                u8::from(pairs.iter().all(|p| p.live)),
+                u8::from(pairs.iter().any(|p| p.lost)),
+                pairs.iter().map(|p| p.unacked).sum::<u64>(),
+                mib(|s| s.all),
+                mib(|s| s.from_disk)
+            ));
+        }
+    }
 }
 
 /// println! panics once the reader of stdout is gone.

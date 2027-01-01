@@ -1,6 +1,7 @@
 //! The Rust witness (`snc_rs_witness`): the C++ witness's protocol, state file and exit statuses.
 
 pub mod ha;
+pub mod kept;
 pub mod net;
 pub mod paxos;
 pub mod serve;
