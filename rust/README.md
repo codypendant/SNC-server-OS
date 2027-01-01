@@ -217,14 +217,19 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - `--cluster` and `--control` (`src/placement.rs`, `src/links.rs`, `snc_rs_server/plane.rs`): the server serves the
   slots its map gives its group, refuses the others with `E_MOVED` and answers `CLUSTER`. It keeps the map in the file
-  `placement` and takes a newer one from the control plane every second. The barrier
-  between a start or a promotion and a slot move is not built, and the server says so at start: do not move slots while
-  a Rust server starts or is promoted.
+  `placement` and takes a newer one from the control plane every second. It
+  goes by a map only once that is written.
 - **Moving slots** (`docs/MIGRATION.md`, `docs/MIGRATION_STAGING.md`; driven by `snc_ctl move`). `src/shard/moves.rs` is
   what a shard does: seal, export, stage in turns of `--move-unit-us`, `--move-unit-bytes` and `--move-window-bytes`, and
   serve only what its own record of the move proves (`src/slot.rs`). `snc_rs_server/moves.rs` answers the `MOVE` requests
   as `tools/migrate.h` does; `tests/test_moves.py` holds both servers to the same answers. `tests/moves.rs` runs three
   groups, two drivers and clients through random steps, losses and crashes (`SNC_WORLDS=N`, `SNC_SEED=N`).
+- **A slot that leaves while a node takes over** (the start barrier, `docs/MIGRATION_FAIL_CLOSED.md` 5a). A standby that is
+  promoted, or whose directory starts as a primary, asks the control plane for the map decided last and goes by it, or
+  does not take over. If a slot is leaving its group, it seals the slot and waits for the disk before it calls itself a
+  primary. `tests/test_fail_closed.py` has the single cases; `tests/test_move_failover.py` stops a move after each step
+  while a node of either group fails, with either engine and with both in one cluster. `--debug-barrier` holds or ends the
+  server there.
 - While it is its group's primary, each shard links to every shard of the other groups as in C++ (wire version 2,
   `docs/CROSS_NODE_EXCHANGE_DESIGN.md`; `tests/test_link_bytes.py` holds both to the same bytes). `src/xnode.rs` is the
   protocol as a function without sockets, and `src/xnode/model.rs` runs it against a count of its own through random

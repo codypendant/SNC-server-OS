@@ -2906,4 +2906,32 @@ mod tests {
             assert_eq!(s.home.as_ref().unwrap().phase(7), phase);
         }
     }
+
+    /// A standby's directory that starts as a primary: what it knows of a move is what the control plane says.
+    #[test]
+    fn a_leaving_slot_is_sealed_for_good_before_anything_is_served() {
+        let (space, here) = ("11".repeat(16), " arrived=7:9:2");
+        for (arrived, state, proof, by) in
+            [("", "prepared", "sealed", 5), ("", "committed", "ok", 0), (here, "prepared", "missing", 0)]
+        {
+            let d = TestDir::new("leaving");
+            let map = Map::new(crate::cluster::parse("127.0.0.1:1:1,127.0.0.1:2:1").unwrap()).unwrap();
+            let mut cfg = Config { cluster: Some(Home::new(Arc::new(map), 0, 0)), ..Config::default() };
+            let start = |cfg: &Config| {
+                Shard::start(d.path(), &leases(), cfg, 1, |_| {}, |_| Box::new(|| {})).unwrap().1.remove(0)
+            };
+            drop(start(&cfg));
+            node::write_role(d.path(), true).unwrap();
+            node::write_authority(d.path(), crate::testdir::ID).unwrap();
+            let said = format!(
+                "{} cluster={space} epoch=2 nodes=1@127.0.0.1:1,2@127.0.0.1:1 groups=1/{space}/1:1:1,1/{space}/2:1:1 \
+                 slots=0*4096{arrived} move=0000000000000005:7:0:1:3:{state}",
+                if arrived.is_empty() { "v1" } else { "v2" }
+            );
+            let said = Placement::decode(&said).expect(&said);
+            cfg.placement = Some(Arc::new(move || Some(said.clone())));
+            let r = start(&cfg).report(7);
+            assert_eq!((r.proof, r.durable, r.map_epoch, r.state.by), (proof, true, 2, by), "{arrived} {state}");
+        }
+    }
 }

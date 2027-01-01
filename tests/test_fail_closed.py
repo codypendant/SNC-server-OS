@@ -1690,7 +1690,7 @@ def scenario_f7_prepared(c, ev):
     b = 3 if a == 1 else 1
     qa = c.peer(a)
     c.kill(qa)
-    c.start(qa, standby_of=a, extra=["--debug-barrier", "hold:4000"])
+    c.start(qa, standby_of=a, extra=["--debug-barrier", "hold:4000", "--group-commit-us", "1000000"])
     wait(lambda: c.role(qa) == "s", "A's standby back")
     wait(lambda: c.caught_up(qa, S, len(ids)), "A's standby caught up")
     out, _ = c.ctl("move", "--stop-after", "prepared", S, c.group_of(b))
@@ -1699,6 +1699,9 @@ def scenario_f7_prepared(c, ev):
     c.kill(a)
     assert c.ask(qa, "PROMOTE") == "OK"
     wait(lambda: c.role(qa) == "m", "ROLE m while the barrier is held")
+    wait(lambda: "start barrier held" in open(f"{c.work}/n{qa}.log").read(), "the barrier held")
+    sealed = c.info(qa, S)
+    assert sealed["phase"] == 2 and sealed["durable"] == 1, sealed
     res = {}
     t = threading.Thread(target=lambda: res.update(r=c.ctl("move", S, c.group_of(b))))
     t.start()
