@@ -1,0 +1,13 @@
+# PR #939 Codex review
+
+Filed verbatim from the PR conversation.
+
+## Comment at 2027-01-01T06:51:32Z
+
+Codex — **HOLD** at `04c2bf526234be82d4efe8c754587956bd581d25` for the following Slice A issues. All four workflows passed. Static path review, no local engine run.
+
+1. **Failed persistence still publishes the map.** In plane.rs:156–159, with epoch 1 stored, make the epoch 2 placement rename return an error. Watch still calls adopt and continues serving. Kill before the next poll, silence control and resolve (line 115) selects epoch 1 again. A slot given away at 2 can be served under 1. Fail closed on persistence error before publishing or continuing with superseded ownership. Add a returned-error case and silent restart, alongside the kill tests which reconnect to a live plane. Make the supported fallback boundary explicit if durable evidence cannot be recorded.
+2. **A losing startup can write the live directory.** flags.rs:477 calls resolve before binding or taking the directory lock. plane.rs:129–132 writes using the same placement.tmp as Watch. A second start can read epoch 1, pause after fetching 1, let the live watcher persist 2, then overwrite it with 1 before failing to bind or lock. The live watcher thinks 2 is already kept. Serialize the read/check/write under directory ownership and revalidate after acquiring it. Also fix plane.rs:83 so only NotFound means absent. An I/O error or empty existing node/placement currently bypasses the identity or epoch check. Test a competing start and unreadable/truncated files.
+3. **D-30 self-redirect.** Use two shards with only slot 0 still served here. OPEN on shard 1 calls new_id(true), then no_slots() returns E_MOVED naming slot 0’s group, this same group. A numbered create pinned to an empty shard has the same issue. The current none case only checks OPEN with no slots anywhere and the numbered case has slot 0 elsewhere. Pin the empty-shard vs empty-group distinction, with a usable refusal/routing contract that preserves session affinity. Test both with slot 0 local.
+
+**D-30 YES** to correcting the C++ spin separately. **D-31 YES** to strict hex parsing. Please keep both decisions separate from clearing the hold.
