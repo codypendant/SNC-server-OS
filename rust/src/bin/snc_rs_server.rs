@@ -29,6 +29,8 @@ mod control;
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
 mod gauges;
+#[path = "snc_rs_server/plane.rs"]
+mod plane;
 #[path = "snc_rs_server/start.rs"]
 mod start;
 #[path = "snc_rs_server/witnesses.rs"]
@@ -37,6 +39,7 @@ mod witnesses;
 mod worker;
 
 use control::{Control, Desks, Timed};
+use plane::Watch;
 use witnesses::{Duty, Witnesses};
 
 fn main() {
@@ -77,7 +80,8 @@ fn main() {
         .collect();
     let endpoint = Some(flags.admin_endpoint.clone()).filter(|e| !e.is_empty());
     let endpoint = endpoint.unwrap_or_else(|| format!("{host}:{}", flags.admin_port));
-    let mut who = Witnesses { all: flags.witnesses.clone(), space: String::new(), endpoint, old: false };
+    let group = flags.home.as_ref().map_or(String::new(), |h| format!(" {}", h.group));
+    let mut who = Witnesses { all: flags.witnesses.clone(), space: String::new(), endpoint, old: false, group };
     let mut cfg = Config::default();
     let begun = start::decide(&mut flags, &mut who, &mut cfg);
     let (dir, standby) = (flags.data_dir.as_deref(), flags.standby);
@@ -92,6 +96,7 @@ fn main() {
         })
         .collect();
     if flags.space_uuid.is_some()
+        && flags.control.is_none()
         && standby.is_none()
         && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized)))
     {
@@ -125,6 +130,8 @@ fn main() {
         seeds: (flags.seed_port != 0).then(|| SocketAddrV4::new(flags.host, flags.seed_port)),
         seed_from: flags.seed_from,
         uuid: flags.space_uuid,
+        cluster: flags.home.clone(),
+        links: flags.links,
         ..cfg
     };
     let notify = |s: u16| {
@@ -133,12 +140,23 @@ fn main() {
     };
     let opened = match dir {
         Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).map(|(c, all)| (Some(c), all)),
-        None => Shard::in_memory(&leases, flags.shards, flags.ckpt, flags.intake).map(|all| (None, all)),
+        None => Shard::in_memory(&leases, flags.shards, &cfg).map(|all| (None, all)),
     };
     let (checkpointer, mut shards) = opened.unwrap_or_else(|e| refuse(e, dir));
     if let Some((took, remapped)) = checkpointer.as_ref().and_then(|c| Some((c.first?, c.remapped))) {
         let why = if remapped { " (shard count changed)" } else { "" };
         say(format_args!("recovery: checkpoint before serving{why} in {:.2}s", took.as_secs_f64()));
+    }
+    if let Some((c, dir)) = flags.control.as_ref().zip(dir) {
+        if flags.space_uuid != Some(shards[0].space_uuid()) {
+            eprintln!("control: this data directory holds another space than its group's");
+            exit(1);
+        }
+        let epoch = shards[0].home().map_or(0, |h| h.map.epoch);
+        plane::confirm(dir, c.node, &c.seat, epoch).unwrap_or_else(|why| {
+            eprintln!("control: {why}");
+            exit(1)
+        });
     }
     let ports = port.map_or("none".into(), |p| format!("{p}-{}", u32::from(p) + u32::from(flags.shards) - 1));
     eprintln!(
@@ -169,6 +187,21 @@ fn main() {
         p.target / 1_000_000,
         p.max_age / 1_000_000
     ));
+    if let Some(h) = &flags.home {
+        eprintln!("snc_rs_server: the link to other groups is not built yet: needs clusters");
+        let m = &h.map;
+        let ((lo, hi), link) = (h.range(), h.me().link_port);
+        say(format_args!(
+            "cluster: group {} of {} (member {}), slots {lo}-{hi}, node links on ports {link}-{} while primary (map crc \
+             {:08x}, placement epoch {})",
+            h.group,
+            m.groups.len(),
+            h.member,
+            u32::from(link) + u32::from(flags.shards) - 1,
+            m.crc(),
+            m.epoch
+        ));
+    }
     if dir.is_some() {
         let role = match (standby, &replica) {
             (Some(p), _) => format!("  standby, listening on {p}-{}", u32::from(p) + u32::from(flags.shards) - 1),
@@ -212,7 +245,7 @@ fn main() {
             Some(r) if r.witnessed || (r.sync && r.timeout.is_zero()) => 2,
             _ => 1,
         };
-        let what = admin::Role { copies, primary: replica.is_some() };
+        let what = admin::Role { copies, primary: replica.is_some(), moves: flags.control.is_some() };
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         let shared = (desks.clone(), timed.clone(), progress.clone());
         let node = admin::Node::new(uuid.clone(), shared, orders.clone(), what, audit, debug, flags.keep);
@@ -229,6 +262,11 @@ fn main() {
             });
             started.unwrap_or_else(|e| die("shard thread", e));
         }
+        let (watch_no_more, unwatched) = channel();
+        let watch = flags.control.zip(flags.home).zip(dir).map(|((c, home), dir)| {
+            let (dir, cluster, desks) = (dir.to_path_buf(), c.seat.placement.cluster, Desks(desks.clone()));
+            thread::spawn(move || Watch { from: c.from, dir, cluster, home, desks }.run(unwatched))
+        });
         let (ask_no_more, stopped) = channel();
         let witnesses = (!who.all.is_empty() && checkpointer.is_some()).then_some(Witnesses { space: uuid, ..who });
         let duty = witnesses.clone().map(|who| {
@@ -243,7 +281,10 @@ fn main() {
         while wait_signal() {
             let _ = orders.as_ref().map(|to| to.send(Order::Promote { term: 0, force: false }));
         }
-        drop(ask_no_more);
+        drop((ask_no_more, watch_no_more));
+        if let Some(w) = watch {
+            let _ = w.join();
+        }
         if let Some(d) = duty {
             let _ = d.join();
         }

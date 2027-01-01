@@ -153,7 +153,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | The sync of recovered segments at open | unresolved | Rust only. The end of the log is judged alike (rule C, AFR-R-66; `torn_logs_are_read_alike`) |
-| D-6 | `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
+| D-6 | `CLUSTER` answered an empty map | closed | a cluster's node answers with the map (`tests/test_cluster_map.py listed`) |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
@@ -175,6 +175,9 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-28 | A standby that lost records comes back, and its link ends again before it has as many as an earlier one had acknowledged. While it was away, a checkpoint let go of the log up to that older point, in both engines, so it had to be seeded again. Now what it had shown when its link ended counts | defect in both, corrected in PR 921 | nothing is lost (`tests/test_seed_link.py kept`; found by Codex in PR 916) |
 | D-29 | A slot moves from one group to another and back, and a third node adopts only the last map. It compared the owners, saw no move, and took a late credit of the group between: one transfer, credited twice (AFR-R-67) | C++ defect, corrected with this row; Rust starts clusters with the rule | the node must miss a map and a connection must be late (`tests/test_node_link.py`; `experiments/rust_stage5_entry/missed_epoch.py`) |
 | D-21 | C++ takes how far a standby's log goes, from its answer to a ping, as an acknowledgement before its disk has shown that the last record is the primary's own: a synchronous write can so be answered before a second node has it | C++ defect, corrected in PR 907 | found by Codex in PR 904; Rust waits for the disk (`tests/test_primary_link.py claimed`) |
+| D-30 | A shard whose every slot went to other groups never ends in C++ once it is asked for a new ID, by a create, a numbered create or `OPEN`: it looks for one that it serves, and there is none. The shard is then stuck for all its clients | C++ defect, not corrected | Rust has another shard make the object, and if the group has no slot either it answers `E_MOVED` with the map's epoch. A numbered create can be made only where its session is, so it gets `E_NOT_OWNER` while another shard has a slot. `OPEN` always works: a session stays with its shard, whoever has its slot (`tests/test_cluster_map.py none`) |
+| D-31 | A placement map whose UUIDs or move ID hold something other than hex digits (`+1`, a blank, `0x`) is read by C++, each as something else than it says | accepted behavioral difference | Rust takes no such map (`both_read_every_map_the_same`); no tool writes one |
+| D-32 | C++ goes by a new placement map also when it could not write it, so a start without the control plane goes back to an older one. It reads and writes the map before it holds the directory's lock, so a second start on the directory of a running server can put an older map in place of its newer one. And it takes a `node` or `placement` file that it cannot read, or that is empty, for none | C++ defect, not corrected | Rust goes only by a map it kept, reads and writes it under the lock and looks again once it is started, and starts only if the file is there and right, or not there at all (`tests/test_cluster_map.py unkept rival`) |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -198,13 +201,18 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: --control is not built yet: needs clusters`.
+  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs clusters`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
   streams without a shard go.
 - `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
+- `--cluster` and `--control` (`src/placement.rs`, `src/links.rs`, `snc_rs_server/plane.rs`): the server serves the
+  slots its map gives its group, refuses the others with `E_MOVED` and answers `CLUSTER`. It keeps the map in the file
+  `placement` and takes a newer one from the control plane every second. The links to other groups are not built: a
+  transfer to one waits until they are, and the server says so at start. Nor is the barrier between a start or a
+  promotion and a slot move, so do not move slots to or from a Rust server.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
   in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.

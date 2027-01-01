@@ -160,6 +160,32 @@ pub fn hash(b: &[u8]) -> u64 {
     h.finish()
 }
 
+/// The older XXH64, over a cluster's map alone.
+pub fn xxh64(b: &[u8], seed: u64) -> u64 {
+    let [p1, p2, p3, p4, p5] = PRIME64;
+    let round = |acc: u64, v: u64| acc.wrapping_add(v.wrapping_mul(p2)).rotate_left(31).wrapping_mul(p1);
+    let (stripes, mut rest) = b.as_chunks::<32>();
+    let mut h = seed.wrapping_add(p5);
+    if !stripes.is_empty() {
+        let mut v = [p1.wrapping_add(p2), p2, 0, p1.wrapping_neg()].map(|p| seed.wrapping_add(p));
+        for s in stripes {
+            v = std::array::from_fn(|i| round(v[i], le64(&s[8 * i..])));
+        }
+        h = (0..4).fold(0, |h: u64, i| h.wrapping_add(v[i].rotate_left([1, 7, 12, 18][i])));
+        h = v.iter().fold(h, |h, &v| (h ^ round(0, v)).wrapping_mul(p1).wrapping_add(p4));
+    }
+    h = h.wrapping_add(b.len() as u64);
+    while let Some((v, after)) = rest.split_first_chunk() {
+        h = (h ^ round(0, u64::from_le_bytes(*v))).rotate_left(27).wrapping_mul(p1).wrapping_add(p4);
+        rest = after;
+    }
+    if let Some((v, after)) = rest.split_first_chunk() {
+        h = (h ^ u64::from(u32::from_le_bytes(*v)).wrapping_mul(p1)).rotate_left(23).wrapping_mul(p2).wrapping_add(p3);
+        rest = after;
+    }
+    avalanche64(rest.iter().fold(h, |h, &v| (h ^ u64::from(v).wrapping_mul(p5)).rotate_left(11).wrapping_mul(p1)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

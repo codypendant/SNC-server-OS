@@ -13,6 +13,8 @@ use std::sync::{Mutex, PoisonError};
 
 use common::{Rng, account_records, images, log};
 use snc_core::account::*;
+use snc_core::cluster::{self, Map};
+use snc_core::placement::Placement;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK, RecType, Writer, record_size};
 use snc_core::{ExecOptions, ObjectId, Shard, init, init_with, recover};
@@ -334,4 +336,164 @@ fn placement_judged_alike() {
         let shared = judged_alike(d.path());
         assert!(shared.starts_with("FAIL: superblock.a slot 0 shares its blocks"), "{shared}");
     }
+}
+
+/// How Rust reads one line, as `xengine maps` prints it.
+fn read_map(line: &str) -> String {
+    let sums = |m: Map| format!(" {:08x} {:08x}\n", m.crc(), m.shape_crc());
+    let text = &line[2..];
+    if line.starts_with('P') {
+        return Placement::decode(text).map_or("malformed\n".into(), |p| format!("{p}{}", sums(p.map())));
+    }
+    let map = cluster::parse(text).and_then(Map::new);
+    map.map_or_else(
+        |why| why + "\n",
+        |m| {
+            let group = |g: &cluster::Group| {
+                let one = |m: &cluster::Member| {
+                    format!("[{}@{}:{}:{}:{}]", m.name, m.host, m.link_port, g.shards, m.client_port)
+                };
+                g.members.iter().map(one).collect::<String>() + ","
+            };
+            m.groups.iter().map(group).collect::<String>() + &sums(m)
+        },
+    )
+}
+
+fn random_map(rng: &mut Rng) -> String {
+    let (v2, groups, epoch) = (rng.below(2) == 1, 1 + rng.below(9), 1 + rng.below(1 << 40));
+    let mut nodes = Vec::new();
+    let mut all = Vec::new();
+    for g in 0..groups {
+        let mut seats = Vec::new();
+        for _ in 0..1 + rng.below(3) {
+            nodes.push(format!("{}@h{}.lab:{}", nodes.len() * 7, rng.below(99), rng.below(65536)));
+            seats.push(format!("{}:{}:{}", (nodes.len() - 1) * 7, 1 + rng.below(65535), rng.below(65536)));
+        }
+        all.push(format!(
+            "{}/{:032x}/{}",
+            1 + rng.below(256),
+            u128::from(rng.next()) << 50 | u128::from(g),
+            seats.join("+")
+        ));
+    }
+    let (mut slots, mut left) = (Vec::new(), 4096);
+    while left > 0 {
+        let n = if slots.len() == 20 { left } else { 1 + rng.below(left) };
+        slots.push(format!("{}*{n}", rng.below(groups)));
+        left -= n;
+    }
+    let mut text = format!(
+        "{} cluster={:032x} epoch={epoch} nodes={} groups={} slots={}",
+        if v2 { "v2" } else { "v1" },
+        u128::from(rng.next()),
+        nodes.join(","),
+        all.join(","),
+        slots.join(",")
+    );
+    if groups > 1 && rng.below(2) == 1 {
+        let (from, state) =
+            (rng.below(groups - 1), ["prepared", "sealed", "staged", "committed"][rng.below(4) as usize]);
+        text += &format!(
+            " move={:016x}:{}:{from}:{}:{}:{state}",
+            1 + rng.below(1 << 60),
+            rng.below(4096),
+            from + 1,
+            epoch + 1
+        );
+    }
+    if v2 && rng.below(2) == 1 {
+        let (mut slot, mut came) = (0, Vec::new());
+        while slot < 4096 && came.len() < 50 {
+            came.push(format!("{slot}:{:x}:{}", 1 + rng.next() / 2, 1 + rng.below(epoch)));
+            slot += 1 + rng.below(400);
+        }
+        text += &format!(" arrived={}", came.join(","));
+    }
+    text
+}
+
+/// Both engines read the same out of a placement map and a --cluster list, and write the map the same, whatever is
+/// done to the text. C++ takes two kinds of text that nothing writes, and Rust refuses: a UUID or a move's ID that is not
+/// all hex digits.
+#[test]
+#[ignore = "needs the C++ helper"]
+fn both_read_every_map_the_same() {
+    let mut rng = Rng(5);
+    let mut lines = Vec::new();
+    for _ in 0..400 {
+        let good = random_map(&mut rng);
+        lines.push(format!("P {good}"));
+        let words: Vec<&str> = good.split(' ').collect();
+        for _ in 0..12 {
+            let mut b = good.clone().into_bytes();
+            let at = rng.below(b.len() as u64) as usize;
+            let other = rng.below(b.len() as u64) as usize;
+            match rng.below(7) {
+                0 => b[at] = b"0123456789,:*=@/+ avz"[rng.below(21) as usize],
+                1 => drop(b.remove(at)),
+                2 => b.insert(at, b"0123456789,:*=@/+ avz"[rng.below(21) as usize]),
+                3 => b.truncate(at),
+                4 => b.swap(at, other),
+                // A part twice, or not at all.
+                5 => b.extend(format!(" {}", words[rng.below(words.len() as u64) as usize]).into_bytes()),
+                _ => {
+                    let mut w = words.clone();
+                    w.remove(rng.below(w.len() as u64) as usize);
+                    b = w.join(" ").into_bytes();
+                }
+            }
+            lines.push(format!("P {}", String::from_utf8(b).unwrap()));
+        }
+    }
+    let good = ["a:1:1", "n1@a:1:2:3|n2@b:4:2:5", "h:7:256,h:8:1", "h: 7:+3x:0", "@h:1:1", "h:1:1:65535"];
+    for list in good.into_iter().chain([
+        "",
+        ",",
+        "h:1",
+        "h:0:1",
+        ":1:1",
+        "h:1:0",
+        "h:1:257",
+        "h:1:1:65536",
+        "h:x:1",
+        "h:1:1:1:1",
+    ]) {
+        lines.push(format!("C {list}"));
+        lines.push(format!("C {list},z:9:4"));
+        lines.push(format!("C y:9:4|{list}"));
+        for _ in 0..60 {
+            let mut b = format!("{list},z:9:4").into_bytes();
+            let at = rng.below(b.len() as u64) as usize;
+            b[at] = b"0123456789,:|@- +xh"[rng.below(19) as usize];
+            lines.push(format!("C {}", String::from_utf8(b).unwrap()));
+        }
+    }
+    lines.push(format!("C {}", vec!["h:1:1"; 255].join(",")));
+    lines.push(format!("C {}", vec!["h:1:1"; 256].join(",")));
+    let dir = TestDir::new("maps");
+    fs::create_dir(dir.path()).unwrap();
+    let file = dir.path().join("maps");
+    fs::write(&file, lines.join("\n") + "\n").unwrap();
+    let (ok, theirs) = xengine("maps", &file);
+    assert!(ok, "{theirs}");
+    let theirs: Vec<&str> = theirs.lines().collect();
+    assert_eq!(theirs.len(), lines.len());
+    let (mut read, mut looser) = (0, 0);
+    for (line, theirs) in lines.iter().zip(theirs) {
+        let ours = read_map(line);
+        if ours != format!("{theirs}\n") {
+            let odd = |v: &str| !v.bytes().all(|c| c.is_ascii_hexdigit());
+            let odd_id = line.split(' ').filter_map(|w| w.split_once('=')).any(|(k, v)| match k {
+                "cluster" => odd(v),
+                "groups" => v.split(',').any(|g| g.split('/').nth(1).is_some_and(odd)),
+                "move" => v.split(':').next().is_some_and(odd),
+                _ => false,
+            });
+            assert!(ours == "malformed\n" && odd_id, "{line}\n  C++: {theirs}\n  Rust: {ours}");
+            looser += 1;
+        }
+        read += u32::from(line.starts_with('P') && ours != "malformed\n");
+    }
+    assert!(read > 600 && looser < 100, "{read} read, {looser} by C++ alone");
 }

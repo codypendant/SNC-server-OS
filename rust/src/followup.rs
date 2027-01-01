@@ -119,12 +119,12 @@ impl FollowUps {
         FollowUps { me, window, staged: VecDeque::new(), peers, waiting: VecDeque::new(), counts: Counts::default() }
     }
 
-    /// The first of an exchange; `lsn` and `durable` as for `send`.
-    pub fn begin(&mut self, source: ObjectId, target: ObjectId, what: FollowUp, lsn: u64, durable: u64) {
+    /// The first of an exchange, to be sent.
+    pub fn begin(&mut self, source: ObjectId, target: ObjectId, what: FollowUp) -> Item {
         self.counts.started += 1;
         self.counts.live += 1;
         self.counts.live_peak = self.counts.live_peak.max(self.counts.live);
-        self.send(Item { source, target, what, origin: self.me }, lsn, durable);
+        Item { source, target, what, origin: self.me }
     }
 
     /// `lsn`: the record it reflects; `durable`: how far the log is. One for this shard need not wait: its record comes
@@ -252,7 +252,8 @@ mod tests {
                 match below(8) {
                     0..2 if !ending && q[a].counts().live < 20 => {
                         (n, lsn[a]) = (n + 1, lsn[a] + 1);
-                        q[a].begin(ids[a], ids[b], FollowUp { op: 1, fail_op: 0, args: [n, 0] }, lsn[a], durable[a]);
+                        let i = q[a].begin(ids[a], ids[b], FollowUp { op: 1, fail_op: 0, args: [n, 0] });
+                        q[a].send(i, lsn[a], durable[a]);
                     }
                     2 => {
                         durable[a] = lsn[a];

@@ -23,19 +23,19 @@ test_lease_blocks.py t3 : pass
 test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : pass
-test_startup_errors.py : needs clusters
+test_startup_errors.py : pass
 test_default_shards.py : pass
 test_ckpt_cli.py : pass
 test_ckpt_errors.py : pass
 test_listen_exposure.py l1_defaults : needs clusters
 test_listen_exposure.py l2_explicit : pass
 test_listen_exposure.py l3_audit : pass
-test_listen_exposure.py l4_refusals : needs clusters
+test_listen_exposure.py l4_refusals : pass
 test_listen_exposure.py l5_control : needs clusters
-test_space_n1.py : needs clusters
+test_space_n1.py : pass
 test_system_objects.py session : pass
 test_system_objects.py slot : needs clusters
-test_system_objects.py failover : needs clusters
+test_system_objects.py failover : pass
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : pass
 test_net_bench_rate.py : pass
@@ -43,9 +43,9 @@ test_net_bench_verify.py : pass
 test_index_wire.py : needs clusters, debug hooks
 
 test_snc_bench_cli.py : pass
-test_lease_witness.py : needs clusters
+test_lease_witness.py : pass
 test_lease_growth.py : pass
-test_refound_state.py : needs clusters
+test_refound_state.py : pass
 test_backup_restore.py : pass
 test_afr_r33.py : pass
 test_async_failover.py : pass
@@ -54,7 +54,8 @@ test_two_copy.py t10 : needs clusters
 test_primary_lease.py : pass
 test_proven.py : pass
 test_standby_term_pair.py : pass
-test_empty_primary.py : needs clusters
+test_empty_primary.py both degraded rejoin peer nomaj found early twice : pass
+test_empty_primary.py move : needs clusters
 test_promote_guard.py : pass
 test_restart_yield.py : pass
 test_ready_order.py : pass
@@ -65,8 +66,9 @@ test_baseline_ha.py : needs reports
 # Not q1_blocked: it fails on C++ too. Its client gives up after 30 s, and no node may answer in the 40 s it waits.
 test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q5_kill_kill q5_kill_stop q5_catchup_race q5_catchup_race_late b3_stalled_catchup r11_guard : pass
 
-test_cluster_shards.py : needs clusters
-test_control.py : needs clusters
+test_cluster_shards.py : pass
+test_control.py : pass
+test_cluster_map.py : pass
 test_health_baseline.py : needs clusters, debug hooks, trace lines
 test_fail_closed.py : needs clusters, debug hooks
 test_lineage_move.py : needs clusters, debug hooks
@@ -80,7 +82,7 @@ test_port_auth_admin.py b1 b2 b5 b6 : pass
 test_port_auth_admin.py b3 b4 : needs clusters
 test_port_auth_client.py : pass
 test_baseline_move.py : needs clusters
-test_lab_witness_guard.py : needs clusters
+test_lab_witness_guard.py : pass
 
 test_kept_move.py : starts no server
 test_witness.py : starts no server

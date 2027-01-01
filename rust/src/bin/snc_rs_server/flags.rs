@@ -5,15 +5,18 @@ use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::exit;
+use std::sync::Arc;
 use std::time::Duration;
 
+use snc_core::cluster::{self, Home, Map};
 use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
 use snc_core::witness::net::{is_this_machine, resolve};
-use snc_core::{Admission, CkptConfig, Intake, Rebind, Replica, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, LinksFrom, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
+use crate::plane::{self, Control, Members};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
@@ -24,11 +27,6 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--debug-barrier", true, "debug hooks"),
     ("--report-ms", true, "reports"),
-    ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
-    ("--control", true, "clusters"), ("--node-id", true, "clusters"),
-    ("--links-generation-file", true, "clusters"), ("--links-generation-min", true, "clusters"),
-    ("--xnode-hb-ms", true, "clusters"), ("--xnode-dead-ms", true, "clusters"),
-    ("--xnode-release-ms", true, "clusters"), ("--xnode-block-ms", true, "clusters"),
     ("--move-units", true, "clusters"), ("--move-unit-us", true, "clusters"),
     ("--move-unit-bytes", true, "clusters"), ("--move-window-bytes", true, "clusters"),
 ];
@@ -96,6 +94,11 @@ pub struct Flags {
     /// The term that an operator lets this node serve alone.
     pub resume: Option<u64>,
     pub adopt: Option<Role>,
+    /// What it is in a cluster.
+    pub home: Option<Home>,
+    /// What said so, if not --cluster.
+    pub control: Option<Control>,
+    pub links: LinksFrom,
 }
 
 /// The other node of the pair, which may have become the primary.
@@ -162,6 +165,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         rejoin: None,
         resume: None,
         adopt: None,
+        home: None,
+        control: None,
+        links: LinksFrom::default(),
     };
     let mut shards = 0;
     let mut standby_host = None;
@@ -177,7 +183,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         cpus: Vec::new(),
     };
     let mut accept_loss = false;
-    let (mut witnesses, mut leases) = (Vec::new(), Vec::new());
+    let (mut witnesses, mut leases, mut control) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut groups, mut group, mut member, mut node_id) = (Vec::new(), 0, 0, -1);
+    let (mut hb, mut dead, mut release, mut block) = (100, 1000, 3000, 2000);
     let (mut tls_dir, mut cluster_name, mut peers) = (String::new(), String::new(), None);
     let mut waiting = None;
     let mut audit_dir = PathBuf::new();
@@ -295,8 +303,32 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--standby-reads" => f.standby_reads = Duration::from_millis((leading_number(&val()) as u32).into()),
             "--replica-retain-mib" => replica.retain = (leading_number(&val()) as u64) << 20,
             "--catchup-mib-s" => replica.catchup = (leading_float(&val()) * f64::from(1 << 20)) as u64,
-            "--witness" | "--leases" => {
-                let to = if k == "--witness" { &mut witnesses } else { &mut leases };
+            "--cluster" => {
+                let all = cluster::parse(&val());
+                groups = all.unwrap_or_else(|why| refuse(&format!("snc_server: --cluster refused: {why}")));
+            }
+            "--group" => group = leading_number(&val()) as u16,
+            "--member" => member = leading_number(&val()) as u16,
+            "--node-id" => node_id = leading_number(&val()),
+            "--links-generation-file" => {
+                f.links.file = Some(raw().into()).filter(|p: &PathBuf| !p.as_os_str().is_empty())
+            }
+            "--links-generation-min" => {
+                let n = number(&val()).filter(|&n| n != 0);
+                let n = n.unwrap_or_else(|| refuse(&format!("{k} takes a number above 0")));
+                f.links.floor = n;
+                eprintln!("snc: --links-generation-min {n}: the links generation is raised to at least this");
+            }
+            "--xnode-hb-ms" => hb = leading_number(&val()) as u32,
+            "--xnode-dead-ms" => dead = leading_number(&val()) as u32,
+            "--xnode-release-ms" => release = leading_number(&val()) as u32,
+            "--xnode-block-ms" => block = leading_number(&val()) as u32,
+            "--witness" | "--leases" | "--control" => {
+                let to = match k.as_str() {
+                    "--witness" => &mut witnesses,
+                    "--leases" => &mut leases,
+                    _ => &mut control,
+                };
                 *to = members(&val()).unwrap_or_else(|| refuse(&format!("{k} takes [NAME@]HOST:PORT[,...]")));
             }
             "--rejoin" => {
@@ -377,7 +409,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         let at = (at(&admin, Chan::Admin), at(&seed, Chan::Seed));
         Rejoin { port, admin: at.0, seed: format!("{}@{}:{}", seed.name, seed.host, seed.port) }
     });
-    for all in [&witnesses, &leases] {
+    for all in [&witnesses, &leases, &control] {
         for (i, m) in all.iter().enumerate().filter(|(_, m)| tls::on() && !m.name.is_empty()) {
             if all[..i].iter().any(|o: &Member| o.name == m.name) {
                 refuse(&format!("snc_server: the member name {} is given twice", m.name));
@@ -387,11 +419,13 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let watching = witnesses.iter().map(|m| m.host.clone()).collect::<Vec<_>>();
     let dialed =
         |all: Vec<Member>| all.iter().map(|m| said(tls::member(&m.host, m.port, Chan::Witness, &m.name), "")).collect();
+    let controls: Vec<String> = control.iter().map(|m| format!("{}:{}", m.host, m.port)).collect();
     (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
+    let control: Members = controls.into_iter().zip(dialed(control)).collect();
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
-    if (f.leases.is_empty() && f.witnesses.is_empty()) || f.lease_authority == 0 {
+    if (f.leases.is_empty() && f.witnesses.is_empty() && control.is_empty()) || f.lease_authority == 0 {
         refuse(
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
@@ -431,6 +465,63 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         }
         f.replica = Some(replica);
     }
+    let by_list = control.is_empty();
+    if !by_list || node_id >= 0 {
+        let id = u32::try_from(node_id).ok().filter(|_| !by_list && groups.is_empty());
+        let (Some(id), Some(dir)) = (id, f.data_dir.as_deref()) else {
+            refuse("--control needs --node-id and --data-dir, and replaces --cluster");
+        };
+        if f.space_uuid.is_some() {
+            refuse("--control takes the group's space from the placement map, never --space-uuid (N1)");
+        }
+        let seat = plane::resolve(&control, dir, id).unwrap_or_else(|why| {
+            eprintln!("control: {why}");
+            exit(1)
+        });
+        let p = &seat.placement;
+        plane::named(p).unwrap_or_else(|why| refuse(&format!("control: the placement map's admin ports: {why}")));
+        let map = p.map();
+        (groups, group, member) = (map.groups.clone(), seat.group, seat.member);
+        f.space_uuid = Some(p.groups[usize::from(group)].uuid);
+        let port = groups[usize::from(group)].members[usize::from(member)].client_port;
+        f.port = Some(port).filter(|&p| p != 0).or(f.port);
+        crate::say(format_args!(
+            "control: node {id}, group {group} member {member}, placement epoch {}{}",
+            p.epoch,
+            if seat.stored { " (stored map: the control plane did not answer; provisional)" } else { "" }
+        ));
+        if !f.leases.is_empty() {
+            refuse("--leases: with --control, mint leases come from the control members");
+        }
+        f.leases = control.iter().map(|m| m.1).collect();
+        f.home = Some(Home { map: map.into(), group, member });
+        f.control = Some(Control { from: control, node: id, seat });
+    } else if !groups.is_empty() {
+        let map = Map::new(groups.clone()).unwrap_or_else(|why| refuse(&format!("snc_server: refused: {why}")));
+        f.home = Some(Home { map: map.into(), group, member });
+    }
+    if f.home.is_some() {
+        let Some(g) = groups.get(usize::from(group)) else {
+            let what = if by_list { "--cluster list" } else { "placement map" };
+            refuse(&format!("snc_server: --group {group}, but the {what} has {} groups", groups.len()));
+        };
+        if usize::from(member) >= g.members.len() {
+            let n = g.members.len();
+            refuse(&format!("snc_server: --member {member}, but group {group} has {n} members"));
+        }
+        let (want, listed) = (i64::from(g.shards), f.cpus.len() as i64);
+        let is = format!(
+            "snc_server: group {group} has {want} shards in {}, but",
+            if by_list { "--cluster" } else { "the placement map" }
+        );
+        if shards != 0 && shards != want {
+            refuse(&format!("{is} --shards gives {shards}; pass --shards {want} or leave it out"));
+        }
+        if shards == 0 && listed != 0 && listed != want {
+            refuse(&format!("{is} --cpus gives {listed}; list {want} CPUs or add --shards {want}"));
+        }
+        shards = want;
+    }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
         if shards > i64::from(MAX_SHARDS) {
@@ -461,6 +552,27 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             ));
         }
     }
+    if tls::on() && by_list && groups.iter().flat_map(|g| &g.members).any(|m| m.name.is_empty()) {
+        refuse("snc_server: in TLS mode every --cluster member is NAME@HOST:...");
+    }
+    if let Some(h) = &mut f.home {
+        let mine = h.me().host.clone();
+        if let Some(ip) = resolve(&mine).filter(|&ip| !f.host.is_unspecified() && ip != f.host) {
+            let (at, is) = (ip.to_string(), if by_list { "--cluster" } else { "the placement map" });
+            refuse(&format!(
+                "snc_server: {is} names this node (group {group} member {member}) at {mine}{}, but its listeners bind \
+                 {}: nothing would answer there. Pass --host {ip} (or --host 0.0.0.0 for every interface), with \
+                 --tls-dir off loopback (docs/LISTENER_EXPOSURE.md)",
+                if at == mine { String::new() } else { format!(" = {at}") },
+                f.host
+            ));
+        }
+        let map = Arc::make_mut(&mut h.map);
+        let me = &mut map.groups[usize::from(group)].members[usize::from(member)];
+        if let (0, Some(port)) = (me.client_port, f.port) {
+            me.client_port = port;
+        }
+    }
     if f.host.is_loopback()
         && let Some(why) = waits_for(&f, &watching)
     {
@@ -471,7 +583,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         ));
     }
     if !audit_dir.as_os_str().is_empty() {
-        let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
+        let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref(), f.links.file.as_deref());
         f.audit_dir = Some(opened.unwrap_or_else(|why| refuse(&why)));
     }
     let p = f.ckpt.pacer;
@@ -522,10 +634,19 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             eprintln!("snc: {var}={to} overrides the configured value");
         }
     }
+    if env("SNC_XNODE_ACCOUNTING").is_some_and(|v| v != "on" && v != "off") {
+        refuse("snc_server: refused: SNC_XNODE_ACCOUNTING must be on or off");
+    }
     if f.intake.on && f.intake.budget == 0 {
         refuse(
             "snc_server: refused: follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)",
         );
+    }
+    if !(hb > 0 && hb < dead && dead < release && dead / 3 >= hb && block >= dead) {
+        refuse(&format!(
+            "snc_server: refused: node-link timers: need 0 < T_hb < T_dead < T_release, T_dead >= 3 T_hb and T_block \
+             >= T_dead (xnode_hb_ms {hb}, xnode_dead_ms {dead}, xnode_release_ms {release}, xnode_block_ms {block})"
+        ));
     }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {

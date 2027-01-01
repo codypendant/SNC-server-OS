@@ -202,13 +202,6 @@ pub fn never_leased(dir: &Path, second: bool) -> Result<bool, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["links_generation", "node", "placement"] {
-        match fs::symlink_metadata(dir.join(n)) {
-            Ok(_) => return Ok(Some(n.into())),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("cannot check {n}: {e}")),
-        }
-    }
     let (slots, _) = read_slots(dir)?;
     let newest = slots.iter().flatten().flatten().max_by_key(|c| c.0.generation);
     let unread = newest.is_some_and(|(s, b)| s.flags & !ROLE_TRACKED != 0 || b[FIELDS_END..].iter().any(|&x| x != 0));

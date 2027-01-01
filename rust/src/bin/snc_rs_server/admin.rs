@@ -180,6 +180,8 @@ pub struct Role {
     pub copies: u8,
     /// It has a standby, or will once it is promoted.
     pub primary: bool,
+    /// The control plane says who owns what, so it may order a slot's move.
+    pub moves: bool,
 }
 
 pub struct Node {
@@ -496,6 +498,7 @@ impl Node {
         let inline = match (verb, arg) {
             ("HEALTH", None) => Some(self.health()),
             ("GAUGES", _) => Some(self.gauges(arg.unwrap_or_default())),
+            ("MOVE", Some(a)) if self.is.moves => Some(self.a_move(a)),
             ("DEBUG", Some(a)) if self.debug => Some(self.debug(a)),
             _ => None,
         };
@@ -573,6 +576,19 @@ impl Node {
         Ok((next, force))
     }
 
+    fn a_move(&self, what: &str) -> String {
+        let (p, verb) = (&self.progress, what.split_ascii_whitespace().next().unwrap_or_default());
+        if verb != "ROLE" {
+            return format!("NO MOVE {verb} is not built yet");
+        }
+        let role = match self.role() {
+            _ if p.promoting.load(Relaxed) => 'm',
+            'n' => 'p',
+            role => role,
+        };
+        format!("ROLE {role} {} {:x}", p.epoch.load(Relaxed), p.lineage.load(Relaxed))
+    }
+
     fn health(&self) -> String {
         let mut stall = (0, 0);
         for (i, d) in self.desks.iter().enumerate() {
@@ -594,7 +610,7 @@ impl Node {
         let (sync_active, sync_waiting) = p.tokens.now();
         let cert = if tls::on() { format!(" cert_days={}", tls::cert_days()) } else { String::new() };
         format!(
-            "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+            "role={} term={} uuid={} epoch={} leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
@@ -603,6 +619,7 @@ impl Node {
             self.role(),
             at(&p.term),
             self.uuid,
+            at(&p.epoch),
             self.leases(),
             self.desks.len(),
             stall.0 / 1_000_000,
@@ -704,9 +721,14 @@ impl Node {
     fn status(&self) -> String {
         let term = self.progress.term.load(Acquire);
         let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits, mut blocked) = (0, 0, 0, 0, 0, 0, 0);
+        let mut unproven = 0;
         for d in self.desks.iter() {
-            let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
-            let (waiters, link, pair) = d.ask(ask);
+            let ask = |s: &State| {
+                let (link, pair) = (s.shard.link().unwrap_or_default(), s.shard.pair());
+                (s.shard.stats().waiters, link, pair, s.shard.unproven())
+            };
+            let (waiters, link, pair, slots) = d.ask(ask);
+            unproven += slots;
             let pair = pair.unwrap_or_default();
             waiting += waiters;
             live += usize::from(link.live || pair.live);
@@ -729,10 +751,11 @@ impl Node {
             _ => "local",
         };
         format!(
-            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch=1 leases={} unproven=0 \
+            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch={} leases={} unproven={unproven} \
              proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
             term,
             self.uuid,
+            self.progress.epoch.load(Relaxed),
             self.leases(),
             u8::from(proven == n),
             self.is.copies,
@@ -799,7 +822,10 @@ impl Node {
             let (n, sum, pending, some) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 // A standby serves none of its accounts.
-                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby());
+                let served = s
+                    .shard
+                    .objects()
+                    .filter(|(id, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby() && s.shard.serves(**id));
                 for (id, o) in served {
                     let cents = balance(&o.payload).0;
                     n += 1;
@@ -817,7 +843,7 @@ impl Node {
             text += &some;
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} {open} 1 0 0"),
+            Ok(()) => format!("AUDIT {accounts} {total} {open} {} 0 0", self.progress.epoch.load(Relaxed)),
             Err(no) => no,
         }
     }
