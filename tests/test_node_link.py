@@ -12,7 +12,6 @@ follow-ups they send. Group 2 is the server; groups 0 and 1 are played here; the
 Usage: test_node_link.py BUILD [CASE...]
 """
 import contextlib
-import os
 import re
 import signal
 import socket
@@ -219,23 +218,26 @@ def pay(peer, epoch, source, x, seq, cents):
 
 
 def paid(c):
-    """A new account of the server, and the object of group 0 that paid it 100: answered and forgotten."""
+    """A new account of the server, and the object of group 0 that paid it 100: answered, and forgotten for good."""
     x, s = fc.create_here(c.port), made_by(c, 0)
     pay(c.peers[0], 1, s, fc.oid_bytes(x), 1, 100)
     fc.wait(lambda: c.peers[0].saw(SETTLE, fc.oid_bytes(x), s), "the first copy is answered")
     c.peers[0].send(1, s, fc.oid_bytes(x), FORGET, 1)
+    other = made_by(c, 0, but=s)
+    pay(c.peers[0], 1, other, fc.oid_bytes(x), 1, 1)  # its record is the first to hold the forgetting, which has none
+    fc.wait(lambda: c.peers[0].saw(SETTLE, fc.oid_bytes(x), other), "the copy behind it is answered")
     return x, s
 
 
 def late_copy(c, x, s):
     """Group 1 sends its copy of that payment under epoch 2, and one of its own right behind it."""
     c.bound()
-    assert fc.balance(c.port, x) == (fc.OK, START + 100)
+    assert fc.balance(c.port, x) == (fc.OK, START + 101)
     own = made_by(c, 1)
     pay(c.peers[1], 2, s, fc.oid_bytes(x), 1, 100)
     pay(c.peers[1], 3, own, fc.oid_bytes(x), 1, 1)
     fc.wait(lambda: c.peers[1].saw(SETTLE, fc.oid_bytes(x), own), "what came behind it is answered")
-    assert fc.balance(c.port, x) == (fc.OK, START + 101), fc.balance(c.port, x)
+    assert fc.balance(c.port, x) == (fc.OK, START + 102), fc.balance(c.port, x)
 
 
 def case_away_and_back(c):
