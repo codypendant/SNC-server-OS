@@ -149,6 +149,10 @@ class Server:
     def until(self, name, n, timeout=5):
         fc.wait(lambda: self.gauge(name) == n, f"{name}={n}, not {self.gauge(name)}", timeout)
 
+    def sums(self, **want):
+        for name, n in want.items():
+            self.until(f"xnode_{name}", n)
+
     def accepts(self, member=0, shard=0, timeout=10):
         """The next connection of that shard to that member."""
         self.peers[member].settimeout(timeout)
@@ -262,6 +266,7 @@ def case_bound(c):
     again.s.sendall(bytes(32))
     again.gone("a bad answer")
     c.says("snc: node link: a bad HelloAck on link 0, closing\n")
+    c.sums(links_unbound=1, entries=1, entry_slots=2, bindings=1, syncs_sent=1)
 
 
 def case_counts(c):
@@ -305,6 +310,7 @@ def case_counts(c):
     new.s.sendall(struct.pack(ANSWER, b"SNCA", 0, conn, 5, 1, bytes(6)))
     new.gone("two names")
     c.says("snc: node link: link 0: HelloAck and binding SYNC name different instances, resetting\n")
+    c.sums(links_unbound=1, entries=2, entry_slots=2, bindings=2, syncs_sent=2, bind_mismatch=1)
 
 
 def case_runs(c):
@@ -431,6 +437,7 @@ def case_let_go(c):
     c.until("xnode_entries_quarantined", 2)
     line("its In side down", 0, 2, 1)
     assert [c.gauge(f"xnode_q_{w}") for w in ("blocked", "not_bound", "in_down")] == [1, 1, 1]
+    c.sums(links_unbound=1, entries=2, entry_slots=2, bindings=2, syncs_sent=2, quarantines=3)
 
 
 def case_port(c):
@@ -529,6 +536,7 @@ def case_number(c):
     for s in 0, 1:
         c.says(f"snc: shard {s}: no links incarnation generation: node links stay closed\n")
     assert c.text().count(f"snc: links generation: {c.work}/gen is exhausted\n") == 2, c.text()
+    c.sums(hb_ms=70, dead_ms=900, release_ms=3100, block_ms=2100)
     with contextlib.suppress(OSError):
         socket.create_connection(("127.0.0.1", c.link), 5)
         raise AssertionError("it listens")
@@ -560,7 +568,8 @@ if __name__ == "__main__":
             pair = ["--data-dir", f"{work}/d", "--replica-of", f"127.0.0.1:{dead}", "--replica-timeout-ms"]
             more = {"alone": [*pair, "4000", "--accept-acked-write-loss"], "waits": [*pair, "0", "--xnode-block-ms", "30000"],
                     "fenced": [*pair, "0", "--xnode-block-ms", "30000"],
-                    "number": ["--links-generation-min", str(2**64 - 1)]}.get(name, [])
+                    "number": ["--links-generation-min", str(2**64 - 1), "--xnode-hb-ms", "70", "--xnode-dead-ms", "900",
+                               "--xnode-release-ms", "3100", "--xnode-block-ms", "2100"]}.get(name, [])
             c = Server(work, *more, env={"SNC_XNODE_ACCOUNTING": "off"} if name == "off" else {})
             c.dead = dead
             try:

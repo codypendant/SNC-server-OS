@@ -11,6 +11,7 @@ groups 0 and 1 are played here.
   late     the answer to a payment whose sender cannot be reached is not kept: the sender is told that it ended
   retired  what a run of a member sent under a map to come goes when that run does
   budget   1024 open transfers at another group hold up new ones, unless that group is out of reach
+  sums     every counter of the links after one transfer each way, and after endings of more than is open
   epoch32  links carry the low half of the epoch: past 2^32 - 1 transfers between groups stop, and none is applied twice
 
 Usage: test_link_transfers.py BUILD [CASE...]
@@ -141,8 +142,8 @@ def case_ahead(c):
     c.has(x, 1)
     assert c.audit()[1] == 1 and c.gauge("intake_link_held_now") == 1 and c.gauge("emits_now") == 0
     assert " emits_held=1 " in fc.ask(c.admin, "RESOURCES")
-    at = time.time()
     c.write(2, slot(moving), 0)
+    at = time.time()
     c.has(x, 101)
     assert time.time() - at < 0.7, "it waited for the next poll"
     c.until("intake_link_held_now", 0)
@@ -251,6 +252,38 @@ def case_budget(c):
     assert fc.transfer(c.port, sources[-1], far, 1) == fc.OK
 
 
+def case_sums(c):
+    peer, s, far, x = c.peers[0], made_by(c, 0), made_by(c, 0), fc.create_here(c.port)
+    b = fc.oid_bytes(x)
+    pay(peer, 1, s, b, 1, 100)
+    fc.wait(lambda: peer.saw(SETTLE, b, s), "the answer")
+    peer.send(1, s, b, FORGET, 1)
+    assert fc.transfer(c.port, x, hexed(far), 7) == fc.OK
+    fc.wait(lambda: peer.saw(CREDIT, b, far), "the credit")
+    peer.send(1, far, b, SETTLE, 1, SETTLED, flags=COUNTED_BY_RECEIVER)
+    fc.wait(lambda: peer.saw(FORGET, b, far), "it is forgotten")
+    quiet(c, peer, b)
+    time.sleep(0.2)
+    now = lambda: {k: int(v) for k, v in re.findall(r" s0\.xnode_(\w+)=(\d+)", fc.ask(c.admin, "GAUGES")) if v != "0"}  # noqa: E731
+    want = {"accounting": 1, "hb_ms": 100, "dead_ms": 1000, "release_ms": 3000, "block_ms": 2000, "incarnation": 1,
+            "highest_incarnation": 1, "remote_live": 1, "links_bound": 2, "entries": 2, "entry_slots": 2, "bindings": 2,
+            "identified": 2, "syncs_sent": 2, "syncs_exact": 2, "ends_sent": 1, "end_items_sent": 1, "replies_pushed": 2,
+            "replies_returned": 1, "dispositions": 1}
+    first = now()
+    beats = first.pop("heartbeats_sent")
+    assert first == want, (first, want)
+    time.sleep(1)
+    assert 8 <= now()["heartbeats_sent"] - beats <= 24, (beats, now())  # two links, each every 100 ms
+    with peer.lock:
+        peer.raw(END, struct.pack("<QQ", 5, 0), struct.pack("<QQ", 0, peer.peer))
+        for _ in range(4):
+            peer.send(1, far, b, SETTLE, 1, SETTLED, flags=COUNTED_BY_RECEIVER)
+    c.until("xnode_end_underflow", 5)
+    line = "snc: node link: link 0 member 0: count ({}) underflow (have {}, ending {})\n"
+    assert line.format("END", 1, 5) in c.text() and line.format("counted reply", 0, 1) in c.text(), c.text()
+    assert now()["end_underflow"] == c.text().count(" underflow (have ")
+
+
 def case_epoch32(c):
     peer, s, far, x = c.peers[0], made_by(c, 0), made_by(c, 0), fc.create_here(c.port)
     b, moving = fc.oid_bytes(x), made_by(c, 1)
@@ -283,7 +316,7 @@ if __name__ == "__main__":
             try:
                 c = Cluster(work, 2)
                 cases[name](c)
-                for g in ("end_underflow", "held_underflow", "debt_increases", "uncounted", "drops_to_resume", "handoff_drops"):
+                for g in (*["end_underflow"] * (name != "sums"), "held_underflow", "debt_increases", "uncounted", "drops_to_resume", "handoff_drops"):
                     assert c.gauge(f"xnode_{g}") == 0, g
             except BaseException:
                 print(open(f"{work}/log").read()[-3000:] if os.path.exists(f"{work}/log") else "", flush=True)

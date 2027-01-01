@@ -256,6 +256,7 @@ def frozen(c, watch):
             r = b""
         said.append(struct.unpack_from("<H", r, 6)[0] if len(r) == 48 else None)
     assert fc.OK not in said, said
+    fc.wait(lambda: c.role(old) == "f", "the old primary says that it was replaced")
     out, err = c.ctl("move", slot, 1)
     assert out == "DONE", out + err
     assert all(fc.deposit(c.client[3], i, 11) == fc.OK for i in ids[:5])

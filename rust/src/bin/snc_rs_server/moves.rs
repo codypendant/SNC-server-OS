@@ -507,3 +507,42 @@ fn bytes(hex: &str) -> Option<Vec<u8>> {
 /// How many numbered requests were run and not answered (tests).
 pub static DROPPED: AtomicU64 = AtomicU64::new(0);
 pub static DROPS: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_status_has_the_name_of_c() {
+        use Status::*;
+        let all = [
+            Ok,
+            NotFound,
+            TypeMismatch,
+            UnknownOp,
+            BadArgs,
+            VersionConflict,
+            App,
+            TooLarge,
+            Overloaded,
+            Standby,
+            Stale,
+            ReplayedOld,
+            NotOwner,
+            Moved,
+            Fenced,
+            Migrating,
+            Lineage,
+            SessionExpired,
+        ];
+        let of = |file: &str| std::fs::read_to_string(format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let (types, names) = (of("include/snc/types.h"), of("src/core/object_id.cpp"));
+        let list = types.split("enum class Status : u16 {").nth(1).unwrap().split("};").next().unwrap();
+        let cxx: Vec<_> = list.lines().filter_map(|l| l.split("//").next().unwrap().split([',', '=']).next()).collect();
+        let cxx: Vec<_> = cxx.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+        for s in all {
+            assert_eq!(name(s), cxx[s as usize]);
+            assert!(names.contains(&format!("case Status::{0}: return \"{0}\";", name(s))), "{s:?}");
+        }
+    }
+}
