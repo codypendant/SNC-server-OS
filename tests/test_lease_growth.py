@@ -42,11 +42,15 @@ ONLY = sys.argv[2:]
 
 def ha(whost, wit):
     """The witness's learned ha/0 decision, (uuid, term, degraded, primary). A refused or silent witness, or a
-    malformed reply, fails the test: it is no evidence."""
-    with socket.create_connection((whost, wit), 2, ASK_FROM) as c:
-        c.settimeout(2)
-        c.sendall(b"READ ha/0\n")
-        f = c.makefile().readline().split()
+    malformed reply, fails the test: it is no evidence. Before the first decision (STATE 0 -) it waits for one."""
+    for _ in range(200):
+        with socket.create_connection((whost, wit), 2, ASK_FROM) as c:
+            c.settimeout(2)
+            c.sendall(b"READ ha/0\n")
+            f = c.makefile().readline().split()
+        if f != ["STATE", "0", "-"]:
+            break
+        time.sleep(0.05)
     assert len(f) == 6 and f[0] == "STATE" and f[4] in "01" and f[5] in "01", f
     return f[2], int(f[3]), int(f[4]), int(f[5])
 

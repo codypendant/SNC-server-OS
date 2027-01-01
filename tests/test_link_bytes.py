@@ -274,7 +274,7 @@ def case_counts(c):
     c.until("xnode_remote_live", 7)
     back.end(3, c.run)
     c.until("xnode_remote_live", 4)
-    c.until("xnode_end_items_received", 3)
+    c.sums(ends_received=1, end_items_received=3)
     for n, run in ((0, c.run), (2, c.run + 9)):  # of none, and for another run
         back.end(n, run)
     back.raw(9)
