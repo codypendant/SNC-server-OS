@@ -44,32 +44,35 @@ UP = ("p", "n")
 class Watch:
     """Asks a node of one group, one of the other and the first again: all three serving is two owners.
 
-    On connections that stay: one for each request filled a CI runner's connection table (nf_conntrack) in seconds."""
+    On connections that stay, and a node that refuses one is asked again after 20 ms: one for each request filled a CI
+    runner's connection table (nf_conntrack)."""
 
     def __init__(self, c, slot):
         self.c, self.slot, self.rounds, self.epoch, self.bad, self.over = c, slot, 0, 0, None, False
-        self.kept = {}
+        self.kept, self.later = {}, {}
         self.t = threading.Thread(target=self.run, daemon=True)
         self.t.start()
 
     def ask(self, k):
+        if time.monotonic() < self.later.get(k, 0):
+            return []
         try:
             if k not in self.kept:
                 s = socket.create_connection(("127.0.0.1", self.c.admin[k]), 1)
                 self.kept[k] = s, s.makefile("rwb")
-                self.kept[k][1].write(b"KEEP 1\n")
+                s.sendall(b"KEEP 1\n")
+                assert self.kept[k][1].readline() in (b"OK keep\n", b"")
             f = self.kept[k][1]
             f.write(f"K 1 MOVE INFO {self.slot}\n".encode())
             f.flush()
             line = f.readline()
-            if line == b"OK keep\n":
-                line = f.readline()
             if line:
                 return line.decode().split()[1:]
         except OSError:
             pass
         if k in self.kept:
             self.kept.pop(k)[0].close()
+        self.later[k] = time.monotonic() + 0.02
         return []
 
     def serving(self, group):
@@ -185,7 +188,7 @@ def scenario(name, work):
         watch.over = True
         watch.t.join()
         assert not watch.bad, watch.bad
-        assert watch.epoch <= epoch and watch.rounds > 20, (watch.epoch, watch.rounds)
+        assert 1 <= watch.epoch <= epoch and watch.rounds > 20, (watch.epoch, watch.rounds)
         return f"{s['acked']} transfers acknowledged, {s['unknown']} in doubt, {watch.rounds} looks"
     finally:
         if watch:
@@ -289,7 +292,7 @@ def alone(name, work):
         for w in watches:
             w.over = True
             w.t.join()
-            assert not w.bad and w.rounds > 20, (w.bad, w.rounds)
+            assert not w.bad and w.epoch and w.rounds > 20, (w.bad, w.epoch, w.rounds)
         return said
     finally:
         for w in watches:
