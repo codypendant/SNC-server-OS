@@ -400,7 +400,7 @@ impl FollowUps {
     }
 
     /// Those held go round again, before all that comes after them.
-    fn release(&mut self) {
+    pub(crate) fn release(&mut self) {
         let held = take(&mut self.held);
         self.add(held.len());
         held.into_iter().for_each(|(room, i)| self.route(room, i));
@@ -614,8 +614,7 @@ mod tests {
         let mut now = Map::new(groups()).unwrap().group_of;
         // The other shard here may be a map behind.
         let mut maps = vec![map(1, now)];
-        let mut q: Vec<_> =
-            (0..2).map(|s| FollowUps::new(s, 2, 3, Some(Home { map: maps[0].clone(), group: 0, member: 0 }))).collect();
+        let mut q: Vec<_> = (0..2).map(|s| FollowUps::new(s, 2, 3, Some(Home::new(maps[0].clone(), 0, 0)))).collect();
         let mut at = [0, 0];
         let ([mut stale, mut ran, mut purged], mut held) = ([0; 3], 0);
         for step in 0..400_000 {

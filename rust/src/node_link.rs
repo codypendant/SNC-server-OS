@@ -589,7 +589,7 @@ mod tests {
 
     impl End {
         fn new(map: &Arc<Map>, group: u16) -> End {
-            let home = Home { map: map.clone(), group, member: 0 };
+            let home = Home::new(map.clone(), group, 0);
             let d = TestDir::new("node-link");
             std::fs::create_dir(d.path()).unwrap();
             let mut g = Generation::open(&Default::default(), Some(d.path()), true).unwrap().unwrap();

@@ -12,6 +12,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use common::crc32c;
+use snc_core::slot::{self, SlotState};
 use snc_core::testdir::{TestDir, free_ports, lease_flags, leases, snapshot};
 use snc_core::wal::{self, BLOCK, RecType};
 use snc_core::{Manifest, ObjectId, OpenError, Part, Shard, init_with, open_history, read_history, recover};
@@ -135,15 +136,15 @@ fn whole_space(tag: &str) -> TestDir {
     dir
 }
 
-/// Read and written alike. What it holds, this build cannot serve yet: a slot record is refused by name.
+/// Read and written alike.
 #[test]
 fn a_checkpoint() {
     let dir = whole_space("vec-ckpt");
     let before = snapshot(dir.path());
-    match recover(dir.path()) {
-        Err(OpenError::Unsupported(m)) => assert!(m.contains("is of type 2 (System.SlotState)"), "{m}"),
-        r => panic!("{:?}", r.map(|_| ())),
-    }
+    let (objects, ..) = recover(dir.path()).unwrap();
+    let moved = objects.iter().find(|(_, o)| o.type_id == slot::TYPE_ID).map(|(_, o)| SlotState::decode(&o.payload));
+    let moved = moved.expect("a slot arrived here");
+    assert_eq!((moved.phase, moved.group, moved.by, moved.epoch), (slot::ACTIVE, 1, 4, 2));
     let uuid = std::array::from_fn(|i| 0x10 + i as u8);
     let ckpt = dir.path().join("ckpt/0000000000000003");
     let m = Manifest::read(dir.path(), 3, &uuid).unwrap();
@@ -162,6 +163,24 @@ fn a_checkpoint() {
         assert_eq!(again, fs::read(ckpt.join(format!("part-{s:03}.ckpt"))).unwrap()[BLOCK..]);
     }
     assert!(before == snapshot(dir.path()));
+}
+
+#[test]
+fn the_record_of_a_slot() {
+    let bytes = vector("payloads", "SlotState (type 2), sealed");
+    let s = SlotState::decode(&bytes);
+    let want = SlotState {
+        slot: 9,
+        phase: slot::SEALED,
+        prior: slot::NONE,
+        group: 1,
+        flags: 0,
+        by: 6,
+        epoch: 3,
+        count: 2,
+        digest: 0x0123_4567_89ab_cdef,
+    };
+    assert_eq!((s, &s.encode()[..]), (want, &bytes[..]));
 }
 
 /// Every byte of a checkpoint counts, those of a header's block behind the header aside.

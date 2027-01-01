@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, TryLockError};
 use std::hint::black_box;
 use std::io;
@@ -28,14 +28,19 @@ use crate::replica::{About, Line, LinkStats, Receiver, u32_at};
 use crate::seed;
 use crate::sender::{Greeting, LEASE, Replica, Sender as Link, greet};
 use crate::session::{self, Seq, Session, request_hash};
+use crate::slot;
 use crate::space::{self, Superblock};
 use crate::sys::boot_ns;
+use crate::table::Table;
 use crate::types::{
     Apply, CATALOG, FIRST_USER_TYPE, FollowUp, OpDesc, Pair, Reject, Status, TypeDesc, is_index, largest_record,
     op_desc, type_desc,
 };
 use crate::wal::{self, Notify, RecType, Record, Writer};
 use crate::xnode::Links;
+
+mod moves;
+pub use moves::{Chain, Image, Limits, Report, Step};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -186,7 +191,7 @@ pub struct Shard {
     id: u16,
     /// How many the space has.
     shards: u16,
-    objects: IdMap<Object>,
+    objects: Table,
     tombstones: VecDeque<(ObjectId, u64)>,
     index: Index,
     /// The newest connection that used each session held here (AFR-R-62).
@@ -228,8 +233,13 @@ pub struct Shard {
     _lock: Option<Arc<fs::File>>,
     /// Its place in a cluster.
     home: Option<Home>,
-    /// Whether this shard, and this node, has a slot to create an object in.
-    has_slots: (bool, bool),
+    /// The record of each slot that took part in a move.
+    states: moves::States,
+    /// Of slots that are being staged: which chain does it, and for which move.
+    staging: BTreeMap<u16, (u64, u64)>,
+    tokens: u64,
+    /// Slots that are this group's and lack a proof, with the move they came by: that was said.
+    lacking: BTreeMap<u16, u64>,
     /// Its links to other groups.
     abroad: NodeLinks,
     /// The first record here that an answer waits for the standby to have, and since when.
@@ -769,16 +779,6 @@ fn unfinished_init(dir: &Path, standby: bool) -> io::Result<bool> {
 /// What a stream's files say: its objects by the version rule (section 12), and where its log ends.
 type Recovered = (IdMap<Object>, wal::ScanEnd);
 
-fn known(r: &Record) -> Result<(), OpenError> {
-    match CATALOG.iter().find(|t| t.0 == r.type_id && type_desc(r.type_id).is_none()) {
-        Some((id, _, name)) => Err(OpenError::Unsupported(format!(
-            "{} is of type {id} ({name}), which this build does not have yet: start it with the C++ snc_server",
-            r.id
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// `m`: the space's checkpoint, whose images come first. Without one the whole log is read. `seeded`: just now, so the
 /// images may be newer than the log, which the primary still has.
 fn recover_stream(
@@ -799,8 +799,7 @@ fn recover_stream(
         }
         if bad.is_none() {
             let owned = m.map_or(Ok(()), |m| ckpt::check_owner(r.id, s, m.shards()));
-            bad =
-                owned.and_then(|()| known(r)).and_then(|()| replay(&mut objects, r).map_err(OpenError::Storage)).err();
+            bad = owned.and_then(|()| replay(&mut objects, r).map_err(OpenError::Storage)).err();
         }
     };
     if let Some(m) = m {
@@ -962,12 +961,6 @@ fn redistribute(recovered: Vec<Recovered>, shards: u16) -> Vec<Recovered> {
 fn share(links: Option<Generation>, cfg: &Config) -> Result<Option<Arc<Shared>>, OpenError> {
     let both = links.zip(cfg.cluster.as_ref());
     Ok(both.map(|(l, home)| Shared::new(l, home)).transpose()?)
-}
-
-fn has_slots(home: Option<&Home>, shard: u16, shards: u16) -> (bool, bool) {
-    let Some(h) = home else { return (true, true) };
-    let served = || (0..SLOTS as u16).filter(|s| h.serves(*s));
-    (served().any(|s| s % shards == shard), served().next().is_some())
 }
 
 /// The shard that owns `id` in a space of `shards` (include/snc/slot_map.h's default assignment).
@@ -1311,7 +1304,7 @@ impl Shard {
             let mut shard = Shard {
                 id: s,
                 shards,
-                objects,
+                objects: objects.into_iter().collect(),
                 index,
                 tombstones: VecDeque::new(),
                 newest: IdMap::default(),
@@ -1340,12 +1333,17 @@ impl Shard {
                 receiver: None,
                 _lock: Some(lock.clone()),
                 home: cfg.cluster.clone(),
-                has_slots: has_slots(cfg.cluster.as_ref(), s, shards),
+                states: BTreeMap::new(),
+                staging: BTreeMap::new(),
+                tokens: 0,
+                lacking: BTreeMap::new(),
                 abroad: NodeLinks::new(cfg.xnode, links.clone()),
                 unshipped: (0, 0),
                 paused: false,
                 odd: false,
             };
+            shard.find_states();
+            shard.activate();
             if !standby {
                 shard.resume_all();
             }
@@ -1397,7 +1395,7 @@ impl Shard {
         let shard = |id: u16| Shard {
             id,
             shards,
-            objects: IdMap::default(),
+            objects: Table::from_iter([]),
             index: Index::default(),
             tombstones: VecDeque::new(),
             newest: IdMap::default(),
@@ -1426,7 +1424,10 @@ impl Shard {
             receiver: None,
             _lock: None,
             home: cfg.cluster.clone(),
-            has_slots: has_slots(cfg.cluster.as_ref(), id, shards),
+            states: BTreeMap::new(),
+            staging: BTreeMap::new(),
+            tokens: 0,
+            lacking: BTreeMap::new(),
             abroad: NodeLinks::new(cfg.xnode, links.clone()),
             unshipped: (0, 0),
             paused: false,
@@ -1687,6 +1688,7 @@ impl Shard {
         let (open, done): (Vec<_>, Vec<_>) = accounts.partition(|(_, o)| !o.unfinished().is_empty());
         self.open = open.into_iter().map(|(id, _)| (*id, ())).collect();
         self.stats.resumed += done.len() as u64;
+        self.judge_map();
         self.resume_all();
     }
 
@@ -1802,7 +1804,7 @@ impl Shard {
                 return Err(bad());
             }
             let (r, _) = wal::decode(rest).filter(|(r, _)| r.rec_type != RecType::Image).ok_or_else(bad)?;
-            known(&r).and_then(|_| ckpt::check_owner(r.id, self.id, self.shards)).map_err(|e| match e {
+            ckpt::check_owner(r.id, self.id, self.shards).map_err(|e| match e {
                 OpenError::Unsupported(m) | OpenError::Storage(m) => m,
                 e => format!("{e:?}"),
             })?;
@@ -1841,6 +1843,11 @@ impl Shard {
             Some(o) => self.objects.insert(r.id, o),
             None => self.objects.remove(&r.id),
         };
+        if r.type_id == slot::TYPE_ID {
+            let slot = slot::SlotState::decode(r.payload).slot;
+            self.states.insert(slot, r.id);
+            self.judge(slot);
+        }
     }
 
     pub fn intake_gauges(&self) -> IntakeGauges {
@@ -1904,7 +1911,9 @@ impl Shard {
         while let Some(&(id, lsn)) = self.tombstones.front()
             && self.durable(lsn)
         {
-            self.objects.remove(&id);
+            if self.objects.get(&id).is_some_and(|o| o.deleted) {
+                self.objects.remove(&id);
+            }
             self.tombstones.pop_front();
             self.unhold(WAITER);
         }
@@ -1969,8 +1978,15 @@ impl Shard {
         }
         let (ids, mut wait) = self.index.find(key);
         let mut found = Vec::new();
-        for id in ids.iter().take(max) {
-            wait = wait.max(self.objects[id].last_lsn);
+        for id in ids {
+            wait = wait.max(self.state_lsn(id.slot()));
+            if !self.serves(*id) {
+                continue;
+            }
+            if found.len() >= 16 * max {
+                break;
+            }
+            wait = wait.max(self.objects.get(id).expect("the index names what is here").last_lsn);
             found.extend_from_slice(&id.to_bytes());
         }
         let mut p = self.reply(Status::Ok, ObjectId::NULL, 0, wait);
@@ -2061,7 +2077,7 @@ impl Shard {
     /// Loads the objects into the cache: together, as each is a miss of its own when it is run.
     pub fn prefetch(&self, ids: impl Iterator<Item = ObjectId> + Clone) {
         for id in ids.clone() {
-            black_box(self.objects.contains_key(&id));
+            black_box(self.objects.get(&id).is_some());
         }
         for id in ids {
             black_box(self.objects.get(&id).and_then(|o| o.payload.first().copied()));
@@ -2091,7 +2107,7 @@ impl Shard {
         self.progress.epoch.store(map.epoch, Relaxed);
         self.home.iter_mut().for_each(|h| h.map = map.clone());
         self.abroad.links().into_iter().for_each(|l| l.set_epoch(map.epoch));
-        self.has_slots = has_slots(self.home.as_ref(), self.id, self.shards);
+        self.judge_map();
         self.follow_ups.set_map(&map);
         // What went by the old map may have found nobody.
         if !self.standby && !self.fenced() {
@@ -2131,7 +2147,11 @@ impl Shard {
     }
 
     pub fn serves(&self, id: ObjectId) -> bool {
-        self.home.as_ref().is_none_or(|h| h.serves(id.slot()))
+        self.serves_slot(id.slot())
+    }
+
+    fn serves_slot(&self, slot: u16) -> bool {
+        self.home.as_ref().is_none_or(|h| h.serves(slot))
     }
 
     /// The refusal of a request for an object that this node does not serve; `create`: near it.
@@ -2139,40 +2159,39 @@ impl Shard {
         let h = self.home.as_ref().expect("only in a cluster");
         let status = if h.owns(id.slot()) { Status::Migrating } else { Status::Moved };
         let mut p = self.reply(status, if create { ObjectId::NULL } else { id }, 0, 0);
-        p.reply.result = h.moved(id.slot()).to_vec();
+        p.reply.result = h.moved(id.slot(), self.leaves_to(id.slot()));
         p
     }
 
     /// An ID to create an object with; `here`: in this shard. None: every slot it could be in has gone to other groups.
     pub fn new_id(&mut self, here: bool) -> Option<ObjectId> {
-        let any = if here { self.has_slots.0 } else { self.has_slots.1 };
-        any.then(|| self.mint(|s, id| if here { s.fits(id) } else { s.serves(id) }))
+        self.mint(|s, slot| if here { s.fits(slot) } else { s.serves_slot(slot) })
     }
 
     /// The refusal when there is none. It names the map, as `moved` does, so the client can look where else to go.
     pub fn no_slots(&self) -> Pending {
         let mut p = self.reply(Status::Moved, ObjectId::NULL, 0, 0);
-        p.reply.result = self.home.as_ref().expect("else there are slots").moved(0).to_vec();
+        p.reply.result = self.home.as_ref().expect("else there are slots").moved(0, None);
         p
     }
 
-    /// Slots of this shard that are this group's and not served.
-    pub fn unproven(&self) -> usize {
-        let Some(h) = &self.home else { return 0 };
-        (0..SLOTS as u16).filter(|s| s % self.shards == self.id && h.owns(*s) && !h.serves(*s)).count()
+    /// Whether an object of this shard can be created in the slot.
+    fn fits(&self, slot: u16) -> bool {
+        slot % self.shards == self.id && self.serves_slot(slot)
     }
 
-    /// Whether it is an ID to create an object with in this shard.
-    fn fits(&self, id: ObjectId) -> bool {
-        self.owns(id) && self.serves(id)
-    }
-
-    /// An ID no object ever had. The entry shard mints, and skips the ones it does not `want` (spec section 1).
-    pub fn mint(&mut self, want: impl Fn(&Shard, ObjectId) -> bool) -> ObjectId {
+    /// An ID no object ever had, in a slot that is wanted; None: none is. The entry shard mints, and skips the others
+    /// (spec section 1).
+    pub fn mint(&mut self, want: impl Fn(&Shard, u16) -> bool) -> Option<ObjectId> {
         loop {
-            let id = self.minter.next();
-            if want(self, id) {
-                return id;
+            for _ in 0..SLOTS {
+                let id = self.minter.next();
+                if want(self, id.slot()) {
+                    return Some(id);
+                }
+            }
+            if !(0..SLOTS as u16).any(|s| want(self, s)) {
+                return None;
             }
         }
     }
@@ -2196,7 +2215,7 @@ impl Shard {
         if seq.n > s.last {
             return None;
         }
-        let mut lsn = self.objects[&seq.session].last_lsn;
+        let mut lsn = self.objects.get(&seq.session).expect("it has a session").last_lsn;
         if lsn == 0 {
             lsn = self.recovered;
         }
@@ -2296,20 +2315,17 @@ impl Shard {
     /// that names another is another request.
     pub fn create_in(&mut self, seq: Seq, near: ObjectId, type_id: u32, expected_version: u64, args: &[u8]) -> Pending {
         let request = request_hash(true, type_id, near, expected_version, args);
-        let fits = |s: &Shard, id: ObjectId| {
-            if near.is_null() { s.fits(id) } else { id.slot() == near.slot() }
+        let fits = |s: &Shard, slot: u16| {
+            if near.is_null() { s.fits(slot) } else { slot == near.slot() }
         };
         // Also a create that is refused or a repeat leaves a gap.
-        let mut id = self.mint(|s, id| !near.is_null() || !s.has_slots.0 || fits(s, id));
+        let id = self.mint(|s, slot| !near.is_null() || fits(s, slot));
         if let Some(p) = self.replay(seq, request, ObjectId::NULL) {
             return Pending { create: true, ..p };
         }
-        if near.is_null() && !self.has_slots.0 {
+        let Some(id) = id.filter(|id| fits(self, id.slot())).or_else(|| self.mint(fits)) else {
             return self.no_slots();
-        }
-        if !fits(self, id) {
-            id = self.mint(fits);
-        }
+        };
         self.make(id, type_id, args, Some((seq, request)))
     }
 
@@ -2508,8 +2524,8 @@ impl Shard {
         seq: Option<(Seq, u64)>,
         result: &mut Vec<u8>,
     ) -> Result<(u64, u64), (Option<Reject>, u64)> {
-        let (here, full) = (self.fits(second), self.exchanges_full());
-        let [obj, other] = self.objects.get_disjoint_mut([&id, &second]);
+        let (here, full) = (self.fits(second.slot()), self.exchanges_full());
+        let [obj, other] = self.objects.pair(&id, &second);
         let obj = obj.expect("looked up by run");
         let other = other.filter(|_| here);
         let seen = other.as_ref().map_or(0, |o| o.last_lsn).max(obj.last_lsn);
@@ -2640,7 +2656,7 @@ impl Shard {
             }
             let Some(source) = self.resuming.pop() else { break };
             did = true;
-            let Some(o) = self.objects.get(&source).filter(|o| !o.deleted) else { continue };
+            let Some(o) = self.objects.get(&source).filter(|o| !o.deleted && self.serves(source)) else { continue };
             self.stats.resumed += 1;
             // What it shows now may be newer than its last record, so it waits for the log as it stands.
             let lsn = self.wal.as_ref().map_or(0, |w| w.next_lsn() - 1);
@@ -2752,7 +2768,7 @@ mod tests {
         init(d.path(), &leases()).unwrap();
         let mut s = Shard::open(d.path(), &leases()).unwrap();
         let args = crate::account::create_args(0, 1, b"", b"");
-        let id = s.mint(Shard::owns);
+        let id = s.new_id(true).unwrap();
         for _ in 0..2 {
             let _ = s.create_as(id, crate::account::TYPE_ID, &args);
         }
@@ -2793,6 +2809,28 @@ mod tests {
             wal::encode(&r, &mut raw);
             all[0].install(&raw).unwrap();
             assert_eq!([find(&all[0], b"x"), find(&all[0], b"y")], want, "after LSN {lsn}");
+        }
+    }
+
+    /// Nor does a standby go on to answer for a slot that its primary sealed.
+    #[test]
+    fn a_standby_goes_by_its_primarys_slot_records_as_they_come() {
+        let d = TestDir::new("sb-slot");
+        let g = |p| crate::cluster::parse(&format!("127.0.0.1:{p}:1")).unwrap().remove(0);
+        let map = Map::new(vec![g(1), g(2)]).unwrap();
+        let cfg = Config { standby: true, cluster: Some(Home::new(Arc::new(map), 0, 1)), ..Config::default() };
+        let mut s = Shard::start(d.path(), &leases(), &cfg, 1, |_| {}, |_| Box::new(|| {})).unwrap().1.remove(0);
+        node::write_history(d.path(), &([7; 16], Vec::new())).unwrap();
+        for (lsn, phase) in [(1, slot::SEALED), (2, slot::NONE), (3, slot::ACTIVE)] {
+            let state = slot::SlotState { slot: 7, phase, by: lsn, ..Default::default() };
+            let payload = &state.encode()[..];
+            let rec_type = if lsn == 1 { RecType::Create } else { RecType::Update };
+            let (type_id, id) = (slot::TYPE_ID, ObjectId::new(9, 1));
+            let r = Record { lsn, rec_type, type_id, id, version: lsn, schema_ver: 1, group_next: false, payload };
+            let mut raw = vec![0; wal::record_size(payload.len())];
+            wal::encode(&r, &mut raw);
+            s.install(&raw).unwrap();
+            assert_eq!(s.home.as_ref().unwrap().phase(7), phase);
         }
     }
 }

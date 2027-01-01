@@ -35,7 +35,7 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
         let key = keys[rng.below(6) as usize].clone();
         let touched = match (rng.below(100), some) {
             (0..15, _) if key_of.len() < 40 => {
-                let id = s.mint(|_, _| true);
+                let id = s.mint(|_, _| true).unwrap();
                 let _ = s.create_as(id, TYPE_ID, &create_args(0, 1, &key, b"n"));
                 key_of.insert(id, key.clone());
                 vec![key]

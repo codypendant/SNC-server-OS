@@ -12,9 +12,10 @@ use std::thread;
 
 use crate::ckpt::{self, Done, HELD, PART_MAGIC, Place, wait_while};
 use crate::clock::now_ns;
-use crate::id::{IdMap, ObjectId};
+use crate::id::ObjectId;
 use crate::pacer::{self, Pacer, Signals};
-use crate::shard::{BACKLOG, Object};
+use crate::shard::BACKLOG;
+use crate::table::Table;
 use crate::wal::{self, BLOCK, Writer, fatal, fault};
 use crate::xxh3::Xxh3;
 
@@ -360,7 +361,7 @@ impl PartWriter {
     /// Does what can be done now. Whether it was anything, and whether the part is over.
     pub fn step(
         &mut self,
-        objects: &IdMap<Object>,
+        objects: &Table,
         follow_ups: u64,
         log: &Writer,
         c: &CkptConfig,
@@ -414,7 +415,7 @@ impl PartWriter {
         g.active.ckpt_past_target = p.past_target.into();
     }
 
-    fn walk(&mut self, now: u64, objects: &IdMap<Object>, log: &Writer, c: &CkptConfig, g: &mut PartGauges) -> bool {
+    fn walk(&mut self, now: u64, objects: &Table, log: &Writer, c: &CkptConfig, g: &mut PartGauges) -> bool {
         self.blocked = self.blocked && !self.hand_over(c, g);
         let from = self.at;
         if !self.blocked && self.at < self.ids.len() {
@@ -450,7 +451,7 @@ impl PartWriter {
         self.at > from || self.phase != Phase::Walk
     }
 
-    fn visit(&mut self, n: usize, objects: &IdMap<Object>, c: &CkptConfig, g: &mut PartGauges) {
+    fn visit(&mut self, n: usize, objects: &Table, c: &CkptConfig, g: &mut PartGauges) {
         for _ in 0..n {
             let Some(id) = self.ids.get(self.at) else { return };
             self.at += 1;

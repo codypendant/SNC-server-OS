@@ -36,13 +36,13 @@ test_listen_exposure.py l4_refusals : pass
 test_listen_exposure.py l5_control : pass
 test_space_n1.py : pass
 test_system_objects.py session : pass
-test_system_objects.py slot : needs moves
+test_system_objects.py slot : pass
 test_system_objects.py failover : pass
-test_system_objects.py sealed : needs moves
+test_system_objects.py sealed : pass
 test_gauges_admin.py : pass
 test_net_bench_rate.py : pass
 test_net_bench_verify.py : pass
-test_index_wire.py : needs moves, debug hooks
+test_index_wire.py : pass
 
 test_snc_bench_cli.py : pass
 test_lease_witness.py : pass
@@ -52,12 +52,12 @@ test_backup_restore.py : pass
 test_afr_r33.py : pass
 test_async_failover.py : pass
 test_two_copy.py s1 s2 s5 s6 s7 t1 t2 t3 t4 t5 t6a t6b t7a t7b t7c t7c_ckpt t7d t7d_fewer t8 t9 t11 t12 : pass
-test_two_copy.py t10 : needs moves
+test_two_copy.py t10 : pass
 test_primary_lease.py : pass
 test_proven.py : pass
 test_standby_term_pair.py : pass
 test_empty_primary.py both degraded rejoin peer nomaj found early twice : pass
-test_empty_primary.py move : needs moves
+test_empty_primary.py move : needs the start barrier
 test_promote_guard.py : pass
 test_restart_yield.py : pass
 test_ready_order.py : pass
@@ -71,10 +71,11 @@ test_baseline_retry.py q1_kill q1_stop q1_partition q1_flap q1_stall q1_failed q
 test_cluster_shards.py : pass
 test_control.py : pass
 test_cluster_map.py : pass
-test_health_baseline.py : needs moves, debug hooks, trace lines
-test_fail_closed.py : needs moves, debug hooks
-test_lineage_move.py : needs moves, debug hooks
-test_s1.py : needs moves, debug hooks
+test_health_baseline.py : needs the start barrier, kept witness connections, trace lines
+test_fail_closed.py : needs the start barrier, debug hooks
+test_lineage_move.py : pass
+test_moves.py : pass
+test_s1.py : pass
 # x9 asks for an old build.
 test_xnode_proc.py x6 x7 x7b x7b_reads x33 : pass
 
@@ -82,9 +83,9 @@ test_port_auth.py a1 a2 a3 a4 a5 a7 a8 : pass
 test_port_auth.py a6 : pass
 test_tls_edges.py : pass
 test_port_auth_admin.py b1 b2 b5 b6 : pass
-test_port_auth_admin.py b3 b4 : needs moves
+test_port_auth_admin.py b3 b4 : pass
 test_port_auth_client.py : pass
-test_baseline_move.py : needs moves
+test_baseline_move.py : pass
 test_lab_witness_guard.py : pass
 
 test_kept_move.py : starts no server

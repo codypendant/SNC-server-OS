@@ -207,7 +207,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs moves`.
+  status): `snc_rs_server: SNC_HA_KEEP is not built yet: needs kept witness connections`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory opens with any number of shards, and only with every stream present. Another number than before gives each
   object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
@@ -216,9 +216,14 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - `--cluster` and `--control` (`src/placement.rs`, `src/links.rs`, `snc_rs_server/plane.rs`): the server serves the
   slots its map gives its group, refuses the others with `E_MOVED` and answers `CLUSTER`. It keeps the map in the file
-  `placement` and takes a newer one from the control plane every second. Moving slots is not
-  built, and the server says so at start. Nor is the barrier between a start or a promotion and a slot move, so do not
-  move slots to or from a Rust server.
+  `placement` and takes a newer one from the control plane every second. The barrier
+  between a start or a promotion and a slot move is not built, and the server says so at start: do not move slots while
+  a Rust server starts or is promoted.
+- **Moving slots** (`docs/MIGRATION.md`, `docs/MIGRATION_STAGING.md`; driven by `snc_ctl move`). `src/shard/moves.rs` is
+  what a shard does: seal, export, stage in turns of `--move-unit-us`, `--move-unit-bytes` and `--move-window-bytes`, and
+  serve only what its own record of the move proves (`src/slot.rs`). `snc_rs_server/moves.rs` answers the `MOVE` requests
+  as `tools/migrate.h` does; `tests/test_moves.py` holds both servers to the same answers. `tests/moves.rs` runs three
+  groups, two drivers and clients through random steps, losses and crashes (`SNC_WORLDS=N`, `SNC_SEED=N`).
 - While it is its group's primary, each shard links to every shard of the other groups as in C++ (wire version 2,
   `docs/CROSS_NODE_EXCHANGE_DESIGN.md`; `tests/test_link_bytes.py` holds both to the same bytes). `src/xnode.rs` is the
   protocol as a function without sockets, and `src/xnode/model.rs` runs it against a count of its own through random

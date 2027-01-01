@@ -4,9 +4,9 @@
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use snc_core::{Progress, Team, put};
 use crate::control::Desks;
 
 const ANSWER: Duration = Duration::from_secs(2);
+const SYNCED: Duration = Duration::from_secs(4);
 const PATIENCE: Duration = Duration::from_secs(10);
 /// From one look at the map to the next.
 const EVERY: Duration = Duration::from_secs(1);
@@ -136,31 +137,34 @@ pub fn resolve(from: &Members, dir: &Path, node: u32) -> Result<Seat, String> {
     Ok(Seat { placement, group, member, stored })
 }
 
-/// The thread that brings newer maps to the shards: no request ever waits for the control plane.
-pub struct Watch {
-    pub from: Members,
-    pub dir: PathBuf,
-    pub cluster: [u8; 16],
-    pub home: Home,
-    pub desks: Desks,
-    pub progress: Arc<Progress>,
+/// The map this node goes by. No request of a client ever waits for the control plane.
+pub struct Plane {
+    from: Members,
+    dir: PathBuf,
+    cluster: [u8; 16],
+    pub group: u16,
+    /// And the epoch of the map that is kept in the directory.
+    seen: Mutex<(Home, u64)>,
+    desks: Desks,
+    progress: Arc<Progress>,
 }
 
-impl Watch {
-    /// Until `stop` is closed.
-    pub fn run(mut self, stop: Receiver<()>) {
-        let _caller = Caller::enter("placement_fetch");
-        let mut kept = self.home.map.epoch;
+impl Plane {
+    pub fn new(
+        from: Members,
+        (dir, cluster): (PathBuf, [u8; 16]),
+        home: Home,
+        desks: Desks,
+        progress: Arc<Progress>,
+    ) -> Plane {
+        let (group, kept) = (home.group, home.map.epoch);
+        Plane { from, dir, cluster, group, seen: Mutex::new((home, kept)), desks, progress }
+    }
+
+    /// The thread that brings newer ones to the shards, until `stop` is closed.
+    pub fn watch(&self, stop: Receiver<()>) {
         loop {
-            if let Got::Map(p) = get(&self.from)
-                && p.cluster == self.cluster
-            {
-                // A majority's answer may be older than one this node had.
-                if p.epoch > kept && keep(&self.dir, "placement", &p.to_string()).is_ok() {
-                    kept = p.epoch;
-                }
-                self.adopt(&p);
-            }
+            self.refresh();
             let asked = Instant::now();
             // At once when another group has a newer one, but not all the time.
             while asked.elapsed() < if self.behind() { HINTED } else { EVERY } {
@@ -171,21 +175,54 @@ impl Watch {
         }
     }
 
-    fn behind(&self) -> bool {
-        self.progress.epoch_seen.load(Relaxed) > self.home.map.epoch
+    pub fn epoch(&self) -> u64 {
+        self.seen.lock().unwrap().0.map.epoch
     }
 
-    fn adopt(&mut self, p: &Placement) {
-        let was = self.home.map.epoch;
+    fn behind(&self) -> bool {
+        self.progress.epoch_seen.load(Relaxed) > self.epoch()
+    }
+
+    /// Every shard has the newest map a member knows when this returns.
+    pub fn refresh(&self) {
+        let _caller = Caller::enter("placement_fetch");
+        let Got::Map(p) = get(&self.from) else { return };
+        if p.cluster != self.cluster {
+            return;
+        }
+        let (home, kept) = &mut *self.seen.lock().unwrap();
+        // A majority's answer may be older than one this node had.
+        if p.epoch > *kept && keep(&self.dir, "placement", &p.to_string()).is_ok() {
+            *kept = p.epoch;
+        }
+        let was = home.map.epoch;
         if p.epoch <= was {
             return;
         }
         // Only who owns what ever changes: who the groups are is as it was at the start.
-        let mut map = snc_core::cluster::Map::clone(&self.home.map);
+        let mut map = snc_core::cluster::Map::clone(&home.map);
         (map.group_of, map.arrived, map.epoch) = (p.slots, p.arrived, p.epoch);
-        self.home.map = Arc::new(map);
+        home.map = Arc::new(map);
         eprintln!("snc: placement epoch {} adopted (was {was})", p.epoch);
-        let map = self.home.map.clone();
+        let map = home.map.clone();
         self.desks.each(move |s| s.set_map(map.clone()));
+    }
+
+    /// The placement after everything that was decided before this was asked.
+    pub fn sync(&self) -> Result<Placement, String> {
+        let mut why = "no control member answered".to_string();
+        for (name, at) in &self.from {
+            let SocketAddr::V4(at) = at else { continue };
+            let Ok(said) = ask(*at, b"PLACEMENT SYNC", SYNCED) else { continue };
+            let said = String::from_utf8_lossy(&said);
+            let state = said.strip_prefix("STATE ").and_then(|s| s.trim_start().split_once(' ').or(Some((s, ""))));
+            let Some((_, body)) = state.filter(|(version, _)| version.parse::<u64>().is_ok()) else {
+                why = format!("{name}: {said}");
+                continue;
+            };
+            let p = Placement::decode(body).ok_or("no placement (or a malformed one) in the control plane")?;
+            return named(&p).map(|()| p);
+        }
+        Err(why)
     }
 }
