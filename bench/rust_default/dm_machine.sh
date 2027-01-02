@@ -29,7 +29,7 @@ make)
     cat > "$file$lies.json" <<J
 {"shell": ["$(realpath "$0")", "sh", "$file"], "link": null, "ports": {"client": 21000, "admin": 21010, "witness": 21020},
  "cut": "$(realpath "$0") ${lies:+lie $file && sleep 1 && $(realpath "$0") }cut $file", "up": "$(realpath "$0") up $file",
- "count": "cat $file.count", "dir": "$at/snc", "programs": {"cxx": "$SNC", "rust": "$SNC"},
+ "count": "cat $file.count", "dir": "$at/snc$lies", "programs": {"cxx": "$SNC", "rust": "$SNC"},
  "witness": {"cxx": "$SNC", "rust": "$SNC"}, "shards": 2, "workers": 6}
 J
   done ;;
