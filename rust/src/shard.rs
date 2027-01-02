@@ -204,6 +204,8 @@ pub struct Shard {
     resuming: Vec<ObjectId>,
     /// Another pass follows.
     resume: bool,
+    /// Another shard may still go by the map before, so none of it is sent yet.
+    adopting: bool,
     minter: Minter,
     block: Block,
     /// The superblock's; 0 in memory.
@@ -1362,6 +1364,7 @@ impl Shard {
                 open,
                 resuming: Vec::new(),
                 resume: false,
+                adopting: false,
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
@@ -1424,10 +1427,11 @@ impl Shard {
                     OpenError::Unsupported(why.into())
                 })?;
                 let (newer, leaving) = (h.adopt(&p), p.leaving(h.group));
+                if newer {
+                    all.iter_mut().for_each(|s| s.set_map(h.map.clone()));
+                    all.iter_mut().for_each(Shard::map_changed);
+                }
                 for s in &mut all {
-                    if newer {
-                        s.set_map(h.map.clone());
-                    }
                     if let Some(m) = &leaving {
                         s.reseal(m);
                     }
@@ -1473,6 +1477,7 @@ impl Shard {
             open: IdMap::default(),
             resuming: Vec::new(),
             resume: false,
+            adopting: false,
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
@@ -2180,12 +2185,14 @@ impl Shard {
         self.progress.epoch.store(map.epoch, Relaxed);
         self.home.iter_mut().for_each(|h| h.map = map.clone());
         self.abroad.links().into_iter().for_each(|l| l.set_epoch(map.epoch));
+        self.adopting = true;
         self.judge_map();
         self.follow_ups.set_map(&map);
     }
 
     /// What went by the old map may have found nobody, so it is sent again.
     pub fn map_changed(&mut self) {
+        self.adopting = false;
         if !self.standby && !self.fenced() {
             self.resume_all();
         }
@@ -2734,7 +2741,7 @@ impl Shard {
             self.start_pass();
         }
         for _ in 0..PAGE {
-            if self.exchanges_full() {
+            if self.adopting || self.exchanges_full() {
                 break;
             }
             let Some(source) = self.resuming.pop() else { break };
