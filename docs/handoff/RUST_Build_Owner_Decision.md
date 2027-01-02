@@ -241,3 +241,15 @@ Rust as the default, and any other change in C++.
 14:09:26 UTC: cody chose "Yes, correct both in C++" on a card that asked "Correct two more C++ faults that the Rust work
 uncovered?". The card said: "I build one C++ PR for both. It gets Codex and Duet reviews, and it merges only on your tap."
 They are D-30 (AFR-R-69) and D-32 (AFR-R-68) of `rust/README.md`; Codex and Duet had said yes to both before.
+
+00:04:32 UTC on 2027-01-02: cody chose "Yes, merge PR 952 once green" on a card that asked "Merge PR 952, the two C++
+corrections, once its checks are green?". It merged as `d15173f7`, 21 of 21 green.
+
+## Stage 5 accepted, and the plan for the default engine (2027-01-02)
+
+04:20:14 UTC: cody chose "Accept all, start the plan" on a card that asked "Accept Rust Stage 5, merge PR 956, and plan
+making Rust the default?". The card said: "Stage 5 closes, PR 956 merges once Duet approves its last edits, and I write a
+plan for the switch. No switch and no R640 run without a new yes." So, as `docs/RUST_STAGE5_RESULT.md` recommends them:
+
+- S5-8: Stage 5 is accepted with the open rows of its section 7.
+- S5-9: the preparation of RB-7, as a plan. Codex and Duet had said yes to both.
