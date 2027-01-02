@@ -2,8 +2,7 @@
 //! `placement` files that keep this node's ID and the newest map it has seen.
 
 use std::fs;
-use std::io::{self, ErrorKind};
-use std::net::{SocketAddr, SocketAddrV4};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -12,25 +11,20 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use snc_core::cluster::Home;
+use snc_core::control::{Got, Members, SYNCED, ask_sync, get, sync};
 use snc_core::placement::{Move, Placement};
-use snc_core::tls::{self, Chan};
+use snc_core::tls;
 use snc_core::trace::Caller;
 use snc_core::wal::{strerror, sync_dir};
 use snc_core::witness::kept::Kept;
-use snc_core::witness::net::ask;
 use snc_core::{Progress, adopt_map, lock, put};
 
 use crate::control::Desks;
 
-const ANSWER: Duration = Duration::from_secs(2);
-const SYNCED: Duration = Duration::from_secs(4);
 const PATIENCE: Duration = Duration::from_secs(10);
 /// From one look at the map to the next.
 const EVERY: Duration = Duration::from_secs(1);
 const HINTED: Duration = Duration::from_millis(50);
-
-/// The members, each as the operator named it.
-pub type Members = Vec<(String, SocketAddr)>;
 
 /// Where a node gets its map from, and what it got at the start.
 pub struct Control {
@@ -46,44 +40,6 @@ pub struct Seat {
     pub member: u16,
     /// Nobody answered: the map is the one kept here.
     pub stored: bool,
-}
-
-enum Got {
-    Map(Box<Placement>),
-    /// They have none yet.
-    Nothing,
-    Silent(String),
-}
-
-/// The first answer for a majority counts: each member reads the newest map that a majority holds.
-fn get(from: &Members) -> Got {
-    let mut why = "no control member answered".to_string();
-    for (name, at) in from {
-        let SocketAddr::V4(at) = at else { continue };
-        let Ok(said) = ask(*at, b"PLACEMENT GET", ANSWER) else { continue };
-        let said = String::from_utf8_lossy(&said);
-        if said == "NONE" {
-            return Got::Nothing;
-        }
-        let Some(text) = said.strip_prefix("MAP ") else {
-            why = format!("{name}: {said}");
-            continue;
-        };
-        why = match Placement::decode(text).map(|p| (named(&p), p)) {
-            Some((Ok(()), p)) => return Got::Map(Box::new(p)),
-            Some((Err(why), _)) => why,
-            None => format!("a malformed map from {name}"),
-        };
-    }
-    Got::Silent(why)
-}
-
-/// With TLS, has every dial know whose certificate each node's admin port has.
-pub fn named(p: &Placement) -> Result<(), String> {
-    for n in p.nodes.iter().filter(|n| tls::on() && n.admin_port != 0) {
-        tls::member(&n.host, n.admin_port, Chan::Admin, &format!("node-{}", n.id))?;
-    }
-    Ok(())
 }
 
 /// The first line of a small file; None: there is none.
@@ -186,8 +142,7 @@ impl Plane {
         desks: Desks,
         progress: Arc<Progress>,
     ) -> Plane {
-        let v4 = |(_, at): &(_, SocketAddr)| if let SocketAddr::V4(at) = at { Some(Kept::new(*at)) } else { None };
-        let kept = from.iter().filter_map(v4).collect();
+        let kept = from.iter().map(|m| Kept::new(m.1)).collect();
         Plane { from, kept, dir, cluster, group: home.group, seen: Mutex::new((home, 0)), desks, progress }
     }
 
@@ -252,45 +207,23 @@ impl Plane {
     }
 
     pub fn sync(&self) -> Result<Placement, String> {
-        sync(&self.from, one_request)
+        sync(&self.from, ask_sync).map(|(_, p)| p)
     }
 
     /// The same, for a request of a move: with TLS on connections that stay, here and between the members.
     pub fn sync_move(&self) -> Result<Placement, String> {
         sync(&self.from, |at| match self.kept.iter().find(|k| k.to == at) {
             Some(kept) if tls::on() => kept.ask(b"PLACEMENT SYNC MOVE", SYNCED),
-            _ => one_request(at),
+            _ => ask_sync(at),
         })
+        .map(|(_, p)| p)
     }
-}
-
-fn one_request(at: SocketAddrV4) -> io::Result<Vec<u8>> {
-    ask(at, b"PLACEMENT SYNC", SYNCED)
-}
-
-/// The placement after everything that was decided before this was asked.
-fn sync(from: &Members, asks: impl Fn(SocketAddrV4) -> io::Result<Vec<u8>>) -> Result<Placement, String> {
-    let mut why = "no control member answered".to_string();
-    for (name, at) in from {
-        let SocketAddr::V4(at) = at else { continue };
-        let Ok(said) = asks(*at) else { continue };
-        let said = String::from_utf8_lossy(&said);
-        let state = said.strip_prefix("STATE ").and_then(|s| s.trim_start().split_once(' ').or(Some((s, ""))));
-        let Some((_, body)) = state.filter(|(version, _)| version.parse::<u64>().is_ok()) else {
-            why = format!("{name}: {said}");
-            continue;
-        };
-        let p = Placement::decode(body).ok_or("no placement (or a malformed one) in the control plane")?;
-        return named(&p).map(|()| p);
-    }
-    Err(why)
 }
 
 /// For the start barrier, which goes by nothing older.
 pub fn decided(from: &Members, cluster: [u8; 16]) -> Option<Placement> {
     let _caller = Caller::enter("placement_sync");
-    let p =
-        sync(from, one_request).inspect_err(|why| eprintln!("control: no linearizable placement read: {why}")).ok()?;
+    let p = sync(from, ask_sync).inspect_err(|why| eprintln!("control: no linearizable placement read: {why}")).ok()?.1;
     if p.cluster != cluster {
         eprintln!("control: the control plane serves another cluster");
         return None;

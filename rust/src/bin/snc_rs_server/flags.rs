@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use snc_core::cluster::{self, Home, Map};
+use snc_core::control::{self, Member, members, split_name as named};
 use snc_core::lease::FIRST_BLOCK_LEASE;
 use snc_core::tls::{self, Chan};
 use snc_core::wal::MAX_SHARDS;
@@ -17,7 +18,7 @@ use snc_core::xnode::Times;
 use snc_core::{Admission, CkptConfig, Halt, Intake, Limits, LinkConfig, LinksFrom, Rebind, Replica, allowed_cpus};
 
 use crate::audit::AuditDir;
-use crate::plane::{self, Control, Members};
+use crate::plane::{self, Control};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
@@ -440,19 +441,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         let at = (at(&admin, Chan::Admin), at(&seed, Chan::Seed));
         Rejoin { port, admin: at.0, seed: format!("{}@{}:{}", seed.name, seed.host, seed.port) }
     });
-    for all in [&witnesses, &leases, &control] {
-        for (i, m) in all.iter().enumerate().filter(|(_, m)| tls::on() && !m.name.is_empty()) {
-            if all[..i].iter().any(|o: &Member| o.name == m.name) {
-                refuse(&format!("snc_server: the member name {} is given twice", m.name));
-            }
-        }
-    }
     let watching = witnesses.iter().map(|m| m.host.clone()).collect::<Vec<_>>();
-    let dialed =
-        |all: Vec<Member>| all.iter().map(|m| said(tls::member(&m.host, m.port, Chan::Witness, &m.name), "")).collect();
-    let controls: Vec<String> = control.iter().map(|m| format!("{}:{}", m.host, m.port)).collect();
-    (f.witnesses, f.leases) = (dialed(witnesses), dialed(leases));
-    let control: Members = controls.into_iter().zip(dialed(control)).collect();
+    let dialed = |all: &[Member]| control::witnesses(all).unwrap_or_else(|why| refuse(&format!("snc_server: {why}")));
+    let addresses = |all: &[Member]| dialed(all).into_iter().map(|m| m.1.into()).collect();
+    (f.witnesses, f.leases) = (addresses(&witnesses), addresses(&leases));
+    let control = dialed(&control);
     if f.rebind.is_some_and(|r| f.data_dir.is_none() || f.lease_authority != r.new) {
         refuse("--rebind-authority needs --data-dir and --lease-authority NEW");
     }
@@ -510,7 +503,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             exit(1)
         });
         let p = &seat.placement;
-        plane::named(p).unwrap_or_else(|why| refuse(&format!("control: the placement map's admin ports: {why}")));
+        control::name_nodes(p)
+            .unwrap_or_else(|why| refuse(&format!("control: the placement map's admin ports: {why}")));
         let map = p.map();
         (groups, group, member) = (map.groups.clone(), seat.group, seat.member);
         f.space_uuid = Some(p.groups[usize::from(group)].uuid);
@@ -524,7 +518,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         if !f.leases.is_empty() {
             refuse("--leases: with --control, mint leases come from the control members");
         }
-        f.leases = control.iter().map(|m| m.1).collect();
+        f.leases = control.iter().map(|m| m.1.into()).collect();
         f.home = Some(Home::new(map.into(), group, member));
         f.control = Some(Control { from: control, node: id, seat });
     } else if !groups.is_empty() {
@@ -768,30 +762,6 @@ fn waits_for(f: &Flags, witnesses: &[String]) -> Option<String> {
         .or_else(|| seeds.map(|h| format!("--replica-of {h} fetches seeds from --seed-port")))
         .or_else(|| primary.map(|h| format!("--seed-from {h} is the primary, which dials this standby")))
         .or_else(|| peer.map(|h| format!("--rejoin {h} dials this node")))
-}
-
-/// `[NAME@]AT`
-fn named(v: &str) -> (&str, &str) {
-    v.split_once('@').unwrap_or(("", v))
-}
-
-struct Member {
-    name: String,
-    host: String,
-    port: u16,
-}
-
-fn members(list: &str) -> Option<Vec<Member>> {
-    list.split(',')
-        .map(|entry| {
-            let (name, at) = named(entry);
-            let (host, port) = at.rsplit_once(':')?;
-            let digits = (1..=5).contains(&port.len()) && port.bytes().all(|c| c.is_ascii_digit());
-            let port = port.parse().ok().filter(|&p| digits && p != 0)?;
-            let ok = !host.is_empty() && (name.is_empty() || tls::valid_name(name));
-            ok.then(|| Member { name: name.into(), host: host.into(), port })
-        })
-        .collect()
 }
 
 /// Where this node then listens, and the other one's admin and seed ports.

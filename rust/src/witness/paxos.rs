@@ -48,12 +48,13 @@ impl Value {
 /// One machine's acceptor state. `promised`, `ballot` and `accepted` belong to instance `open`; every
 /// instance before it is decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Acceptor {
-    chosen: Value,
-    open: u64,
-    promised: u64,
-    ballot: u64,
-    accepted: Value,
+pub struct Acceptor {
+    pub chosen: Value,
+    pub open: u64,
+    pub promised: u64,
+    /// 0: nothing is accepted.
+    pub ballot: u64,
+    pub accepted: Value,
 }
 
 impl Default for Acceptor {
@@ -89,6 +90,14 @@ struct Store {
 }
 
 impl Store {
+    fn read(path: PathBuf, legacy: &str) -> Result<Store, String> {
+        let mut f = File::open(&path).map_err(|e| format!("cannot open: {}", strerror(&e)))?;
+        let mut text = Vec::new();
+        f.read_to_end(&mut text).map_err(|_| "read error")?;
+        let machines = Store::decode(&text, legacy.as_bytes())?;
+        Ok(Store { path, machines, counter: 0, fail: None })
+    }
+
     fn chosen(&self, machine: &[u8]) -> Value {
         self.machines.get(machine).map(|a| a.chosen.clone()).unwrap_or_default()
     }
@@ -216,14 +225,15 @@ fn cannot_save((what, e): Failed) -> ! {
     sys::exit_now(3)
 }
 
-/// Creates an empty state file durably. It is linked into place, so a file that appeared meanwhile
+/// Creates a state file durably. It is linked into place, so a file that appeared meanwhile
 /// (another start of the same witness) ends this start instead of being replaced.
-pub fn create_state(path: &Path) {
+pub fn create_state(path: &Path, bytes: &[u8]) {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".new.{}", std::process::id()));
     let tmp = PathBuf::from(tmp);
     let make = || {
-        let f = step("open", &tmp, OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp))?;
+        let mut f = step("open", &tmp, OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp))?;
+        step("write", &tmp, f.write_all(bytes))?;
         step("fsync", &tmp, f.sync_all())?;
         step("close", &tmp, sys::close(f))?;
         let linked = fs::hard_link(&tmp, path).map_err(|e| {
@@ -240,6 +250,27 @@ pub fn create_state(path: &Path) {
         sync_dir(path, |_| Ok(()))
     };
     make().unwrap_or_else(|failed| cannot_save(failed));
+}
+
+/// The state file of a witness that is stopped.
+pub struct Offline(Store);
+
+impl Offline {
+    pub fn read(path: &Path, legacy: &str) -> Result<Offline, String> {
+        Store::read(path.into(), legacy).map(Offline)
+    }
+
+    pub fn acceptor(&self, machine: &[u8]) -> Acceptor {
+        self.0.machines.get(machine).cloned().unwrap_or_default()
+    }
+
+    /// A new file `to`: this one, but `chosen` is all that the machine knows (docs/AFR_AUTHORITY_REFOUND.md 4.1).
+    pub fn write_reset(mut self, machine: &[u8], chosen: Value, to: &Path) {
+        let mut a = Acceptor::default();
+        a.learn(&chosen);
+        self.0.machines.insert(machine.to_vec(), a);
+        create_state(to, &self.0.encode());
+    }
 }
 
 /// Test hooks (`snc_rs_witness --debug 1`).
@@ -270,11 +301,7 @@ pub struct Node {
 impl Node {
     /// This process is `peers[id]`; `path` must exist.
     pub fn open(path: PathBuf, peers: Vec<SocketAddrV4>, id: usize, legacy: &str) -> Result<Node, String> {
-        let mut f = File::open(&path).map_err(|e| format!("cannot open: {}", strerror(&e)))?;
-        let mut text = Vec::new();
-        f.read_to_end(&mut text).map_err(|_| "read error")?;
-        let machines = Store::decode(&text, legacy.as_bytes())?;
-        let store = Mutex::new(Store { path, machines, counter: 0, fail: None });
+        let store = Mutex::new(Store::read(path, legacy)?);
         let peers = peers.into_iter().map(Kept::new).collect();
         Ok(Node { peers, id, store, proposing: Mutex::new(()), debug: Debug::default() })
     }

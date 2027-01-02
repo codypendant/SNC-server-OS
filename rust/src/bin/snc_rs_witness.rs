@@ -71,7 +71,7 @@ fn main() {
     }
     check_state(&a.state, a.new_state);
     if a.new_state {
-        create_state(&a.state);
+        create_state(&a.state, b"");
     }
     let n = peers.len();
     let paxos = Node::open(a.state.clone(), peers, id, "ha/0").unwrap_or_else(|why| {

@@ -199,6 +199,12 @@ fn time(tag: u8, b: &[u8]) -> Option<i64> {
     digits.iter().all(|d| (0..10).contains(d)).then_some(((days * 24 + h) * 60 + m) * 60 + s)
 }
 
+/// The TLS library has one: no other is needed for the operator's tools.
+pub fn sha256(data: &[u8]) -> Vec<u8> {
+    let suite = aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256.tls13().expect("its name says so");
+    suite.common.hash_provider.hash(data).as_ref().to_vec()
+}
+
 /// TLS for this process, from DIR/ca.pem, cert.pem and key.pem, whose owner must have one of the roles `own`. `cpus`: where
 /// the handshakes run.
 pub fn init(dir: &Path, cluster: &str, own: u8, cpus: Vec<usize>) -> Result<(), String> {

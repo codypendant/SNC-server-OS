@@ -2,7 +2,8 @@
 """The Python process tests with either engine's server behind the name snc_server.
 
 ENGINE is "cxx" (BUILD's own snc_server) or the path of snc_rs_server. The tests are not changed: they get a build
-directory whose snc_server is that binary and whose other programs are BUILD's. rust_tests.txt says what each test
+directory whose snc_server is that binary, whose snc_ctl is the snc_rs_ctl beside it, and whose other programs are
+BUILD's. rust_tests.txt says what each test
 waits for on Rust; every test that names snc_server, or imports a module that does, needs a row there.
 
 Prints one line per row: pass, fail, "not yet: needs ...", or "starts no server". A row that should pass and does not
@@ -49,8 +50,9 @@ def build_dir(work, build, engine, keep_stderr):
     d = os.path.join(work, "build")
     os.mkdir(d)
     for f in os.listdir(build):
-        if f != "snc_server":
+        if f not in ("snc_server", "snc_ctl"):
             os.symlink(os.path.join(build, f), os.path.join(d, f))
+    os.symlink(os.path.join(os.path.dirname(engine), "snc_rs_ctl"), os.path.join(d, "snc_ctl"))
     server = os.path.join(d, "snc_server")
     if keep_stderr:
         with open(server, "w") as f:

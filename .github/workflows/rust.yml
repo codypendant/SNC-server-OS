@@ -149,12 +149,14 @@ jobs:
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
             cargo test --release --features faults --test ckpt_kill --test standby --test primary --test seed --test takeover -- --ignored
-      - name: Failover and restarts, a C++ and a Rust node that change their engine at every start
+      - name: snc_ctl and snc_rs_ctl give the same answers and ask the same requests
+        run: python3 tests/ctl_beside.py ../build target/release/snc_rs_ctl
+      - name: Failover, restarts and moves, C++ and Rust nodes that change their engine at every start
         working-directory: .
         run: |
           for first in cxx rs; do
             rust/tests/server_build.sh build "build-$first" $first turns
-            for t in restart_yield promote_guard proven standby_term_pair primary_lease backup_restore async_failover; do
+            for t in restart_yield promote_guard proven standby_term_pair primary_lease backup_restore async_failover moves lineage_move; do
               rust/tests/own_net.sh python3 tests/test_$t.py "build-$first"
             done
             rust/tests/own_net.sh python3 tests/test_xnode_proc.py "build-$first" x6 x7 x7b
