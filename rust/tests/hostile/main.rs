@@ -24,6 +24,9 @@ mod witness;
 use std::fmt::Debug;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread::sleep;
+use std::time::Duration;
 
 use common::rng;
 use each::{LIMIT, MEMORY_KB, each, high_water, near, scar};
@@ -48,4 +51,29 @@ fn put<const N: usize>(b: &mut [u8], at: usize, v: [u8; N]) {
 
 fn write(p: &Path, b: &[u8]) {
     fs::write(p, b).unwrap();
+}
+
+/// `each` ends the process, so this runs in one of its own.
+#[test]
+#[ignore = "for an_input_that_takes_too_long_is_noticed"]
+fn one_takes_too_long() {
+    let slow: u64 = std::env::var("SLOW").unwrap().parse().unwrap();
+    each::each_in(
+        Duration::from_millis(500),
+        |_| (),
+        |(), i, _| sleep(Duration::from_millis(if i == slow { 502 } else { 1 })),
+    );
+}
+
+/// Also by less than the watchdog looks, and the last one.
+#[test]
+fn an_input_that_takes_too_long_is_noticed() {
+    for (slow, fails) in [(3, true), (39, true), (40, false)].repeat(3) {
+        let said = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "one_takes_too_long", "--ignored"])
+            .envs([("SLOW", slow.to_string()), ("SNC_INPUTS", "40".into())])
+            .output()
+            .unwrap();
+        assert_eq!(said.status.success(), !fails, "{slow}: {said:?}");
+    }
 }

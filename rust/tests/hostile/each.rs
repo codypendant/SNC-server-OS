@@ -32,6 +32,10 @@ fn failed(what: &str, why: &(dyn Any + Send)) -> ! {
 /// Calls `f` of each worker's own `make(worker)` for every input, with a source of chance that only its number and the
 /// seed decide.
 pub fn each<W>(make: impl Fn(u64) -> W + Sync, f: impl Fn(&mut W, u64, &mut Rng) + Sync) {
+    each_in(LIMIT, make, f);
+}
+
+pub fn each_in<W>(limit: Duration, make: impl Fn(u64) -> W + Sync, f: impl Fn(&mut W, u64, &mut Rng) + Sync) {
     let workers = thread::available_parallelism().map_or(1, |n| n.get() as u64);
     let began: Vec<_> = (0..workers).map(|_| AtomicU64::new(u64::MAX)).collect();
     let (t0, n, left) = (Instant::now(), inputs(), AtomicU64::new(workers));
@@ -47,7 +51,11 @@ pub fn each<W>(make: impl Fn(u64) -> W + Sync, f: impl Fn(&mut W, u64, &mut Rng)
                     for i in (w..n).step_by(workers as usize) {
                         began.store(t0.elapsed().as_millis() as u64, Relaxed);
                         let mut rng = Rng(Rng(seed() ^ i.wrapping_mul(0x9E37_79B9)).next());
-                        if let Err(e) = catch_unwind(AssertUnwindSafe(|| f(&mut own, i, &mut rng))) {
+                        if let Err(e) = catch_unwind(AssertUnwindSafe(|| {
+                            let begun = Instant::now();
+                            f(&mut own, i, &mut rng);
+                            assert!(begun.elapsed() <= limit, "it took {:?}", begun.elapsed());
+                        })) {
                             failed(&format!("input {i}"), &*e);
                         }
                     }
@@ -56,11 +64,12 @@ pub fn each<W>(make: impl Fn(u64) -> W + Sync, f: impl Fn(&mut W, u64, &mut Rng)
                 })
                 .unwrap();
         }
+        // For one that never comes back.
         while left.load(Relaxed) > 0 {
             thread::sleep(Duration::from_millis(5));
             let now = t0.elapsed().as_millis() as u64;
-            if let Some(w) = began.iter().position(|b| now > b.load(Relaxed).saturating_add(LIMIT.as_millis() as u64)) {
-                failed(&format!("worker {w} of {workers}"), &format!("an input took more than {LIMIT:?}"));
+            if let Some(w) = began.iter().position(|b| now > b.load(Relaxed).saturating_add(limit.as_millis() as u64)) {
+                failed(&format!("worker {w} of {workers}"), &format!("an input took more than {limit:?}"));
             }
         }
     });

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::wire::ask;
 use crate::plane::Plane;
-use crate::{LIMIT, MEMORY_KB, high_water, scratch};
+use crate::{LIMIT, MEMORY_KB, scratch};
 use snc_core::testdir::{ID, TestDir, free_ports, lease_flags};
 
 pub const SHARDS: u16 = 2;
@@ -76,6 +76,7 @@ impl Server {
     /// It ended itself, and said why last. Starts it again.
     pub fn again(mut self, why: &str) -> Server {
         let status = self.child.wait().unwrap();
+        children_within(MEMORY_KB);
         let log = self.log();
         let last = log.lines().last().unwrap_or("");
         assert!(status.signal() == Some(6) && last.contains(why), "{status}: {last}");
@@ -94,11 +95,9 @@ impl Server {
     /// It still serves, never held too much, and a stop ends it as always. Its directory is left.
     pub fn end(mut self) -> TestDir {
         assert!(!ask(self.admin(), "STATUS").is_empty(), "{}", self.log());
-        let most = high_water(&self.child.id().to_string());
-        assert!(most < MEMORY_KB, "the server held {most} KiB");
-        println!("the server held at most {most} KiB");
         assert!(Command::new("kill").arg(self.child.id().to_string()).status().unwrap().success());
         let status = self.child.wait().unwrap();
+        println!("the servers held at most {} KiB", children_within(MEMORY_KB));
         let log = self.log();
         assert!(status.success() && !log.contains("panicked"), "{status}: {log}");
         fs::remove_file(self.dir.path().with_extension("log")).unwrap();
@@ -111,6 +110,29 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+unsafe extern "C" {
+    fn getrusage(who: i32, out: *mut [i64; 18]) -> i32;
+}
+
+/// The most memory, in KiB, that any child ever held that has been waited for, also one that was started again or killed.
+fn children_within(limit: u64) -> u64 {
+    const RUSAGE_CHILDREN: i32 = -1;
+    let mut r = [0; 18];
+    assert_eq!(unsafe { getrusage(RUSAGE_CHILDREN, &mut r) }, 0);
+    let most = r[4] as u64; // ru_maxrss
+    assert!((1..limit).contains(&most), "a child held {most} KiB");
+    most
+}
+
+#[test]
+fn a_child_that_held_much_is_not_forgotten() {
+    let run = |what| assert!(Command::new("sh").args(["-c", what]).status().unwrap().success());
+    run("head -c 300000000 /dev/zero | tail -c 290000000 > /dev/null");
+    run("true");
+    assert!(std::panic::catch_unwind(|| children_within(250_000)).is_err());
+    children_within(MEMORY_KB);
 }
 
 pub fn dial(port: u16) -> TcpStream {
