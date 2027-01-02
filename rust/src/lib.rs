@@ -56,7 +56,7 @@ pub use links::From as LinksFrom;
 pub use node::{hold, open_history, put, read_history};
 pub use node_link::{Config as LinkConfig, LinkGauges};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
-pub use promote::{Order, Team};
+pub use promote::{Order, Team, adopt_map};
 #[doc(hidden)]
 pub use readiness::{Ask, Did, Heard, Held, Seen, Talk, Why};
 pub use replica::LinkStats;

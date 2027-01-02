@@ -15,10 +15,10 @@ use snc_core::cluster::Home;
 use snc_core::placement::{Move, Placement};
 use snc_core::tls::{self, Chan};
 use snc_core::trace::Caller;
-use snc_core::wal::strerror;
+use snc_core::wal::{strerror, sync_dir};
 use snc_core::witness::kept::Kept;
 use snc_core::witness::net::ask;
-use snc_core::{Progress, Team, lock, put};
+use snc_core::{Progress, adopt_map, lock, put};
 
 use crate::control::Desks;
 
@@ -116,7 +116,9 @@ fn kept(dir: &Path, node: u32) -> Result<(bool, Option<Placement>), String> {
 /// does: what a node serves is decided by what has arrived there, not by the map alone (docs/MIGRATION_FAIL_CLOSED.md).
 pub fn resolve(from: &Members, dir: &Path, node: u32) -> Result<Seat, String> {
     let _caller = Caller::enter("resolve");
-    let _ = fs::create_dir(dir);
+    if fs::create_dir(dir).is_ok() {
+        sync_dir(dir.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
+    }
     let _held = lock(dir).map_err(|e| crate::text(e, Some(dir)))?;
     let (named, kept) = kept(dir, node)?;
     let end = Instant::now() + PATIENCE;
@@ -246,8 +248,7 @@ impl Plane {
         }
         home.adopt(p);
         eprintln!("snc: placement epoch {} adopted (was {was})", p.epoch);
-        let map = home.map.clone();
-        self.desks.each(move |s| s.set_map(map.clone()));
+        adopt_map(&self.desks, &home.map);
     }
 
     pub fn sync(&self) -> Result<Placement, String> {

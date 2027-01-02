@@ -4,6 +4,7 @@ the node keeps for it, and what a standby makes of every bad one.
 
 Usage: test_seed_link.py BUILD [CASE...]
 """
+import contextlib
 import os
 import shutil
 import socket
@@ -123,6 +124,25 @@ def case_from_standby(work, auth):
     sl.promoted(n)
     assert request(port, sl.UUID, n.authority)[1].term == 1
     return n
+
+
+def case_first(work, auth):
+    """A node is asked for its checkpoint from its first moment on: it sends none before it has one."""
+    port, got = free_ports(1)[0], []
+
+    def ask():
+        while not got or got[-1][0]:
+            with contextlib.suppress(OSError, AssertionError):
+                s, h = request(port, bytes(16), int(auth.args[-1], 16))
+                got.append((h.status, h.seq, h.files))
+                s.close()
+
+    asks = threading.Thread(target=ask)
+    asks.start()
+    p = pl.Primary(work, auth, *pl.ALONE, "--seed-port", str(port))
+    asks.join(20)
+    assert {g[0] for g in got[:-1]} <= {2, 3} and got[-1][0] == 0 < min(got[-1][1:]), got
+    return p
 
 
 def case_kept(work, auth):

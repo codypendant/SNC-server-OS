@@ -232,12 +232,17 @@ def case_sessions(c):
     old, new = (c.client[k] + m.slot % 2 for k in (1, 3))  # the shard that has the slot, at either group
     session, other = (call(p, 7, 0)[3] for p in (old, new))
 
-    def deposit(port, of, n):
+    def send(port, of, n):
         args = of + struct.pack("<QqQ", n, 100, 1)
         st, fl, _, _, _ = call(port, 1, fc.OP_DEPOSIT, x, args, SEQUENCED)
-        return NAMES[st], bool(fl & REPLAYED), (fc.balance(c.client[3 if moved else 1], m.ids[0])[1] - 1000000) // 100
+        return NAMES[st], bool(fl & REPLAYED)
+
+    def deposit(port, of, n):
+        return *send(port, of, n), (fc.balance(c.client[3 if moved else 1], m.ids[0])[1] - 1000000) // 100
     moved = False
     assert deposit(old, session, 1) == ("OK", False, 1)
+    m.until("staged")
+    assert [send(old, session, n) for n in (1, 2)] == [("OK", True), ("E_MIGRATING", False)]  # AFR-G-60
     m.done()
     moved = True
     for port, of, n, want in ((old, session, 1, ("OK", True, 1)), (old, session, 2, ("E_MOVED", False, 1)),

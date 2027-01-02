@@ -1,12 +1,14 @@
 //! A standby takes on its primary's term, or its place (docs/REPLICATION.md; src/core/engine.cpp, adopt_term and
 //! promote). Both run where the checkpoints are taken, so neither ever runs beside one.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering::{Relaxed, Release, SeqCst};
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::ckpt::Checkpointer;
+use crate::cluster::Map;
 use crate::lease::Leases;
 use crate::node;
 use crate::placement::Move;
@@ -33,6 +35,13 @@ pub enum Order {
 pub trait Team {
     /// Has each shard do that between two of its turns, all at once, and waits for them.
     fn each<R: Send + 'static>(&self, f: impl Fn(&mut Shard) -> R + Clone + Send + 'static) -> Vec<R>;
+}
+
+/// No shard sends anything again by a newer map before all of them go by it (AFR-G-38).
+pub fn adopt_map(team: &impl Team, map: &Arc<Map>) {
+    let map = map.clone();
+    team.each(move |s| s.set_map(map.clone()));
+    team.each(Shard::map_changed);
 }
 
 impl Checkpointer {

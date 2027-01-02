@@ -270,6 +270,17 @@ def case_named(work, auth):
     assert [state(d) for d in glob.glob(f"{n.dir}.stale-*")] == [was]
 
 
+def case_empty(work, auth):
+    """Without --control an empty directory starts though no witness answers; with --rejoin it asks them first."""
+    n = Node(work, auth)
+    w, admin, seed = free_ports(3)
+    flags = ["--witness", f"127.0.0.1:{w}"]
+    n.leaves(5, r"majority", *flags, "--space-uuid", "ab" * 16, "--rejoin", f"{n.at},127.0.0.1:{admin},127.0.0.1:{seed}")
+    assert not os.path.exists(n.dir), os.listdir(n.dir)
+    n.serves(*flags)
+    assert n.status()["uuid"] != "ab" * 16 and os.path.exists(f"{n.dir}/superblock.a"), n.text()
+
+
 def case_restart(work, auth):
     """A primary asks its standby before it serves: only one that holds no more, and the same, lets it (Y1)."""
     n = Node(work, auth)

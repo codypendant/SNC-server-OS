@@ -918,6 +918,96 @@ def case_clocks(work, auth):
     return p
 
 
+class Follower:
+    """The standby of a cluster's node: takes and acknowledges all that comes, unless told otherwise."""
+
+    def __init__(self, c, node, shards=2):
+        self.does, self.authority = "follow", int(c.lease_authority, 16)
+        self.ports = [socket.create_server(("127.0.0.1", c.repl[node] + s)) for s in range(shards)]
+        self.turns = [threading.Lock() for _ in range(shards)]
+        self.threads = [threading.Thread(target=self.run, args=(s,), daemon=True) for s in range(shards)]
+        [t.start() for t in self.threads]
+
+    def run(self, shard):
+        while self.does != "stop":
+            if waits(self.ports[shard], 0.05):
+                continue
+            s = self.ports[shard].accept()[0]
+            s.settimeout(10)
+            try:
+                n = Link(self, shard, s, exactly(s, 64))
+                n.answer(status=3 if self.does == "fence" else 0)
+                while self.does in ("follow", "wait"):
+                    with self.turns[shard]:
+                        if self.does == "follow":
+                            n.follow(0.05)
+                    time.sleep(0.01)
+            except (AssertionError, OSError):
+                pass  # the node went
+            s.close()
+
+    def now(self, does):
+        """From its return on."""
+        self.does = does
+        for t in self.turns:
+            with t:
+                pass
+
+    def stop(self):
+        self.does = "stop"
+        [t.join() for t in self.threads]
+        [s.close() for s in self.ports]
+
+
+def case_moves(work, auth):
+    """A slot's seal, unseal or copy waits for the standby: E_OVERLOADED after 10 s, E_FENCED once this node is replaced."""
+    from test_moves import Move
+
+    c, ends = fc.Cluster(work), {}
+
+    def start(k):
+        if k in ends:
+            ends[k].stop()
+        c.kill(k)
+        ends[k] = Follower(c, k + 1)
+        c.start(k, extra=WAITS)
+        fc.wait(lambda: "live=2" in (c.ask(k, "STATUS") or ""), f"node {k} has its standby")
+
+    def asked(k, line, fenced=True):
+        """Its answer while the standby is silent, and after how long; `fenced`: until the standby refuses this node."""
+        ends[k].now("wait")
+        if fenced:
+            threading.Timer(1, lambda: ends[k].now("fence")).start()
+        since = time.monotonic()
+        r = fc.ask(c.admin[k], f"MOVE {line}", 30).split()
+        return r[0] == "NO" and r[1], round(time.monotonic() - since)
+
+    try:
+        m = Move(c)
+        c.async_replica = False
+        for k in 1, 3:
+            c.kill(k + 1)
+            start(k)
+        m.until("prepared")
+        by, epoch = m.is_at()
+        seal = f"SEAL {m.slot} {by} 1 {epoch} authority={m.authority}"
+        assert (got := asked(1, seal, fenced=False)) == ("E_OVERLOADED", 10), got
+        assert (got := asked(1, seal)) == ("E_FENCED", 1), got
+        start(1)
+        m.until("sealed")
+        _, count, digest, *_ = r = m.objects(1, last=1, move=by)
+        stage = f"STAGE {m.slot} {by} 0 {epoch} authority={m.authority} 1 {count} {digest} {count} {' '.join(r[5:])}"
+        assert (got := asked(3, stage, fenced=False)) == ("E_OVERLOADED", 10), got
+        assert (got := asked(3, stage)) == ("E_FENCED", 1), got
+        at, text = fc.ask(c.wports[0], "PLACEMENT SYNC").split(" ", 2)[1:]
+        text = re.sub(r" move=\S+", "", text)  # nobody moves it any more
+        assert fc.ask(c.wports[0], f"PLACEMENT CAS {at} {text}") == "OK"
+        assert (got := asked(1, f"UNSEAL {m.slot}")) == ("E_FENCED", 1), got
+    finally:
+        [e.stop() for e in ends.values()]
+        c.stop()
+
+
 def main():
     names = sys.argv[2:] or [k[5:] for k in globals() if k.startswith("case_")]
     for name in names:
@@ -926,7 +1016,7 @@ def main():
         auth = witness_state.Authority(BUILD, work)
         try:
             n = fc.in_time(case, work, auth)
-            assert n.proc.poll() is None, n.text()
+            assert n is None or n.proc.poll() is None, n.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
             while nodes:

@@ -30,15 +30,20 @@ mutual TLS on the replication, seed, node link and witness channels.
                 without the byte source fail under the old rule (oldest of
                 the busiest address). Recorded as limits, not required: a
                 partial ClientHello and a withheld Hello or ClientHello (5.4)
+  A9 ports      every port that takes orders (replication, seed, node link,
+                witness, admin) refuses a good one from another cluster, CA
+                or role, and keeps its state; a member's is carried out
 
 Needs tools/snc_certs.sh and an OpenSSL 3.4+ command line for exact validity
 dates (OPENSSL35, default /opt/openssl-3.5.10/bin/openssl)."""
 import datetime
 import os
+import re
 import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -721,8 +726,77 @@ def a8_strays(work):
               f"{'relinked' if ok else 'no relink in 10 s'}")
 
 
+def a9_ports(work):
+    """Each port that takes an order from another process gets one that it would carry out, from the wrong sender."""
+    import test_standby_link as sl
+    pr = lx.Procs(work)
+    ca, other = CA(work), CA(work, sub="other")
+    lab2 = CA(work, cluster="lab2", sub="lab2")
+    for f in ("ca.key", "ca.pem"):
+        shutil.copy(f"{ca.dir}/{f}", f"{lab2.dir}/{f}")
+    member, op = ca.issue("member", "node-a"), ca.issue("operator", "op")
+    bad = {"no certificate": None, "other CA": other.issue("member", "node-a"),
+           "other cluster": lab2.issue("member", "node-a"), "client": ca.issue("client", "app")}
+    try:
+        w, repl, seed, admin, link, far, client = lx.free_ports(7)
+        peers = witnesses(pr, work, ca, ["w1"], [w])
+        auth = authority(peers, op)
+        node_b = tls_args(ca.issue("member", "node-b"))
+        d = f"{work}/s"
+        pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", d, "--standby", repl, "--seed-port",
+                             seed, "--admin-port", admin, "--space-uuid", sl.UUID.hex(), "--leases", peers,
+                             "--lease-authority", auth] + node_b)
+        pr.start("linked", [SERVER, "--shards", 1, "--objects", 1000, "--port", client, "--group", 0, "--member", 0,
+                            "--cluster", f"node-b@127.0.0.1:{link}:1,node-a@127.0.0.1:{far}:1", "--leases",
+                            peers, "--lease-authority", auth, "--links-generation-file", f"{work}/gen"] + node_b)
+        lx.wait(lambda: {seed, repl, admin, link} <= set(lx.listening()), "the ports")
+
+        def says(port, alpn, d, message):
+            with socket.create_connection(("127.0.0.1", port), 5) as raw:
+                try:
+                    with client_ctx(d, alpn).wrap_socket(raw) as s:
+                        s.settimeout(5)
+                        s.sendall(message)
+                        return s.recv(4096)
+                except OSError as e:
+                    assert not isinstance(e, TimeoutError), (port, "was neither answered nor refused")
+                    return b""
+
+        peer = lambda crc: struct.pack("<4sHHIIQQQHBBI", b"SCN2", 1, 0, crc, 2, 1, 1, 5, 0, 1, 0, 1)
+        assert says(link, "snc-link/1", member, peer(7)) == b""
+        lx.wait(lambda: "ours " in pr.log("linked"), "the cluster's shape")
+        shape = int(re.search(r"ours (\w+)", pr.log("linked"))[1], 16)
+        hello = struct.pack("<8s16sHHIQ16sQ", sl.MAGIC, sl.UUID, 0, 1, sl.slot_crc(1), 0, sl.HISTORY, int(auth, 16)) + \
+            sl.frame(kind=sl.PROVEN)
+        orders = {"replication": (repl, "snc-repl/3", hello, sl.MAGIC),
+                  "seed": (seed, "snc-seed/1", struct.pack("<8s16sQ", b"SNCSEED4", sl.UUID, int(auth, 16)),
+                           b"SNCSEED4"),
+                  "link": (link, "snc-link/1", peer(shape), b"SNCA"),
+                  "witness": (w, "snc-witness/1", b"COMMIT placement 5 forged\n", b"OK"),
+                  "admin": (admin, "snc-admin/1", b"PROMOTE\n", b"OK")}
+
+        def state():
+            files = {}
+            for at, _, names in os.walk(d):
+                files |= {f"{at}/{n}": open(f"{at}/{n}", "rb").read() for n in names}
+            return files, open(f"{work}/w1.state", "rb").read(), says(admin, "snc-admin/1", op, b"STATUS\n"), \
+                says(w, "snc-witness/1", op, b"READ placement\n")
+
+        before = state()
+        for name, (port, alpn, order, _) in orders.items():
+            for who, cert in (bad | ({} if name == "admin" else {"operator": op})).items():
+                assert says(port, alpn, cert, order) == b"", f"{name}: {who} was answered"
+        assert state() == before
+        for name, (port, alpn, order, answer) in orders.items():
+            lx.wait(lambda: says(port, alpn, member, order).startswith(answer), f"the control: {name}")
+        assert all(x != y for x, y in zip(state()[:2], before)), "the orders change nothing"
+    finally:
+        pr.stop()
+    print(f"  A9: {len(orders)} ports take no order from another cluster, CA or role, and keep their state")
+
+
 CASES = {"a1": a1_profile, "a2": a2_witness, "a3": a3_dialer, "a4": a4_names, "a5": a5_starts, "a6": a6_links,
-         "a7": a7_expiry, "a8": a8_strays}
+         "a7": a7_expiry, "a8": a8_strays, "a9": a9_ports}
 
 
 def main():

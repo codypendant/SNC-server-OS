@@ -6,6 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::os::unix::fs::FileExt;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 
 use common::{Rng, seed};
 use snc_core::account::*;
@@ -566,6 +567,28 @@ fn every_open_transfer_is_taken_up_after_a_start() {
         assert!(n.shards[0].intake_gauges().intake_exchanges_live_peak <= budget);
         assert_eq!(n.balance(to), Some(600));
     }
+}
+
+/// The one that replaced it does.
+#[test]
+fn a_fenced_primary_runs_no_follow_up() {
+    let d = TestDir::new("fenced");
+    let mut n = Node::start(&d, 2);
+    let (a, b) = (n.create(100, 0), n.create(0, 1));
+    assert_eq!(n.transfer(a, b, 7), Status::Ok);
+    for s in &mut n.shards {
+        s.commit();
+    }
+    n.send(0);
+    assert_eq!(n.arrive(0, 1, 1), 1); // the payment is there, and has not run
+    let ends = |n: &Node| n.shards.iter().map(|s| s.wal().unwrap().next_lsn()).collect::<Vec<_>>();
+    let before = ends(&n);
+    n.shards[0].progress().fenced.store(true, Ordering::Release);
+    assert!(!n.shards.iter_mut().any(|s| s.run_follow_ups()));
+    assert_eq!((ends(&n), n.shards[1].intake_gauges().intake_staged_now), (before, 1));
+    n.crash(2);
+    n.settle();
+    assert_eq!([a, b].map(|id| n.balance(id)), [Some(93), Some(7)]);
 }
 
 /// F1: the disk of shard 3 stands still while everybody pays its accounts, and it pays theirs. Its log takes no more
