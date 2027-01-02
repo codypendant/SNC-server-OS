@@ -12,6 +12,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
+import load  # noqa: E402
+from check import BASE  # noqa: E402
 
 SLOT = {"a": 1, "b": 1, "c": 2, "d": 2, "e": 2}  # "e" has deposits only
 
@@ -35,12 +37,12 @@ def good(seed):
     for a in SLOT:
         log.append(["read", now(), now(), a, balance[a], version[a]])
     for _ in range(6):
-        for exponent in r.sample(range(30), 12):
+        for exponent in r.sample(range(10), 9):
             n += 1
             two = r.sample("abcd", 2)
             if r.random() < 0.2:
                 two[0] = "e"
-            amounts = {two[0]: 4**exponent} if two[0] == "e" or r.random() < 0.4 else {two[0]: -(4**exponent), two[1]: 4**exponent}
+            amounts = {two[0]: BASE**exponent} if two[0] == "e" or r.random() < 0.4 else {two[0]: -(BASE**exponent), two[1]: BASE**exponent}
             op = f"op{n}"
             sent = now()
             log.append(["send", sent, op, amounts])
@@ -108,7 +110,40 @@ def changed(log, op, log_ran, by):
     return log
 
 
+def carried(times):
+    """Transfers of 1 and of BASE, of which the first ran BASE + 1 times and the second never: the balances are right."""
+    a, b, v = 2**60, 2**60, BASE + 2
+    sent = [e for op, x in (("one", 1), ("other", BASE)) for e in (["send", 3, op, {"a": -x, "b": x}], ["said", 3, 4, op, "done", {}])]
+    return [["read", 1, 2, "a", a, 1], ["read", 1, 2, "b", b, 1], *sent,
+            ["read", 5, 6, "a", a - 1 - BASE, 1 + times * (v - 1)], ["read", 5, 6, "b", b + 1 + BASE, v]]
+
+
+def thrown_away():
+    """What a worker logs of an operation whose first answer it throws away, when the repeat finds its session gone."""
+    w, log, said = load.Worker.__new__(load.Worker), [], [("OK", False, 2), ("E_SESSION_EXPIRED", False, 0)]
+
+    class Group:
+        def call(self, *_):
+            return said.pop(0)
+
+        def other(self):
+            pass
+
+    class Always(random.Random):
+        def random(self):
+            return 0.0
+
+    account = bytes(16)
+    w.r, w.log, w.shards, w.groups, w.owner = Always(), lambda *e: log.append(list(e)), 1, [Group()], {load.slot_of(account): 0}
+    w.sessions, w.total, w.doubt, w.stats = {(0, 0): [bytes(16), 0]}, 0, False, {}
+    w.run("op", account, None, 1)
+    return [["read", 1, 2, account.hex(), 100, 1], *log, ["read", load.now(), load.now(), account.hex(), 100, 1]]
+
+
 def main():
+    expect("a lost one whose first answer was thrown away", thrown_away(), 1, "operation op (done) ran 0 times")
+    for times in (1, 2):
+        expect("one that ran as often as two", carried(times), 2, f"run {BASE} times more")
     for seed in range(200):
         log, ran = good(seed)
         rc, out = verdict(log)
@@ -129,7 +164,7 @@ def main():
         twin = copy.deepcopy(log[i])
         twin[2] = "twin"
         expect("two of one amount", log[:i + 1] + [twin] + log[i + 1:], 2, "have the same amount")
-        expect("not a power of four", log[:i] + [["send", log[i][1], "odd", {"a": 8}]] + log[i:], 2, "no power of four")
+        expect("not a power", log[:i] + [["send", log[i][1], "odd", {"a": 2}]] + log[i:], 2, "is no power of")
 
         # Only one side of a transfer.
         pair = next((e for e in log if e[0] == "send" and len(e[3]) == 2 and said.get(e[2], "unknown") == "unknown" and
@@ -149,7 +184,7 @@ def main():
         # Money from nowhere, and a version that says more than the balance.
         end = last(log, "read")
         more = copy.deepcopy(log)
-        more[end][4] += 4**30
+        more[end][4] += BASE**10
         expect("from nowhere", more, 1, "is from no operation")
         for a, by in (("e", 1), ("e", -1), ("a", -1)):
             more = copy.deepcopy(log)
@@ -190,7 +225,7 @@ def main():
         expect("no progress", log, 2, "takeovers, fewer than 99", {"takeovers": 99})
         expect("an open batch", log[:last(log, "send") + 1], 2, "without a read after them")
         expect("nothing", [], 2, "0 operations, fewer than 1")
-    print("test_check: 200 good runs pass, and 21 kinds of wrong ones are named")
+    print("test_check: 200 good runs pass, and 23 kinds of wrong ones are named")
 
 
 if __name__ == "__main__":

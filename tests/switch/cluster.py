@@ -260,7 +260,7 @@ class Cluster:
     def start_clients(self, workers=4, each=4, pause=0.0):
         """Accounts of each worker in a slot of every group, so that slots move and transfers cross."""
         conn = [load.Port(self.net, self.ports[self.primary(g)]["client"]) for g in range(len(self.members))]
-        args = load.struct.pack("<qQBB6s64s96s", 1 << 40, 1, 1, 1, b"", b"e", b"n")
+        args = load.struct.pack("<qQBB6s64s96s", load.START, 1, 1, 1, b"", b"e", b"n")
 
         def create(g, near=load.NOBODY):
             said = wait(lambda: (x := conn[g].call(load.CREATE, load.ACCOUNT, near, args))[0] == "OK" and x, "an account")
