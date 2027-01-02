@@ -1,14 +1,15 @@
 #!/bin/sh
 # A build directory for the Python process tests in which a server's engine depends on its data directory: of the
 # directories beside each other the first one started runs FIRST (cxx or rs), the second the other engine, and so on.
-# "turns" gives a directory the other engine at every start. OUT/engines says who ran what.
+# "turns" gives a directory the other engine at every start. OUT/engines says who ran what. snc_ctl takes turns between
+# the two tools at every call.
 # Usage: server_build.sh CXX_BUILD OUT FIRST [turns]
 set -eu
-cxx=$(realpath "$1") rs=$(realpath "$(dirname "$0")/../target/release/snc_rs_server")
+cxx=$(realpath "$1") rs=$(realpath "${SNC_RS:-$(dirname "$0")/../target/release}")
 mkdir -p "$2"
 out=$(realpath "$2")
 ln -sf "$cxx"/* "$out"/
-rm "$out/snc_server"
+rm "$out/snc_server" "$out/snc_ctl"
 cat > "$out/snc_server" <<EOF
 #!/bin/bash
 dir= prev=
@@ -26,7 +27,17 @@ if [ -n "\$dir" ]; then
   echo "\$((n % 2)) \$dir" >&9
   exec 9>&-
 fi
-[ \$((n % 2)) = 1 ] && exec "$rs" "\$@"
+[ \$((n % 2)) = 1 ] && exec "$rs/snc_rs_server" "\$@"
 exec "$cxx/snc_server" "\$@"
 EOF
-chmod +x "$out/snc_server"
+cat > "$out/snc_ctl" <<EOF
+#!/bin/bash
+exec 9>>"$out/calls"
+flock 9
+echo >&9
+n=\$(wc -l < "$out/calls")
+exec 9>&-
+[ \$((n % 2)) = 1 ] && exec "$rs/snc_rs_ctl" "\$@"
+exec "$cxx/snc_ctl" "\$@"
+EOF
+chmod +x "$out/snc_server" "$out/snc_ctl"

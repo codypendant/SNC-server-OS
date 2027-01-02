@@ -563,10 +563,13 @@ fn rebinds(cfg: &Config, sb: &Superblock, verified: Option<u64>) -> Result<Optio
 }
 
 /// One above every lease the directory shows, also in what a checkpoint has made redundant.
-fn high_water(dir: &Path, sb: &Superblock, m: &Manifest) -> Result<u64, OpenError> {
+pub fn high_water(dir: &Path, sb: &Superblock) -> Result<u64, OpenError> {
     let mut seen = 0;
     let mut see = |r: &Record| seen = seen.max(r.id.lease());
-    (0..m.shards()).try_for_each(|s| m.load(dir, s, &sb.uuid, &mut see).map(drop))?;
+    if sb.active_ckpt != 0 {
+        let m = Manifest::read(dir, sb.active_ckpt, &sb.uuid)?;
+        (0..m.shards()).try_for_each(|s| m.load(dir, s, &sb.uuid, &mut see).map(drop))?;
+    }
     for s in wal::streams(dir)? {
         if let Some(&first) = wal::segments(dir, s)?.first() {
             wal::scan(dir, s, &sb.uuid, first, &mut see)?;
@@ -1220,7 +1223,7 @@ impl Shard {
         };
         wal::adopt_spares(dir, &sb.uuid)?;
         if let Some(r) = rebind {
-            if high_water(dir, &sb, &m)? > r.floor {
+            if high_water(dir, &sb)? > r.floor {
                 return Err(OpenError::Lease(
                     "--rebind-authority: this directory used leases above the refound floor: reseed it".into(),
                 ));

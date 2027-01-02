@@ -58,6 +58,22 @@ pub struct Placement {
 }
 
 impl Placement {
+    /// A cluster's first: consecutive slots to each group, as many as its part of all shards.
+    pub fn initial(cluster: [u8; 16], nodes: Vec<Node>, groups: Vec<Space>) -> Result<Placement, String> {
+        for g in &groups {
+            let lacks = if g.shards == 0 { "shards" } else { "members" };
+            if g.shards == 0 || g.seats.is_empty() {
+                return Err(format!("cluster: a group with no {lacks}"));
+            }
+        }
+        let bare = |g: &Space| Group { shards: g.shards, members: Vec::new() };
+        let slots = Map::new(groups.iter().map(bare).collect())?.group_of;
+        let arrived = [Arrival::default(); SLOTS];
+        let p = Placement { v2: false, cluster, epoch: 1, nodes, groups, slots, under_way: None, arrived };
+        let whole = Placement::decode(&p.to_string()).is_some();
+        whole.then_some(p).ok_or("placement: unknown or repeated node".into())
+    }
+
     /// None: malformed. Nothing of such a map is used.
     pub fn decode(text: &str) -> Option<Placement> {
         let mut words = text.split_ascii_whitespace();

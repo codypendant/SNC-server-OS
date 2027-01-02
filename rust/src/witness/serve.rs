@@ -19,8 +19,8 @@ const PLACEMENT: &[u8] = b"placement";
 const LEASES: &[u8] = b"leases";
 /// Blocks start above every lease a space once minted from its own counter.
 const FIRST_BLOCK_LEASE: u64 = 1 << 32;
-const LEASE_LIMIT: u64 = (1 << 56) - 1;
-const MAX_BLOCK: u64 = 1 << 32;
+pub const LEASE_LIMIT: u64 = (1 << 56) - 1;
+pub const MAX_BLOCK: u64 = 1 << 32;
 
 pub struct Witness {
     pub paxos: Node,

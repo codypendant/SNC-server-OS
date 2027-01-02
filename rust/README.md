@@ -356,6 +356,23 @@ highest term. Command lines and state files refused with the same text and statu
 existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
 stop the witness at each step of a save.
 
+## snc_ctl
+
+`snc_rs_ctl` (`src/bin/snc_rs_ctl.rs`, `src/control.rs`) takes `snc_ctl`'s command line and keeps its output, messages and
+exit statuses: the placement map, the offline commands on a stopped witness's state file and a stopped node's directory,
+and the driver that runs a slot's move. Either tool finishes or aborts a move that the other one began.
+
+Differences from the C++ tool:
+
+- `high-water` on a damaged directory says why and exits 1. C++ says the same and ends by `abort()`.
+- The log of a move is written as it goes, and not all at the end.
+- `--chunk 5x` is 1; C++ reads 5.
+
+Tests: `tests/ctl_beside.py CXX_BUILD RS_CTL` runs both tools on the same command lines, on whole and damaged files, and
+against witnesses and nodes that it plays itself and that fail at random; output, exit status, every request in its order,
+and the files written must be the same. `../tests/run_on_engine.py` runs the process tests with this tool, and in the build
+directory of `tests/server_build.sh` the two tools take turns.
+
 ## Tests
 
 ```sh

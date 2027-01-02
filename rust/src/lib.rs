@@ -9,6 +9,7 @@ mod ckpt;
 pub mod clock;
 pub mod cluster;
 pub mod conn;
+pub mod control;
 mod crc32c;
 mod followup;
 mod id;
@@ -53,6 +54,8 @@ pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
 pub use links::From as LinksFrom;
 #[doc(hidden)]
+pub use node::read_authority;
+#[doc(hidden)]
 pub use node::{hold, open_history, put, read_history};
 pub use node_link::{Config as LinkConfig, LinkGauges};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
@@ -66,6 +69,8 @@ pub use sender::{PAUSED, READS, STALLED};
 #[doc(hidden)]
 pub use session::request_hash;
 pub use session::{Seq, now_s};
+#[doc(hidden)]
+pub use shard::high_water;
 pub use shard::{
     Admission, Adopt, Chain, Config, DEFAULT_SEGMENT_BYTES, Decided, Durability, ExecOptions, Halt, Image, Limits,
     Object, OpenError, Pending, Probe, Rebind, Reply, Report, Shard, Stats, Step, init, init_with, lock, owner,
@@ -75,9 +80,9 @@ pub use shard::{
 #[doc(hidden)]
 pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
-pub use space::{Placement, Superblock, check_placement};
+pub use space::{Placement, Superblock, check_placement, random_uuid};
 #[doc(hidden)]
-pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_signal};
+pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, random_u64, set_backlog, wait_signal};
 pub use types::Status;
 pub use types::{is_index, is_mutation, is_read};
 #[doc(hidden)]
