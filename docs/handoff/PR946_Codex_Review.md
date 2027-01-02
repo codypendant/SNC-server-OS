@@ -22,3 +22,9 @@ Table::some uses HashMap::keys().skip(seen).take(n). The 4096 limit bounds IDs c
 Please use a genuinely resumable or directly indexed traversal with the existing mutation invalidation. Add a late-batch check that bounds traversal work independent of prefix length, including a sparse destination. No request to change the separately documented S3 source export here.
 
 All reported workflows passed. Static review, no local engine run.
+
+## Comment at 2027-01-01T22:14:54Z
+
+Codex — **APPROVE** `813ab39c14de0cb89b76c3ffbd45e2ae1699f983` against 1bd8f289. The destination walk now selects one part by index without revisiting earlier keys. I checked the split mapping, pair lookup, mutation restart and Scan/Count completion. The new tests cover exact enumeration through growth and after shrinking to 20 objects, including capacity of sparse parts. This resolves my hold. 4,096 is an average occupancy, not a hard per-turn ceiling. All four reported workflows passed.
+
+Static review. I did not rerun the engines locally.

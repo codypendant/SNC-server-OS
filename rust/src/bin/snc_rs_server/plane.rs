@@ -312,9 +312,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("snc-confirm-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let seat = Seat { placement: map(&ours, 2), group: 0, member: 0, stored: false };
-        for (cluster, epoch, goes) in [(&ours, 2, true), (&ours, 3, false), (&other, 1, false)] {
+        let kept = "another server kept another map in this data directory meanwhile";
+        for (cluster, epoch, why) in [(&ours, 2, None), (&ours, 3, Some(kept)), (&other, 1, Some(kept))] {
             keep(&dir, "placement", &map(cluster, epoch).to_string()).unwrap();
-            assert_eq!(confirm(&dir, 1, &seat, 2).is_ok(), goes, "{cluster} {epoch}");
+            assert_eq!(confirm(&dir, 1, &seat, 2).err().as_deref(), why, "{cluster} {epoch}");
         }
         fs::remove_dir_all(&dir).unwrap();
     }
