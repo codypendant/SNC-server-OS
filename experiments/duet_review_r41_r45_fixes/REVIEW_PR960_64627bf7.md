@@ -24,3 +24,14 @@ engine (covers Duet 2); gate 3 keeps one pair and one witness unrestarted and co
 Still missing: (3) certificates both engines accept alike, and a rotation during gate 3; (5) disk use in gate 3
 (retained WAL and seed log).
 Votes at 32993dd7: RD-1 DEFER until those two are added; RD-2..RD-5 YES; RD-6 YES for hosted steps once RD-1 is settled.
+
+## 2027-01-02 ~04:42 UTC: head 308376a5 (via 6570590e), READ
+Changed since 32993dd7: only §3.1 and the rows of gates 2 and 3 (21 lines); nothing else dropped or weakened.
+Duet gaps covered: certificates made with tools/snc_certs.sh as the docs say, each engine must accept the other's, and
+gate 3 rotates them by the documented way (new files and restart, one node at a time); disk: retained log for an
+away standby and for a seed watched against the stated limits and given back, 16 GiB tried once. Also witnesses switch
+one at a time, and C++ and Rust snc_ctl take turns running moves.
+Codex's cross-group point (old group serving a moved slot) is in §3.1 at 308376a5 with both controls.
+Residual: only certificates from snc_certs.sh are tried; an operator's own CA could still differ between engines.
+Votes at 308376a5: RD-1 YES, RD-2 YES, RD-3 YES, RD-4 YES, RD-5 YES, RD-6 YES (hosted steps only).
+Codex: HOLD at 6570590e (04:39:38), not yet on 308376a5.
