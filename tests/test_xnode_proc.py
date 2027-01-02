@@ -25,8 +25,8 @@ live, held for peers, END owed) with no underflow.
        off from everything), promoted past, then SIGCONTinued: an old
        primary alive next to the new one. Both entries coexist at node 1;
        no underflow; node 3 withdraws; settles.
-       A NOT READY chosen as node 3 is stopped rules out the promotion:
-       node 3 is resumed and stopped again once READY (3 tries).
+       In both, a NOT READY chosen as node 3 is lost rules out the promotion:
+       node 3 is resumed (x7: started again) and lost again once READY (3 tries).
   x7b_reads  x7b's reading of the witnesses when some do not answer (no
        processes).
   x9   mixed version: group 0 runs the v1 build (--old DIR, a build of the
@@ -280,15 +280,21 @@ def x7(work, stop_not_kill=False):
             # lost while NOT READY is correctly not replaced: fail over a READY one.
             ready = fc.wait(lambda: ready_state(c, late[-1][0] if late else -1), "group 1 READY", timeout=60)
             q0 = g_sum(gauges(c, 1), "xnode_quarantines")
-            if not stop_not_kill:
+            if stop_not_kill:
+                c.server[3].send_signal(signal.SIGSTOP)
+            else:
                 c.kill(3)
-                fc.wait(lambda: c.role(4) in ("p", "n"), "the witnesses promoted node 4", timeout=60)
-                break
-            c.server[3].send_signal(signal.SIGSTOP)
             got = fc.wait(lambda: after_stop(c, ready), "the witnesses promoted node 4", timeout=60)
             if got == "promoted":
                 break
             late.append(got)
+            if not stop_not_kill:
+                # It may have died before logging the grant: since the NOT READY before, its standby was down.
+                log = open(f"{c.work}/n3.log").read()
+                said = log[log.rindex("NOT READY", 0, log.rindex("back in sync")):]
+                assert "treating it as down" in said, f"node 3 said {said}"
+                c.start(3)
+                continue
             c.server[3].send_signal(signal.SIGCONT)
             fc.wait(lambda: ready_state(c, got[0]), "group 1 READY again", timeout=60)
             said = [l.strip() for l in open(f"{c.work}/n3.log") if l.startswith("witness: ")]

@@ -276,7 +276,7 @@ void i2() {
 // authority it names; refused before the authority is asked and before any write, on a new or an
 // existing directory, in memory, replicated or a standby.
 void i3() {
-  const u16 port = free_ports(20000, 30000, 1);
+  const u16 port = free_ports(20000, 26000, 1);
   const std::string d = tmp(), fresh = tmp() + "/new";
   { Engine e(config(d, true)); e.start(); (void)good(e); e.stop(); }
   for (const std::string& dir : {d, fresh, std::string()}) {
@@ -377,7 +377,7 @@ Engine::Config standby(const std::string& d, bool init, u16 port, bool met = tru
 }
 void promotion() {
   const std::string d = tmp();
-  const u16 port = free_ports(20000, 30000, 1);
+  const u16 port = free_ports(20000, 26000, 1);
   {
     g_calls = 0;
     Engine e(standby(d, true, port));
@@ -425,7 +425,7 @@ void promotion() {
 // back past its primary's block) is refused.
 void promotion_in_block() {
   const std::string sd = tmp(), pd = tmp();
-  const u16 port = free_ports(20000, 30000, 1);
+  const u16 port = free_ports(20000, 26000, 1);
   const u64 primary_block = kFirstBlockLease + (u64{1} << 30);
   // The primary founds its space and waits; then this directory, which once
   // held a block of its own below the primary's, joins it.
@@ -694,7 +694,7 @@ void identity() {
   // Promotion: a standby whose directory holds kId, or whose configuration
   // names it, is not promoted on another authority; its term stays.
   const std::string sd = tmp();
-  const u16 port = free_ports(20000, 30000, 1);
+  const u16 port = free_ports(20000, 26000, 1);
   {
     Engine e(standby(sd, true, port));
     e.start();
@@ -845,8 +845,8 @@ int dial(u16 port) {
 const char* kUnverified = "never verified its lease authority";
 
 void pair() {
-  const u16 port = free_ports(20000, 30000, kShards);
-  const u16 nowhere = free_ports(30000, 34000, kShards);
+  const u16 port = free_ports(20000, 26000, kShards);
+  const u16 nowhere = free_ports(26000, 28000, kShards);
 
   // The reproduction: the primary on A acknowledges creates its standby never
   // receives; the standby names B, or A, but never met a primary.
@@ -938,7 +938,7 @@ void pair() {
   // Seeding: the primary on A refuses a standby naming B, and the standby
   // checks the primary's; a seed from A records A.
   {
-    const u16 seed = free_ports(34000, 38000, 1);
+    const u16 seed = free_ports(28000, 30000, 1);
     Primary q = start_primary(pd, false, kId, nowhere, seed, 0, true);
     (void)acked_by(q);
     const std::string sb = tmp();
@@ -977,7 +977,7 @@ void pair() {
     // A seed source answering for B, or of the previous version: the standby naming A refuses it.
     enum class Source { OTHER_AUTHORITY, OLD_VERSION, HIGHEST_TERM };
     for (const Source src : {Source::OTHER_AUTHORITY, Source::OLD_VERSION, Source::HIGHEST_TERM}) {
-      const u16 fake = free_ports(38000, 42000, 1);
+      const u16 fake = free_ports(30000, 31000, 1);
       const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
       const int one = 1;
       ::setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -1092,7 +1092,7 @@ void pair() {
   // A standby that has not verified its authority serves no seed (it would
   // pass on an authority nobody verified).
   {
-    const u16 seed = free_ports(42000, 46000, 1);
+    const u16 seed = free_ports(31000, 32000, 1);
     const std::string sd = tmp();
     Engine::Config c = standby(sd, true, port, false);
     c.seed_port = seed;
@@ -1253,7 +1253,7 @@ u64 live_objects(Engine& e) {
   return n;
 }
 std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& sb, int creates = 0) {
-  const u16 port = free_ports(30000, 34000, kShards);
+  const u16 port = free_ports(26000, 28000, kShards);
   Primary b = start_primary(p, true, kOtherId, port, 0, creates, true);
   const std::set<ObjectID> acked = acked_by(b);
   CHECK_EQ(acked.size(), static_cast<u64>(creates));
@@ -1271,7 +1271,7 @@ std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& 
 }
 // pa: a primary on A of p's space (RL-B, as created before N1).
 std::set<ObjectID> primary_on_a(const std::string& pa, const std::string& p) {
-  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false, space_of(p));
+  Primary q = start_primary(pa, true, kId, free_ports(28000, 30000, kShards), 0, 8, false, space_of(p));
   const std::set<ObjectID> acked = acked_by(q);
   end(q, false);
   CHECK_EQ(acked.size(), u64{8});
@@ -1279,7 +1279,7 @@ std::set<ObjectID> primary_on_a(const std::string& pa, const std::string& p) {
 }
 // d as a standby of the primary on A naming B: refused both ways.
 void standby_toward_a(const std::string& d, const std::string& pa) {
-  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 port = free_ports(20000, 26000, kShards);
   Engine s(standby_of(d, true, port, kOtherId));  // snc_server always passes init
   s.start();
   Primary r = start_primary(pa, false, kId, port, 0, 0, true);
@@ -1323,7 +1323,7 @@ int standby_start_dies(const std::string& d, u8 point, u64 named = kOtherId) {
   std::fflush(stdout);
   const pid_t child = fork_child();
   if (child == 0) {
-    Engine::Config c = standby_of(d, true, free_ports(20000, 30000, kShards), named);
+    Engine::Config c = standby_of(d, true, free_ports(20000, 26000, kShards), named);
     c.debug_role_crash = point;
     Engine s(c);
     s.start();
@@ -1378,7 +1378,7 @@ void role_loss() {
     g_next = before + (u64{1} << 24);
     CHECK_EQ(start_on_b(p, 0, acked), 0);
     CHECK(slurp(p + "/role") == "primary\n");
-    Primary q0 = start_primary(q, true, kOtherId, free_ports(34000, 38000, kShards), 0, 0, false);
+    Primary q0 = start_primary(q, true, kOtherId, free_ports(28000, 30000, kShards), 0, 0, false);
     (void)acked_by(q0);
     end(q0, false);
     CHECK(!verified(q));
@@ -1439,7 +1439,7 @@ void role_loss() {
   // nothing.
   {
     const std::string q = tmp(), sb = tmp();
-    const u16 port = free_ports(30000, 34000, kShards);
+    const u16 port = free_ports(26000, 28000, kShards);
     Engine::Config c = standby_of(sb, true, port, kOtherId);
     c.init_uuid = Uuid{9, 9, 9};
     Engine s(c);
@@ -1458,13 +1458,13 @@ void role_loss() {
   {
     const std::string p = tmp(), sb = tmp();
     const std::set<ObjectID> acked = primary_met_standby(p, sb, 8);
-    { Engine s(standby_of(sb, false, free_ports(20000, 30000, kShards), kOtherId)); s.start(); s.stop(); }
+    { Engine s(standby_of(sb, false, free_ports(20000, 26000, kShards), kOtherId)); s.start(); s.stop(); }
     CHECK(verified(sb));
     CHECK(slurp(sb + "/role") == "standby\n");
     g_next += u64{1} << 24;  // past the blocks the primary's child took
     CHECK_EQ(start_on_b(sb, 0, acked), 0);  // promoted with no new handshake
     CHECK(slurp(sb + "/role") == "primary\n");
-    const u16 port = free_ports(30000, 34000, kShards);
+    const u16 port = free_ports(26000, 28000, kShards);
     Engine s(standby_of(p, false, port, kOtherId));
     s.start();
     CHECK(!verified(p));
@@ -1502,7 +1502,7 @@ void role_loss() {
       const Sbs now = save(d);
       CHECK(now.a == before.a && now.b == before.b);
     };
-    const u16 port = free_ports(20000, 30000, kShards);
+    const u16 port = free_ports(20000, 26000, kShards);
     Sbs before = save(p);
     CHECK(start_refused(standby_of(p, true, port, kId), "T11 replicated primary, wrong authority", kNotDirs));
     untouched(p, before, true);
@@ -1538,7 +1538,7 @@ void role_loss() {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb, 8);
     (void)primary_on_a(pa, p);
-    const u16 port = free_ports(20000, 30000, kShards);
+    const u16 port = free_ports(20000, 26000, kShards);
     const int blocker = repl::listen_on("127.0.0.1", port);
     CHECK(blocker >= 0);
     for (const auto& [d, named, record] : {std::tuple{p, kOtherId, true}, std::tuple{pa, kId, false}}) {
@@ -1572,7 +1572,7 @@ void role_loss() {
     CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 9);
     CHECK(::access((d + "/role").c_str(), F_OK) != 0);
     CHECK(!(read_superblock(d)->flags & kSbRoleTracked));
-    { Engine s(standby_of(d, true, free_ports(20000, 30000, kShards), g_id)); s.start(); s.stop(); }
+    { Engine s(standby_of(d, true, free_ports(20000, 26000, kShards), g_id)); s.start(); s.stop(); }
     CHECK(slurp(d + "/role") == "standby\n");
     CHECK(read_superblock(d)->flags & kSbRoleTracked);
     std::printf("  T13 legacy directory, standby start dies before the role write: still untracked; "
@@ -1619,7 +1619,7 @@ std::string counter_dir(int creates) {
   return d;
 }
 void admission() {
-  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 port = free_ports(20000, 26000, kShards);
   // AD-T1: creates, deletes, a checkpoint; every lease-block start refused.
   const std::string c = counter_dir(8);
   CHECK(refused_untouched(config(c, false), "AD-T1 primary with blocks", kCounter));
@@ -1717,14 +1717,14 @@ std::string ad_t2(u16 port) {
 u64 newest(const std::string& d) { return read_superblock(d)->generation; }
 const char* kSbMissing = "is missing or has the wrong size";
 void admission2() {
-  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 port = free_ports(20000, 26000, kShards);
   // AD-T2d, AD-2a: both copies valid once a first start is up, as a primary,
   // a standby, or a seeded standby.
   {
     const std::string d = tmp(), c = tmp(), sd = tmp(), seeded = tmp();
     Engine::Config src = config(d, true);
     src.lease_authority = kId;
-    src.seed_port = free_ports(34000, 38000, 1);
+    src.seed_port = free_ports(28000, 30000, 1);
     for (const Engine::Config& x : {src, config(c, true), standby(sd, true, port, false)}) {
       Engine e(x);
       e.start();
@@ -1940,7 +1940,7 @@ void n1() {
   }
   // A standby takes a supplied UUID (E3).
   const std::string sd = tmp();
-  { Engine e(standby(sd, true, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }
+  { Engine e(standby(sd, true, free_ports(20000, 26000, kShards), false)); e.start(); e.stop(); }
   for (const auto& d : {pa, pb, pm, sd}) rm(d);
   std::printf("N1: a new primary with another space's UUID refused untouched (RL-B root), so is one with a "
               "supplied UUID with placement callbacks or without; the map's UUID and an existing directory's "
@@ -2106,7 +2106,7 @@ void n2() {
   // Outside N2: the same directory as a standby (its primary's handshake decides, P2).
   d = block_dir(false);
   forget_authority(d, 0, read_superblock(d)->next_lease);
-  { Engine e(standby(d, false, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }
+  { Engine e(standby(d, false, free_ports(20000, 26000, kShards), false)); e.start(); e.stop(); }
   rm(d);
   // A founder whose first start recorded nothing (record 0, no block, no data): adopts.
   d = block_dir(false, 0);
@@ -2129,7 +2129,7 @@ void n2() {
 // N3: a directory that may hold a standby's records (role standby, damaged, or missing and tracked)
 // never starts as a primary without a verified authority (D7).
 void n3() {
-  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 port = free_ports(20000, 26000, kShards);
   const auto refused_both = [](const std::string& d, const char* what) {
     CHECK(refused_untouched(config(d, false), what, kUnverified));
   };
@@ -2622,7 +2622,7 @@ void rebind() {
   CHECK(shw > kFirstBlockLease && shw <= read_superblock(p)->lease_hi);
   g_id = kNewId;
   g_next = std::max(g_next, read_superblock(p)->lease_hi);
-  const u16 port = free_ports(34000, 38000, kShards);
+  const u16 port = free_ports(28000, 30000, kShards);
   // The high-water counts a record's lease + 1: F one below it is refused.
   CHECK(refused_untouched(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw - 1), "T16 F below", kRebindFloor));
   // A later refusal (Duet, PR 512): the rebind writes nothing before it.

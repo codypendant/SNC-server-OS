@@ -104,7 +104,7 @@ def bench_ids(port, ids, objects):
     out = subprocess.run(
         [f"{BUILD}/net_bench", "--port", str(port), "--threads", "1", "--objects", str(objects),
          "--seconds", "0.3", "--route", "owner", "--reads", "100", "--depth", "16", "--ids", ids],
-        capture_output=True, text=True, timeout=120).stdout
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120).stdout
     e = re.search(r"errors (\d+)", out)
     return (int(e[1]) if e else None), out
 
