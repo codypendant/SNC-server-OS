@@ -676,6 +676,7 @@ class Engine {
     // data directory opens no node links.
     std::string links_generation_file;
     u64 links_generation_min = 0;
+    std::vector<std::string> links_goes_on_from;  // data directories this one takes the place of
     bool links_generation_test = false;
   };
 

@@ -3449,6 +3449,7 @@ bool Shard::resume_step() {
     sc.page.clear();
     return false;
   }
+  if (adopting_) return false;
   if (!sc.active) {
     if (!sc.owed_all && !sc.owed_any) return false;
     sc.active = true;
@@ -4107,6 +4108,7 @@ void Shard::set_map(const ClusterMap* map) {
     if (missed || cluster_->group_of[s] != map->group_of[s]) moved_at_[s] = static_cast<u32>(map->epoch);
   }
   cluster_ = map;
+  adopting_ = true;
   if (links_) links_->set_epoch(map->epoch);
   // The proof first: nothing below may run on a slot the new map's arrival
   // leaves unproven (invariant 17, pass 1).
@@ -4122,6 +4124,7 @@ void Shard::map_changed() {
   // longer owns the target, and been dropped there: send it all again,
   // stamped with the new epoch. Only now: every shard of this node routes
   // by the new map, so nothing re-sent here is routed by an older one.
+  adopting_ = false;
   if (!repl_cfg_.standby && !withdrawn_) resume_all(wal_ ? wal_->next_lsn() - 1 : 0);
 }
 

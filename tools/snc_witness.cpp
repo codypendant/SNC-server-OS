@@ -101,6 +101,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "ha.h"
@@ -1084,7 +1085,12 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
   u64 decided_term = ~0ull;  // the term of a promotion this witness's proposal made
   auto last_promote = t0 - std::chrono::seconds(1);  // when this witness last sent PROMOTE
   u64 refused_term = ~0ull;  // the decided term whose refusal was last logged
+  const auto poll = std::chrono::milliseconds(poll_ms);
+  auto looked = t0;   // when the last round ended
+  bool late = false;  // and whether this process stood still in it
+  auto pause = std::chrono::milliseconds(0);
   while (true) {
+    std::this_thread::sleep_for(std::exchange(pause, poll));
     const State st = chosen_state(group);
     const auto now = clock::now();
     std::map<std::string, std::string> f;
@@ -1110,20 +1116,20 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
         }
         break;
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
       continue;
     }
     if (st.version != watched) {
       // A new decision: the primary it names gets a full timeout from now.
       watched = st.version;
-      primary_ok = now;
+      primary_ok = looked = now;
     }
     const unsigned p = st.primary, o = 1 - p;
-    bool promoting = false;
+    bool serves = false, promoting = false;
     if (status(p, f)) {
       const u64 term = std::strtoull(f["term"].c_str(), nullptr, 10);
       if ((f["role"] == "p" || f["role"] == "n") && term == st.term) {
-        primary_ok = now;
+        primary_ok = clock::now();
+        serves = true;
         if (announced != st.term && st.term == decided_term) {
           std::printf("t=%.2f group %u failover: primary silent for %.2fs, standby promoted to term %llu "
                       "in %.3fs\n", secs(t0, now), group, silent_s, st.term,
@@ -1161,8 +1167,15 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
         promoting = true;
       }
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(promoting ? 2 : poll_ms));
-    if (promoting || secs(primary_ok, clock::now()) * 1000 < failover_ms) continue;
+    const auto round = clock::now() - looked;
+    looked += round;
+    if (promoting) pause = std::chrono::milliseconds(2);
+    const bool was_late = std::exchange(late, !serves && !promoting && 2 * round > 5 * poll);
+    if (promoting || serves) continue;
+    // A sleep and a question take two polls. A longer round had a pause of this process in it: it shows one question
+    // without an answer, and the primary is asked once more first. Where every round is as long, they count all the same.
+    if (late) primary_ok += round - poll;
+    if ((late && !was_late) || secs(primary_ok, clock::now()) * 1000 < failover_ms) continue;
     // The primary is gone. Promote its standby if it has every acked write.
     SNC_TRACE("witness_suspect group=%u primary=%u term=%llu silent_ms=%.1f degraded=%d", group, p,
               (unsigned long long)st.term, secs(primary_ok, clock::now()) * 1000, st.degraded ? 1 : 0);

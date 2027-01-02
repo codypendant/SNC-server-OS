@@ -261,7 +261,7 @@ struct NodeSetup {
 // The directory is locked meanwhile: a server that runs there keeps its map.
 inline bool resolve(const Members& ms, const std::string& data_dir, u32 node_id, int wait_ms, NodeSetup& out,
                     std::string& why) {
-  ::mkdir(data_dir.c_str(), 0755);
+  if (::mkdir(data_dir.c_str(), 0755) == 0) fsync_dir(data_dir + "/..");
   struct Lock {
     int fd = -1;
     ~Lock() {

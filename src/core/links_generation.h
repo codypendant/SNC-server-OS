@@ -29,6 +29,7 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 #include "snc/types.h"
@@ -44,7 +45,11 @@ class LinksGeneration {
   // truncated or fails its check: throws (the engine refuses to start).
   // The stored value is raised to `min` durably before any allocation.
   // `own_lock`: take and hold `<path>.lock` (above) before reading it.
-  static std::unique_ptr<LinksGeneration> open_file(const std::string& path, bool fresh, u64 min, bool own_lock);
+  // `before`: a file that is created starts there, not at 0.
+  static std::unique_ptr<LinksGeneration> open_file(const std::string& path, bool fresh, u64 min, bool own_lock,
+                                                    u64 before = 0);
+  // The last one a file gave out; none if it is missing, truncated or fails its check.
+  static std::optional<u64> last_in(const std::string& path);
   // In-process tests: one process-wide counter shared by every engine.
   static std::unique_ptr<LinksGeneration> test_allocator();
 

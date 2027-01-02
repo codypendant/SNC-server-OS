@@ -16,11 +16,13 @@
 // Usage: test_proof
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <string>
 #include <thread>
 
+#include "../src/core/shard.h"
 #include "harness.h"
 #include "snc/cluster.h"
 #include "snc/types/account.h"
@@ -60,10 +62,7 @@ Engine::Config config(const std::string& dir) {
   return c;
 }
 
-u16 owner_shard(Engine& eng, u16 slot) {
-  (void)eng;
-  return static_cast<u16>(slot % kShards);  // only to pick a thread to issue from; any shard forwards
-}
+u16 owner_shard(u16 slot) { return static_cast<u16>(slot % kShards); }
 
 Status deposit(Engine& eng, const ObjectID& id, i64 cents) {
   AmountArgs a{cents, 2};
@@ -197,8 +196,33 @@ int main() {
     CHECK_EQ(eng.slot_report(X).proof, SlotProof::MISSING);
 
     // ---- D (positive): the arrival is 0x20 (the move staged here): it activates.
+    // Nothing of it is sent before the other shard, busy here, has that map too.
     arr[X] = {0x20, 3};
-    CHECK(eng.update_placement(slots_with(X, 0), 5, &arr));
+    const u16 at = owner_shard(X);
+    Engine::DataPlane dp = eng.data_plane();
+    const auto seen = [&] {  // on X's shard: the slot is served, resume passes so far
+      std::atomic<u64> passes{0};
+      std::atomic<int> serving{-1};
+      dp.submit(at, [&] {
+        passes = current_shard()->stats().resume_passes;
+        serving = current_shard()->slot_report(X).serving;
+      });
+      while (serving < 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      return std::pair(serving == 1, passes.load());
+    };
+    const u64 passes = seen().second;
+    std::atomic<bool> busy{true};
+    dp.submit(static_cast<u16>(1 - at), [&] {
+      while (busy) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    });
+    std::thread adopt([&] { CHECK(eng.update_placement(slots_with(X, 0), 5, &arr)); });
+    wait_for([&] { return seen().first; }, "X active on its shard");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK_EQ(seen().second, passes);
+    busy = false;
+    adopt.join();
+    wait_for([&] { return seen().second > passes; }, "a pass once both shards have the map");
+    dp.release();
     r = eng.slot_report(X);
     CHECK_EQ(r.phase, u8{1});
     CHECK(r.serving);
@@ -273,7 +297,6 @@ int main() {
     CHECK_EQ(deposit(eng, x0, 1), Status::E_MIGRATING);
     eng.stop();
   }
-  (void)owner_shard;
   std::printf("test_proof: ok\n");
   std::system(("rm -rf " + dir).c_str());
   return 0;

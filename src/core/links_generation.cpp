@@ -44,6 +44,15 @@ bool fsync_dir(const std::string& dir) {
   ::close(fd);
   return ok;
 }
+
+std::optional<u64> read_file(int fd) {
+  GenFile f{};
+  if (::read(fd, &f, sizeof(f)) != static_cast<ssize_t>(sizeof(f)) || f.magic != kMagic || f.version != kVersion ||
+      f.crc != crc32c(&f, offsetof(GenFile, crc)) || f.zero != 0) {
+    return std::nullopt;
+  }
+  return f.generation;
+}
 }  // namespace
 
 void LinksGeneration::debug_crash_after(int stage) { g_crash_after.store(stage); }
@@ -60,8 +69,16 @@ LinksGeneration::~LinksGeneration() {
   if (lock_fd_ >= 0) ::close(lock_fd_);  // releases the flock
 }
 
+std::optional<u64> LinksGeneration::last_in(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return std::nullopt;
+  const std::optional<u64> last = read_file(fd);
+  ::close(fd);
+  return last;
+}
+
 std::unique_ptr<LinksGeneration> LinksGeneration::open_file(const std::string& path, bool fresh, u64 min,
-                                                            bool own_lock) {
+                                                            bool own_lock, u64 before) {
   std::unique_ptr<LinksGeneration> g(new LinksGeneration());
   g->path_ = path;
   if (own_lock) {
@@ -89,18 +106,16 @@ std::unique_ptr<LinksGeneration> LinksGeneration::open_file(const std::string& p
           "(peers would refuse it). Restart with --links-generation-min G, G above the highest incarnation the "
           "peers report for this member (GAUGES xnode_highest_incarnation, or their refusal log)");
     }
-    g->value_ = 0;
+    g->value_ = before;
   } else {
-    GenFile f{};
-    const ssize_t n = ::read(fd, &f, sizeof(f));
+    const std::optional<u64> last = read_file(fd);
     ::close(fd);
-    if (n != static_cast<ssize_t>(sizeof(f)) || f.magic != kMagic || f.version != kVersion ||
-        f.crc != crc32c(&f, offsetof(GenFile, crc)) || f.zero != 0) {
+    if (!last) {
       throw std::runtime_error("links generation: " + path +
                                " is truncated or corrupt; refusing to start (never reused or reset: restart with "
                                "--links-generation-min G after establishing a safe floor)");
     }
-    g->value_ = f.generation;
+    g->value_ = *last;
   }
   if (min > g->value_) {
     std::fprintf(stderr, "snc: links generation: raising %s from %llu to the operator floor %llu "
@@ -108,7 +123,7 @@ std::unique_ptr<LinksGeneration> LinksGeneration::open_file(const std::string& p
     if (!g->store(min)) throw std::runtime_error("links generation: cannot store the floor in " + path);
     g->value_ = min;
   } else if (fd < 0) {
-    if (!g->store(0)) throw std::runtime_error("links generation: cannot create " + path);
+    if (!g->store(before)) throw std::runtime_error("links generation: cannot create " + path);
   }
   return g;
 }

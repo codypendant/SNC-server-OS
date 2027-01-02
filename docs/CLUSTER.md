@@ -162,7 +162,8 @@ travel over **node links** (`src/core/node_link.{h,cpp}`):
   restarted member is always newer and a delayed connection from a retired
   instance is refused. A missing or corrupt file in a directory with state
   refuses to start; `--links-generation-min G` (G above the
-  `xnode_highest_incarnation` its peers report) recovers it.
+  `xnode_highest_incarnation` its peers report) recovers it. A `--rejoin`
+  goes on from the value in the directory that it moved aside.
 - A follow-up whose link is down or unbound is dropped, and so is
   whatever a connection held when it dropped. Every time a connection comes
   up, in either direction, the shard runs its objects' resume hooks again:

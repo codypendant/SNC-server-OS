@@ -995,9 +995,21 @@ def scenario_f19(c, ev, forced=False):
     assert not oks, ("acknowledged on one copy", oks)
     if forced:  # before b rejoins: its first proof is the READY held
         assert all(ask(w, "DEBUG HOLD") == "OK" for w in c.wports), "witnesses without --debug"
-    shutil.move(f"{c.work}/n{b}", f"{c.work}/n{b}.aside")
-    c.start(b, standby_of=qb, extra=["--seed-from", f"node-{qb}@127.0.0.1:{seed}"])
+    links = lambda d: struct.unpack("<8xQ", open(f"{d}/links_generation", "rb").read(16))[0]  # noqa: E731
+    # Earlier rejoins left directories too, and the last one need not have the highest number, or any that can be read.
+    highest = links(f"{c.work}/n{b}") + 50
+    head = open(f"{c.work}/n{b}/links_generation", "rb").read(8)
+    for at, g, size in ((1, highest - 20, 24), (2, highest, 24), (3, highest - 10, 24), (9999999998, highest + 50, 20),
+                        (9999999999, 0, 0)):
+        os.mkdir(f"{c.work}/n{b}.stale-{at}")
+        body = head + struct.pack("<Q", g)
+        with open(f"{c.work}/n{b}.stale-{at}/links_generation", "wb") as f:
+            f.write((body + struct.pack("<II", crc32c(body), 0))[:size])
+    c.start(b, extra=["--rejoin", f"{c.repl[b]},node-{qb}@127.0.0.1:{c.admin[qb]},node-{qb}@127.0.0.1:{seed}"])
     wait(lambda: c.role(b) == "s", "B's old primary rejoined as a standby", timeout=60)
+    # The other group refuses a link that is not above the last one it took from this member.
+    wait(lambda: os.path.exists(f"{c.work}/n{b}/links_generation"), "its number for links")
+    assert highest <= links(f"{c.work}/n{b}") < highest + 50, (links(f"{c.work}/n{b}"), highest)
     first.join()
     assert oks == [OK] * len(ids), oks
     if forced:
