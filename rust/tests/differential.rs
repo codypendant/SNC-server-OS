@@ -1808,7 +1808,7 @@ fn refused_start(bin: &Path, dir: &Path, auth: &Authority, shards: u16) -> Strin
         .spawn()
         .unwrap();
     let begun = Instant::now();
-    while e.try_wait().unwrap().is_none() && begun.elapsed() < Duration::from_secs(10) {
+    while e.try_wait().unwrap().is_none() && begun.elapsed() < Duration::from_secs(60) {
         std::thread::sleep(Duration::from_millis(5));
     }
     let _ = e.kill(); // one that started

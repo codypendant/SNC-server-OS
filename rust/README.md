@@ -401,6 +401,9 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   hours run on demand: `gh workflow run rust.yml --ref BRANCH -f hours=300`. Three steps of the operator's runbook
   (`docs/REPLICATION.md`) are done by the program, and it says how often: a node goes on with its copy alone, a decided
   promotion is forced, a held copy is cleared.
+- `../tests/switch/papers.py`: gate 7. It takes the commands out of the operator documents and runs them with Rust
+  programs: README, `CLUSTER.md`, `BACKUP_RESTORE.md`, `REPLICATION.md` (a lost standby), and `ENGINE_CHANGE.md` over and
+  back under load. CI also runs the tests of the runbook in `REPLICATION.md` on a directory of Rust programs.
 - `tests/hostile/`: gate 4, hostile input. Each reader of bytes from a socket or a disk, in the server, the witness and
   `snc_rs_ctl`, gets real input that was changed: with a wrong checksum, with the checksum made right again, cut, doubled,
   out of order. A small model that is not the reader's code says before each input what must come of it, and the state of
