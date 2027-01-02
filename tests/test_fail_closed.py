@@ -1162,6 +1162,21 @@ def scenario_f15(c, ev):
     assert c.info(qa, S)["serving"] == 1 and read_role(c, qa) == "primary\n"
 
 
+@contextlib.contextmanager
+def unsynced(d, armed):
+    """A server started in here cannot sync the directory `d` itself while the file `armed` is there."""
+    lib, src = f"{armed}.so", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fail_files.c")
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, src, "-ldl"], check=True)
+    had = dict(os.environ)
+    up, name = os.path.split(d)
+    os.environ.update(LD_PRELOAD=lib, DATA=up, FAIL=f"sync /{name}$", ARMED=armed)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(had)
+
+
 def scenario_asked(c, ev):
     """The barrier goes by what was decided last, not by a map this node has heard of: a move has committed, the source's
     standby has neither its seal nor the new map, and only PLACEMENT SYNC can tell it. Unanswered, nothing is served."""
@@ -1195,10 +1210,11 @@ def scenario_asked(c, ev):
         getattr(sys.modules.get("sitecustomize"), "witness", lambda port: None)(f.getsockname()[1])
         threading.Thread(target=serve, args=(f, w), daemon=True).start()
     behind = ["--control", ",".join(f"127.0.0.1:{f.getsockname()[1]}" for f in fronts)]
-    log = f"{c.work}/n{qa}.log"
+    log, armed = f"{c.work}/n{qa}.log", f"{c.work}/armed"
     try:
         c.kill(qa)
-        c.start(qa, standby_of=a, extra=behind)
+        with unsynced(f"{c.work}/n{qa}", armed):
+            c.start(qa, standby_of=a, extra=behind)
         wait(lambda: c.role(qa) == "s" and c.caught_up(qa, S, len(ids)), "A's standby caught up")
         assert c.ask(a, "DEBUG REPL-PAUSE 1") == "OK"
         assert c.ctl("move", S, c.group_of(b))[0] == "DONE"
@@ -1208,7 +1224,8 @@ def scenario_asked(c, ev):
             had = open(log).read().count(why)
             if c.how == "offline":
                 c.kill(qa)
-                c.start(qa, extra=behind)
+                with unsynced(f"{c.work}/n{qa}", armed):
+                    c.start(qa, extra=behind)
                 assert c.server[qa].wait(timeout=60) != 0
             else:
                 assert c.ask(qa, "PROMOTE") == "OK"
@@ -1233,10 +1250,14 @@ def scenario_asked(c, ev):
             first.append(decided)
             refused("start barrier: the control plane stopped answering before this node could serve")
         silent.clear()
-        if "snc_rs_server" in open(log).read():  # C++ goes by a map it cannot keep (D-32)
-            os.mkdir(f"{c.work}/n{qa}/placement.tmp")
-            refused("cannot write " if c.how == "offline" else "is not adopted")
-            os.rmdir(f"{c.work}/n{qa}/placement.tmp")
+        unkept = "cannot write " if c.how == "offline" else "is not adopted"
+        os.mkdir(f"{c.work}/n{qa}/placement.tmp")
+        refused(unkept)
+        os.rmdir(f"{c.work}/n{qa}/placement.tmp")
+        open(armed, "w").close()
+        refused(unkept if c.how == "offline" else barrier)  # the running one says it once for each map
+        assert "failed sync" in open(log).read()
+        os.unlink(armed)
         if c.how == "offline":
             first.append(decided)  # the move commits after the start has asked, and before it serves
             c.start(qa, extra=behind)

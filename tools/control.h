@@ -9,13 +9,16 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <atomic>
-#include <memory>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
-#include <fstream>
+#include <cstring>
 #include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -24,6 +27,7 @@
 #include "ha.h"
 #include "snc/placement.h"
 #include "snc/snc.h"
+#include "snc/storage.h"
 
 namespace snc::control {
 
@@ -184,14 +188,23 @@ inline bool lease_authority_id(const Members& ms, u64& id) {
 
 // ---- A node's start ---------------------------------------------------------------------
 
-inline std::string read_small(const std::string& path) {
-  std::ifstream f(path);
+// Its first line; nullopt: there is no such file. Any other failure throws.
+inline std::optional<std::string> read_small(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0 && errno == ENOENT) return std::nullopt;
   std::string s;
-  std::getline(f, s);
-  return s;
+  char b[4096];
+  ssize_t n = fd < 0 ? -1 : 0;
+  while (fd >= 0 && ((n = ::read(fd, b, sizeof(b))) > 0 || (n < 0 && errno == EINTR))) {
+    if (n > 0) s.append(b, static_cast<std::size_t>(n));
+  }
+  const int err = errno;
+  if (fd >= 0) ::close(fd);
+  if (n < 0) throw std::runtime_error("cannot read " + path + ": " + std::strerror(err));
+  return s.substr(0, s.find('\n'));
 }
 
-// Written whole and synced, then renamed into place.
+// Written whole and synced, then renamed into place. True: it is there after a power cut too.
 inline bool write_synced(const std::string& path, const std::string& text) {
   const std::string tmp = path + ".tmp";
   int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
@@ -201,16 +214,39 @@ inline bool write_synced(const std::string& path, const std::string& text) {
   ::close(fd);
   if (!ok || ::rename(tmp.c_str(), path.c_str()) != 0) return false;
   const std::string dir = path.substr(0, path.rfind('/'));
-  int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (dfd >= 0) {
-    ::fsync(dfd);
-    ::close(dfd);
+  fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool synced = ::fsync(fd) == 0;
+  ::close(fd);
+  return synced;
+}
+
+// What the data directory says: whether it names this node (throws if
+// another), and the map kept there.
+struct Kept {
+  bool named = false;
+  std::optional<Placement> map;
+};
+inline Kept kept(const std::string& data_dir, u32 node_id) {
+  Kept k;
+  if (const auto had = read_small(data_dir + "/node")) {
+    if (*had != std::to_string(node_id)) throw std::runtime_error("this data directory belongs to node " + *had);
+    k.named = true;
   }
-  return true;
+  const std::string map_path = data_dir + "/placement";
+  if (const auto s = read_small(map_path)) {
+    k.map = Placement::decode(*s);
+    if (!k.map) throw std::runtime_error("the stored placement map is malformed: " + map_path);
+  }
+  return k;
+}
+inline void keep(const std::string& path, const std::string& text) {
+  if (!write_synced(path, text)) throw std::runtime_error("cannot write " + path);
 }
 
 struct NodeSetup {
   Placement placement;
+  u32 node = 0;
   u16 group = 0, member = 0;
   bool stored = false;  // the control plane did not answer: the map kept on disk
 };
@@ -222,23 +258,25 @@ struct NodeSetup {
 // what a node serves (docs/MIGRATION.md, docs/MIGRATION_FAIL_CLOSED.md); a
 // directory that was last a standby does not start on the stored map at
 // all (the start barrier, in Engine::start). False, with `why`, if the node may not start.
+// The directory is locked meanwhile: a server that runs there keeps its map.
 inline bool resolve(const Members& ms, const std::string& data_dir, u32 node_id, int wait_ms, NodeSetup& out,
                     std::string& why) {
   ::mkdir(data_dir.c_str(), 0755);
-  const std::string node_path = data_dir + "/node", map_path = data_dir + "/placement";
-  const std::string had = read_small(node_path);
-  if (!had.empty() && had != std::to_string(node_id)) {
-    why = "this data directory belongs to node " + had;
+  struct Lock {
+    int fd = -1;
+    ~Lock() {
+      if (fd >= 0) ::close(fd);
+    }
+  } lock;
+  Kept had;
+  try {
+    lock.fd = lock_data_dir(data_dir);
+    had = kept(data_dir, node_id);
+  } catch (const std::exception& e) {
+    why = e.what();
     return false;
   }
-  std::optional<Placement> stored;
-  if (const std::string s = read_small(map_path); !s.empty()) {
-    stored = Placement::decode(s);
-    if (!stored) {
-      why = "the stored placement map is malformed: " + map_path;
-      return false;
-    }
-  }
+  const std::optional<Placement>& stored = had.map;
   Placement p;
   Got got = Got::UNREACHABLE;
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
@@ -270,15 +308,15 @@ inline bool resolve(const Members& ms, const std::string& data_dir, u32 node_id,
     why = "node " + std::to_string(node_id) + " is in no group of the placement map";
     return false;
   }
-  if (!out.stored && !write_synced(map_path, p.encode())) {
-    why = "cannot write " + map_path;
-    return false;
-  }
-  if (had.empty() && !write_synced(node_path, std::to_string(node_id))) {
-    why = "cannot write " + node_path;
+  try {
+    if (!out.stored) keep(data_dir + "/placement", p.encode());
+    if (!had.named) keep(data_dir + "/node", std::to_string(node_id));
+  } catch (const std::exception& e) {
+    why = e.what();
     return false;
   }
   out.placement = std::move(p);
+  out.node = node_id;
   return true;
 }
 
@@ -300,22 +338,50 @@ inline void apply(const NodeSetup& s, const Members& ms, Engine::Config& c) {
     const ha::Caller tag("lease_blocks");
     return take_leases(ms, want, lo, hi, authority);
   };
-  auto stored = std::make_shared<std::atomic<u64>>(s.placement.epoch);
-  const std::string path = c.data_dir + "/placement";
+  const std::string dir = c.data_dir;
+  // Another server may have run there since `resolve`, and --rejoin may have moved the directory away.
+  c.locked = [dir, node_id = s.node, mine = s.placement] {
+    const Kept k = kept(dir, node_id);
+    if (k.map && (k.map->cluster_id != mine.cluster_id || k.map->epoch > mine.epoch)) {
+      throw std::runtime_error("another server kept another map in this data directory meanwhile");
+    }
+    if (!k.map) keep(dir + "/placement", mine.encode());
+    if (!k.named) keep(dir + "/node", std::to_string(node_id));
+  };
+  // A node goes only by a map that it kept: else a start without the control
+  // plane would go back behind what it served by. Written as read: a v2
+  // placement stays v2 with its arrivals. A majority read may be behind one
+  // this node had: only a newer one is kept.
+  struct Newest {
+    std::mutex mu;
+    u64 epoch, failed = 0;
+  };
+  auto newest = std::make_shared<Newest>();
+  newest->epoch = s.placement.epoch;
+  const auto take = [newest, path = dir + "/placement"](const Placement& p) {
+    std::lock_guard<std::mutex> g(newest->mu);
+    if (p.epoch <= newest->epoch) return true;
+    if (!write_synced(path, p.encode())) {
+      if (newest->failed != p.epoch) {
+        std::fprintf(stderr, "control: cannot write %s: placement epoch %llu is not adopted\n", path.c_str(),
+                     static_cast<unsigned long long>(p.epoch));
+      }
+      newest->failed = p.epoch;
+      return false;
+    }
+    newest->epoch = p.epoch;
+    return true;
+  };
   const Uuid cluster = s.placement.cluster_id;
-  c.placement_fetch = [ms, stored, path, cluster](Placement& out) {
+  c.placement_fetch = [ms, take, cluster](Placement& out) {
     const ha::Caller tag("placement_fetch");
     Placement p;
     std::string why;
-    if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
-    // A majority read may be behind one this node had: keep only newer.
-    // Written as read: a v2 placement stays v2 with its arrivals.
-    u64 cur = stored->load();
-    if (p.epoch > cur && write_synced(path, p.encode())) stored->compare_exchange_strong(cur, p.epoch);
+    if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster || !take(p)) return false;
     out = std::move(p);
     return true;
   };
-  c.placement_sync = [ms, stored, path, cluster](Placement& out) {
+  c.placement_sync = [ms, take, cluster](Placement& out) {
     const ha::Caller tag("placement_sync");
     u64 version = 0;
     Placement p;
@@ -328,8 +394,7 @@ inline void apply(const NodeSetup& s, const Members& ms, Engine::Config& c) {
       std::fprintf(stderr, "control: the control plane serves another cluster\n");
       return false;
     }
-    u64 cur = stored->load();
-    if (p.epoch > cur && write_synced(path, p.encode())) stored->compare_exchange_strong(cur, p.epoch);
+    if (!take(p)) return false;
     out = std::move(p);
     return true;
   };

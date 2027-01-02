@@ -167,6 +167,20 @@ Status Shard::refuse_unserved(u16 slot, RunOut& out) {
   return out.r.status;
 }
 
+// No slot to create an object in. Another shard may have one; else this group
+// will, if a slot of its own is not served yet, or another group has.
+void Shard::refuse_no_slot(RunOut& out) {
+  u16 own = 0;
+  for (u32 s = kSlots; s-- > 0;) {
+    if (serving(static_cast<u16>(s))) {
+      out.r.status = Status::E_NOT_OWNER;
+      return;
+    }
+    if (!foreign_slot(static_cast<u16>(s))) own = static_cast<u16>(s);
+  }
+  refuse_unserved(own, out);
+}
+
 void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& opts,
                     Completion done, void* ctx) {
   // A standby with reads on serves READ ops (checked where they run).
@@ -382,7 +396,20 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
   } else {
     // A sequenced create runs here, where its sequence is kept. Clustered,
     // only IDs in slots this node serves (docs/CLUSTER.md, docs/MIGRATION.md).
-    while (((mint_local_ || !opts.session.is_null()) && owner_of(id) != id_) || !serving(slot_of(id))) id = minter_.next();
+    const bool seq = !opts.session.is_null();
+    const auto here = [&](u16 s) { return slots_.owner[s] == id_ && serving(s); };
+    if (!((seq || mint_local_) && mint(here, id)) && (seq || !mint([&](u16 s) { return serving(s); }, id))) {
+      RunOut out;
+      out.create = true;
+      if (seq && !authorized()) {
+        out.r.status = Status::E_STALE;
+      } else if (seq && replay_if_seen(opts, out)) {
+        (void)admit_answer_wait(out);
+      } else {
+        refuse_no_slot(out);
+      }
+      return complete_local(out, done, ctx);
+    }
   }
   u16 owner = owner_of(id);
   if (!opts.session.is_null() && owner != id_) {
@@ -1309,8 +1336,7 @@ void Shard::open_session(Completion done, void* ctx) {
   if (!admit(record_size(sizeof(SessionV1)), sizeof(Waiter), out)) return complete_local(out, done, ctx);
   out.waiter_reserved = true;
   const TypeDescriptor* t = registry().type(kSessionTypeId);
-  ObjectID sid = minter_.next();
-  while (owner_of(sid) != id_ || foreign(sid)) sid = minter_.next();
+  ObjectID sid = own_id();
   std::size_t bytes = sizeof(ObjectHeader) + sizeof(SessionV1);
   auto* s = static_cast<ObjectHeader*>(alloc_.alloc(bytes, kObjectAlign));
   if (s == nullptr) {
@@ -3929,8 +3955,7 @@ u64 Shard::write_slot_state(u16 slot, const SlotStateV1& st) {
   RecType type = RecType::UPDATE;
   if (o == nullptr) {
     const TypeDescriptor* t = registry().type(kSlotStateTypeId);
-    ObjectID sid = minter_.next();
-    while (owner_of(sid) != id_ || foreign(sid)) sid = minter_.next();
+    const ObjectID sid = own_id();
     const std::size_t bytes = sizeof(ObjectHeader) + sizeof(SlotStateV1);
     o = static_cast<ObjectHeader*>(alloc_.alloc(bytes, kObjectAlign));
     if (o == nullptr) {

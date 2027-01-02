@@ -534,6 +534,8 @@ class Engine {
     // now refuses the start before anything is written.
     bool expect_fresh = false;
     u32 restart_probe_ms = 2000;
+    // Runs once start() holds the data directory's lock; throws to refuse.
+    std::function<void()> locked;
     // Placement refresh (docs/MIGRATION.md): returns the control plane's
     // latest placement (and keeps it where the node starts from next
     // time). Asked every placement_poll_ms, and at once when a newer epoch
