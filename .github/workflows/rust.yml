@@ -21,6 +21,7 @@ concurrency:
 jobs:
   test:
     name: rust core
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -72,6 +73,7 @@ jobs:
 
   differential:
     name: rust and C++ side by side
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -97,6 +99,7 @@ jobs:
 
   process:
     name: rust process tests${{ matrix.tls && ' in TLS mode' || '' }}
+    if: ${{ !inputs.hours }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +136,7 @@ jobs:
 
   pair:
     name: rust and C++ as a pair
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -204,6 +208,7 @@ jobs:
 
   ring-loom:
     name: ring under every interleaving (loom, test only)
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -216,6 +221,7 @@ jobs:
 
   durability:
     name: rust shard under dm-log-writes
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -270,7 +276,7 @@ jobs:
 
   bench:
     name: rust vs C++ benchmark (on demand)
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.hours
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
