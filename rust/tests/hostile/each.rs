@@ -2,7 +2,9 @@
 
 #![allow(dead_code)]
 
+use std::any::Any;
 use std::fs;
+use std::io::{Write, stderr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread;
@@ -19,35 +21,46 @@ fn inputs() -> u64 {
     std::env::var("SNC_INPUTS").map_or(20_000, |n| n.parse().unwrap())
 }
 
+/// Ends the process, and with it the other workers. The harness would keep what `eprintln` says to itself.
+fn failed(what: &str, why: &(dyn Any + Send)) -> ! {
+    let why = why.downcast_ref::<String>().map(String::as_str).or(why.downcast_ref::<&str>().copied());
+    let name = thread::current().name().unwrap_or_default().to_string();
+    let _ = writeln!(stderr(), "{name}: {what} of seed {}: {}", seed(), why.unwrap_or_default());
+    std::process::exit(1);
+}
+
 /// Calls `f` of each worker's own `make(worker)` for every input, with a source of chance that only its number and the
 /// seed decide.
 pub fn each<W>(make: impl Fn(u64) -> W + Sync, f: impl Fn(&mut W, u64, &mut Rng) + Sync) {
     let workers = thread::available_parallelism().map_or(1, |n| n.get() as u64);
     let began: Vec<_> = (0..workers).map(|_| AtomicU64::new(u64::MAX)).collect();
     let (t0, n, left) = (Instant::now(), inputs(), AtomicU64::new(workers));
+    let test = thread::current().name().unwrap_or_default().to_string();
     thread::scope(|t| {
         for w in 0..workers {
             let (make, f, began, left) = (&make, &f, &began[w as usize], &left);
-            t.spawn(move || {
-                let mut own = catch_unwind(AssertUnwindSafe(|| make(w))).unwrap_or_else(|_| std::process::exit(1));
-                for i in (w..n).step_by(workers as usize) {
-                    began.store(t0.elapsed().as_millis() as u64, Relaxed);
-                    let mut rng = Rng(Rng(seed() ^ i.wrapping_mul(0x9E37_79B9)).next());
-                    if catch_unwind(AssertUnwindSafe(|| f(&mut own, i, &mut rng))).is_err() {
-                        eprintln!("input {i} of seed {}", seed());
-                        std::process::exit(1);
+            thread::Builder::new()
+                .name(test.clone())
+                .spawn_scoped(t, move || {
+                    let mut own =
+                        catch_unwind(AssertUnwindSafe(|| make(w))).unwrap_or_else(|e| failed("the start", &*e));
+                    for i in (w..n).step_by(workers as usize) {
+                        began.store(t0.elapsed().as_millis() as u64, Relaxed);
+                        let mut rng = Rng(Rng(seed() ^ i.wrapping_mul(0x9E37_79B9)).next());
+                        if let Err(e) = catch_unwind(AssertUnwindSafe(|| f(&mut own, i, &mut rng))) {
+                            failed(&format!("input {i}"), &*e);
+                        }
                     }
-                }
-                began.store(u64::MAX, Relaxed);
-                left.fetch_sub(1, Relaxed);
-            });
+                    began.store(u64::MAX, Relaxed);
+                    left.fetch_sub(1, Relaxed);
+                })
+                .unwrap();
         }
         while left.load(Relaxed) > 0 {
             thread::sleep(Duration::from_millis(5));
             let now = t0.elapsed().as_millis() as u64;
             if let Some(w) = began.iter().position(|b| now > b.load(Relaxed).saturating_add(LIMIT.as_millis() as u64)) {
-                eprintln!("worker {w} of {workers}, seed {}: an input took more than {LIMIT:?}", seed());
-                std::process::exit(1);
+                failed(&format!("worker {w} of {workers}"), &format!("an input took more than {LIMIT:?}"));
             }
         }
     });
