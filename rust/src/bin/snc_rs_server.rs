@@ -27,6 +27,9 @@ mod admin;
 mod audit;
 #[path = "snc_rs_server/control.rs"]
 mod control;
+#[cfg(test)]
+#[path = "../../tests/hostile/each.rs"]
+mod each;
 #[path = "snc_rs_server/flags.rs"]
 mod flags;
 #[path = "snc_rs_server/gauges.rs"]
@@ -35,6 +38,9 @@ mod gauges;
 mod moves;
 #[path = "snc_rs_server/plane.rs"]
 mod plane;
+#[cfg(test)]
+#[path = "../../tests/common/rng.rs"]
+mod rng;
 #[path = "snc_rs_server/start.rs"]
 mod start;
 #[path = "snc_rs_server/witnesses.rs"]

@@ -43,6 +43,12 @@ pub mod witness;
 pub mod xnode;
 mod xxh3;
 
+#[cfg(test)]
+#[path = "../tests/hostile/each.rs"]
+mod each;
+#[cfg(test)]
+#[path = "../tests/common/rng.rs"]
+mod rng;
 #[doc(hidden)]
 pub mod testdir;
 
@@ -83,6 +89,8 @@ pub use space::PLACEMENT_HOOK;
 pub use space::{Placement, Superblock, check_placement, random_uuid};
 #[doc(hidden)]
 pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, random_u64, set_backlog, wait_signal};
+#[doc(hidden)]
+pub use types::FollowUp;
 pub use types::Status;
 pub use types::{is_index, is_mutation, is_read};
 #[doc(hidden)]

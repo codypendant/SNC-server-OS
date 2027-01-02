@@ -10,6 +10,9 @@ on:
       hours:
         description: Gate 3 of docs/RUST_DEFAULT_PLAN.md instead of the tests, for this many minutes (300)
         default: ""
+      hostile:
+        description: Gate 4 instead of the tests, this many inputs to each reader (10000000)
+        default: ""
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ concurrency:
 jobs:
   test:
     name: rust core
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -73,7 +76,7 @@ jobs:
 
   differential:
     name: rust and C++ side by side
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -99,7 +102,7 @@ jobs:
 
   process:
     name: rust process tests${{ matrix.tls && ' in TLS mode' || '' }}
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +139,7 @@ jobs:
 
   pair:
     name: rust and C++ as a pair
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -206,9 +209,54 @@ jobs:
             hours/*.log
             hours/logs
 
+  hostile:
+    name: hostile input, ${{ matrix.reader }}
+    if: inputs.hostile != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - reader: files
+            tests: log::log superblock::superblock checkpoint::checkpoint placement::placement a_standby_gets_no_record
+          - reader: client, admin and witness
+            tests: client::client admin::admin witness::witness what_a_witness_says no_other_block_is_taken
+          - reader: replication
+            tests: replication::replication a_primary_takes_no_more
+          - reader: node links, seed requests and snc_ctl
+            tests: links::links exchange::exchange seed::seed_requests replies::replies a_move_goes_on_only
+          - { reader: seed 1 of 3, tests: "seed::seed_files", of: 3, part: 1 }
+          - { reader: seed 2 of 3, tests: "seed::seed_files", of: 3, part: 2 }
+          - { reader: seed 3 of 3, tests: "seed::seed_files", of: 3, part: 3 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo test --release --locked --lib --bins --test hostile --no-run
+      - name: Run
+        env:
+          INPUTS: ${{ inputs.hostile }}
+          TESTS: ${{ matrix.tests }}
+          OF: ${{ matrix.of || 1 }}
+          PART: ${{ matrix.part || 0 }}
+        run: |
+          set -o pipefail
+          export SNC_INPUTS=$(((INPUTS + OF - 1) / OF)) SNC_SEED=$((GITHUB_RUN_NUMBER * 10 + PART))
+          # What the readers themselves say of each input is left out.
+          tests/own_net.sh cargo test --release --locked --lib --bins --test hostile -- --nocapture --test-threads 1 $TESTS 2>&1 |
+            grep -av '^snc:\|^\[ ' | tee ../hostile.txt
+          test "$(grep -ac ' inputs in ' ../hostile.txt)" = "$(wc -w <<< "$TESTS")"
+
   ring-loom:
     name: ring under every interleaving (loom, test only)
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -221,7 +269,7 @@ jobs:
 
   durability:
     name: rust shard under dm-log-writes
-    if: ${{ !inputs.hours }}
+    if: ${{ !inputs.hours && !inputs.hostile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

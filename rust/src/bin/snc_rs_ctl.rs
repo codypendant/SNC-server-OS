@@ -12,8 +12,14 @@ use snc_core::{SLOTS, allowed_cpus, random_uuid};
 
 #[path = "snc_rs_ctl/driver.rs"]
 mod driver;
+#[cfg(test)]
+#[path = "../../tests/hostile/each.rs"]
+mod each;
 #[path = "snc_rs_ctl/offline.rs"]
 mod offline;
+#[cfg(test)]
+#[path = "../../tests/common/rng.rs"]
+mod rng;
 use driver::Driver;
 
 const USAGE: &str = "usage: snc_ctl --control HOST:PORT,... get | lease-authority
