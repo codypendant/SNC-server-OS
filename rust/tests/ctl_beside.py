@@ -231,7 +231,13 @@ def arguments():
             fake.log = []
             both.append((run(tool, args), [(who, masked(line)) for who, line in fake.log]))
         bad += differ(f"arguments {' '.join(args)[:200]}", both)
-    return bad, len(lines)
+    fake.log = []
+    for chunk in ("5x", "x", "", "-1", "+1", "2147483648"):  # C++ takes what it can read of it
+        rc, _, said = run(RS, [*c, "move", "--chunk", chunk, "1", "1"])
+        if rc != 2 or "usage" not in said or fake.log:
+            bad += 1
+            print(f"--chunk {chunk!r}: exit {rc}, {len(fake.log)} requests, {said[:200]}")
+    return bad, len(lines) + 6
 
 
 def offline():
