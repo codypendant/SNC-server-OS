@@ -18,6 +18,8 @@ import struct
 import sys
 import time
 
+from check import BASE
+
 MASK = 2**64 - 1
 NAMES = ["OK", "E_NOT_FOUND", "E_TYPE_MISMATCH", "E_UNKNOWN_OP", "E_BAD_ARGS", "E_VERSION_CONFLICT", "E_APP", "E_TOO_LARGE",
          "E_NO_MEMORY", "E_OVERLOADED", "E_SHUTTING_DOWN", "E_STANDBY", "E_STALE", "E_REPLAYED_OLD", "E_NOT_OWNER",
@@ -27,7 +29,8 @@ DEPOSIT, BALANCE, TRANSFER, ACCOUNT = 1003, 1006, 1008, 256
 SEQUENCED = REPLAYED = 4
 NOBODY = b"\0" * 16
 ELSEWHERE = ("E_STANDBY", "E_STALE", "E_FENCED", "E_SHUTTING_DOWN", "E_WRONG_NODE")
-DIGITS = 12  # operations of one account in one batch
+DIGITS = 7  # operations of one account in one batch
+START = 1 << 60  # the balance of a new account: 2**18 batches neither empty nor fill it
 ANSWER_S = 3
 GIVE_UP_S = 120
 
@@ -225,15 +228,16 @@ class Worker:
             except (Lost, OSError):
                 continue
             self.stats[said + (" again" if replayed else "")] = self.stats.get(said + (" again" if replayed else ""), 0) + 1
+            versions = {} if replayed else {source.hex(): version}  # a repeat is answered with the version of its time
             if said == "OK" and not again and self.r.random() < 0.1:
-                # As if that answer had been lost, sometimes with its connection.
+                # As if that answer had been lost, sometimes with its connection. The log has it all the same.
+                self.log("said", sent, now(), op, "done", versions)
                 if self.r.random() < 0.5:
                     self.groups[group].other()
                 continue
             if said == "OK":
                 self.total += 0 if target else amount
-                # A repeat is answered with the version of its time.
-                return self.log("said", sent, now(), op, "done", {} if replayed else {source.hex(): version})
+                return self.log("said", sent, now(), op, "done", versions)
             if said == "E_OVERLOADED" and replayed:  # done, and its answer is not ready
                 time.sleep(0.002)
                 continue
@@ -271,7 +275,7 @@ class Worker:
                 for a in (source, target) if target else (source,):
                     mine[a].remove(exponent)
                 self.ops += 1
-                self.run(f"{self.n}.{os.getpid()}.{self.ops}", source, target, 4**exponent)
+                self.run(f"{self.n}.{os.getpid()}.{self.ops}", source, target, BASE**exponent)
             if self.pause:
                 time.sleep(self.pause)
         self.settle()

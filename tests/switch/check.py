@@ -14,9 +14,11 @@ A log is one JSON list a line, in the order of the line's last time (ns of one c
   ["owner",  t, epoch, slot, group]                           what the placement says
   ["reached", t, WHAT]                                        a takeover, a finished move, a fault: progress
 
-An amount is a power of four that no other operation of the account's batch has, so each digit of the balance to the base of
-four says how often that operation ran. The version says how many ran in all, but for an account that had transfers: their
-receipts raise it too, and a repeated one does so again (AFR-G-57: by one for each record), so there it is a lower bound.
+An amount is a power of BASE that no other operation of the account's batch has, so each digit of the balance to that base
+says how often that operation ran. An operation that ran BASE times or more would look like another one; but each run raises
+the version, so if that rose by less, none did. The version says how many ran in all, but for an account that had transfers:
+their receipts raise it too, and a repeated one does so again (AFR-G-57: by one for each record), so there it is an upper
+bound.
 
 Ends with "passed", "FAILED" and why, or "not decided" and why (exit 0, 1, 2).
 Usage: check.py [--need WHAT=N,...] LOG...
@@ -27,6 +29,7 @@ import json
 import sys
 from collections import Counter
 
+BASE = 64
 LATE = 120 * 10**9  # no request of a client is open for as long
 
 
@@ -83,9 +86,9 @@ class Checker:
         self.ops[op] = [amounts, "unknown", {}]
         self.transfers.update(amounts if len(amounts) > 1 else ())
         for account, amount in amounts.items():
-            exponent = (abs(amount).bit_length() - 1) // 2
-            if abs(amount) != 4**exponent:
-                self.undecided.append(f"operation {op}: {amount} is no power of four")
+            exponent = (abs(amount).bit_length() - 1) // (BASE.bit_length() - 1)
+            if abs(amount) != BASE**exponent:
+                self.undecided.append(f"operation {op}: {amount} is no power of {BASE}")
             elif account not in self.start:
                 self.undecided.append(f"account {account} has operations before its first read")
             elif (other := self.batch[account].setdefault(exponent, op)) != op:
@@ -115,10 +118,10 @@ class Checker:
         for exponent, op in sorted(self.batch[account].items()):
             amounts, said, times = self.ops[op]
             sign = 1 if amounts[account] > 0 else -1
-            n = sign * rest // 4**exponent % 4 if rest % 4**exponent == 0 else None
+            n = sign * rest // BASE**exponent % BASE if rest % BASE**exponent == 0 else None
             if n is None:
                 break
-            rest -= sign * n * 4**exponent
+            rest -= sign * n * BASE**exponent
             ran, times[account] = ran + n, n
             if n > 1 or (said == "done" and n != 1) or (said == "refused" and n != 0):
                 self.fail(f"account {account}: operation {op} ({said}) ran {n} times")
@@ -131,8 +134,11 @@ class Checker:
         if rest:
             self.fail(f"account {account}: its balance went from {before[0]} to {balance}, and {rest} is from no "
                       "operation")
-        elif version - before[1] < ran or version - before[1] > ran and account not in self.transfers:
+        elif (more := version - before[1] - ran) < 0 or more and account not in self.transfers:
             self.fail(f"account {account}: {ran} operations ran, and its version went from {before[1]} to {version}")
+        elif more >= BASE - 1:
+            self.undecided.append(f"account {account}: its version rose by {more} more than its {ran} operations, so one may "
+                                  f"have run {BASE} times more")
 
     def served(self, sent, answered, account, slot, group, node, term, epoch, version):
         self.count["served"] += 1

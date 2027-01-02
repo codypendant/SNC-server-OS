@@ -126,7 +126,8 @@ fn one_move(mut d: Driver, mut args: &[&str]) {
         && rest.len() >= 2
     {
         if *flag == "--chunk" {
-            d.chunk = value.parse().unwrap_or(1).max(1);
+            let Some(n) = number(value, i32::MAX as u64) else { usage() };
+            d.chunk = n.max(1) as usize;
         } else {
             d.stop_after = Some(value.to_string());
         }

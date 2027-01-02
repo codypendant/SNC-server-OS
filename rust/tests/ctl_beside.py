@@ -4,6 +4,7 @@ the same requests in the same order, and the same files. Random UUIDs and the lo
 
   arguments  good and bad command lines
   offline    witness-state, refound-state and high-water, on good, damaged and missing files
+  durable    what a node may say of a record's durability
   driver     moves, aborts and backfills against witnesses and nodes played by this script, which now and then refuse,
              stay silent or say something odd. Its choices come from the seed, so both tools meet the same ones.
 
@@ -138,7 +139,7 @@ class Play:
         if what == "STATES":
             n = self.r.randint(0, 12)
             one = lambda: (f"{self.r.randint(0, 14)}:{self.r.choice([1, 1, 1, 2, 3])}:{self.r.choice([0, 0, 0, 1])}:"
-                           f"{self.r.randint(0, 4):x}:{self.r.choice([0, 1, 1, 1, 9])}:{self.r.choice([1, 1, 1, 0])}")
+                           f"{self.r.randint(0, 4):x}:{self.r.choice([0, 1, 1, 1, 9])}:{self.r.choice([1] * 30 + [0] * 9 + ['00', 'x', ''])}")
             return " ".join([f"STATES {n}", *(one() for _ in range(n))])
         return "OK 1"
 
@@ -169,6 +170,30 @@ def scenario(seed):
         # The next one's first answer must not race with the last one's request.
         both.append((said, fake.log, play.version, play.map))
     return seed, plan, both
+
+
+def durable():
+    """Only a record that its owner calls durable is an arrival, and a word that is no number calls it nothing."""
+    fake, kept = Fake(), []
+    fake.answer = lambda who, line: kept.append(line) or "OK"
+    run(TOOLS[0], ["--control", fake.control, "init", "--nodes", fake.nodes, "--groups", "1:1/1/2+2/1/2,1:3/1/2+4/1/2"])
+    bad, words = 0, ("1", "01", "0", "00", "x", "", "-", "true")
+    for word in words:
+        both = []
+        for tool in TOOLS:
+            play = Play(0, kept[0].split(" ", 2)[2])
+            play.trouble = 0
+            states = lambda who: f"STATES 1 7:1:0:5:1:{word}" if who < 5 else "STATES 0"
+            fake.log = []
+            fake.answer = lambda who, line: states(who) if line == "MOVE STATES" else play(who, line)
+            said = run(tool, ["--control", fake.control, "--placement-v2", "placement", "backfill"])
+            both.append((said, fake.log, play.map))
+        bad += differ(f"durable {word!r}", both)
+        changed = any("PLACEMENT CAS" in line for _, line in both[1][1])
+        if changed != (word in ("1", "01")):
+            bad += 1
+            print(f"durable {word!r}: {'a' if changed else 'no'} change of the placement: {both[1][0]}")
+    return bad, len(words)
 
 
 def arguments():
@@ -206,7 +231,13 @@ def arguments():
             fake.log = []
             both.append((run(tool, args), [(who, masked(line)) for who, line in fake.log]))
         bad += differ(f"arguments {' '.join(args)[:200]}", both)
-    return bad, len(lines)
+    fake.log = []
+    for chunk in ("5x", "x", "", "-1", "+1", "2147483648"):  # C++ takes what it can read of it
+        rc, _, said = run(RS, [*c, "move", "--chunk", chunk, "1", "1"])
+        if rc != 2 or "usage" not in said or fake.log:
+            bad += 1
+            print(f"--chunk {chunk!r}: exit {rc}, {len(fake.log)} requests, {said[:200]}")
+    return bad, len(lines) + 6
 
 
 def offline():
@@ -360,7 +391,7 @@ def differ(what, both):
 def main():
     try:
         bad = 0
-        for name, part in (("arguments", arguments), ("offline", offline)) if FIRST == 1 else ():
+        for name, part in (("arguments", arguments), ("offline", offline), ("durable", durable)) if FIRST == 1 else ():
             b, n = part()
             print(f"{name}: {n} calls, {b} differ", flush=True)
             bad += b

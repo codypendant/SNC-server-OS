@@ -211,7 +211,9 @@ struct Thread {
   std::vector<u32> free_slots;
   u64 load_target = 0, load_next = 0;
   std::vector<u64> load_num;    // per slot: the account number being created
-  std::vector<u64> load_retry;  // numbers refused with E_OVERLOADED, to resend
+  std::vector<u64> load_retry;  // numbers refused with E_OVERLOADED or E_STALE, to resend
+  u64 stale_since = 0;          // the last answer to a create that was not E_STALE
+  Status load_error = Status::OK;
   std::string error;
 };
 
@@ -225,20 +227,27 @@ void pin(int cpu) {
   }
 }
 
+constexpr u64 kStaleNs = 5'000'000'000;  // a load goes on through a lapse of the primary's lease this long
+
 void on_load(void* ctx, const wire::RespHeader& h, ByteView) {
   auto* t = static_cast<Thread*>(ctx);
   --t->outstanding;
   t->free_slots.push_back(static_cast<u32>(h.req_id));
-  if (h.status == static_cast<u16>(Status::OK)) {
+  const auto st = static_cast<Status>(h.status);
+  const u64 now = now_ns();
+  if (st != Status::E_STALE) t->stale_since = now;
+  if (st == Status::OK) {
     t->created.push_back(h.id);
     if (!t->sh->args.ack_log.empty()) t->acks.push_back({h.id, {}, 0, now_ns(), 'c'});
-  } else if (h.status == static_cast<u16>(Status::E_OVERLOADED)) {
+  } else if (st == Status::E_OVERLOADED || (st == Status::E_STALE && now - t->stale_since < kStaleNs)) {
     ++t->overloaded;
+    // Nothing was created (E_STALE: the primary has no lease at the moment).
     // Resend this same account number, so every email user<i>.<n> with
     // n < load_target exists exactly once (INDEX lookups rely on it).
     t->load_retry.push_back(t->load_num[h.req_id]);
   } else {
     ++t->errors;
+    t->load_error = st;
   }
 }
 
@@ -371,6 +380,7 @@ void on_run(void* ctx, const wire::RespHeader& h, ByteView body) {
 bool load(Thread& t) {
   u16 n = t.client.shard_count();
   u64 seq = 0;
+  t.stale_since = now_ns();
   while (t.load_next < t.load_target || !t.load_retry.empty() || t.outstanding > 0) {
     while ((t.load_next < t.load_target || !t.load_retry.empty()) && !t.free_slots.empty()) {
       u32 slot = t.free_slots.back();
@@ -968,6 +978,7 @@ int main(int argc, char** argv) {
     for (auto& th : ts) th.join();
     for (auto& t : threads) {
       if (!t.error.empty()) std::fprintf(stderr, "thread %u: %s\n", t.index, t.error.c_str());
+      if (t.load_error != Status::OK) std::fprintf(stderr, "thread %u: a create got %s\n", t.index, status_name(t.load_error));
     }
     std::fprintf(stderr, "load failed (%llu create errors)\n", (unsigned long long)load_errors);
     return 1;
