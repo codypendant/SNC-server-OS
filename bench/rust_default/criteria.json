@@ -1,0 +1,129 @@
+{
+ "for": "the R640: Xeon Gold 6150 x2, node 0 = even CPUs, SMT off in use (docs/R640_TOPOLOGY.md); PROPOSED until frozen",
+ "setups": [
+  "single",
+  "pair",
+  "pair-tls"
+ ],
+ "mixes": {
+  "deposit": "read=0,deposit=100,transfer=0,index=0",
+  "half-read": "read=50,deposit=50,transfer=0,index=0",
+  "transfer": "read=0,deposit=0,transfer=100,index=0"
+ },
+ "sizes": {
+  "single one": {
+   "shards": 1,
+   "primary": {
+    "shards": "0",
+    "all": "0,2,4"
+   },
+   "witnesses": {
+    "all": "33,35"
+   },
+   "bench": {
+    "threads": 4,
+    "cpus": "20,22,24,26"
+   },
+   "under_way": {
+    "few": 1,
+    "many": 256
+   }
+  },
+  "single all": {
+   "shards": 16,
+   "primary": {
+    "shards": "0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30",
+    "all": "0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34"
+   },
+   "witnesses": {
+    "all": "33,35"
+   },
+   "bench": {
+    "threads": 16,
+    "cpus": "1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31"
+   },
+   "under_way": {
+    "few": 1,
+    "many": 256
+   }
+  },
+  "pair one": {
+   "shards": 1,
+   "primary": {
+    "shards": "0",
+    "all": "0,2,4"
+   },
+   "standby": {
+    "shards": "8",
+    "all": "8,10,12"
+   },
+   "witnesses": {
+    "all": "33,35"
+   },
+   "bench": {
+    "threads": 4,
+    "cpus": "20,22,24,26"
+   },
+   "under_way": {
+    "few": 1,
+    "many": 256
+   }
+  },
+  "pair all": {
+   "shards": 8,
+   "primary": {
+    "shards": "0,2,4,6,8,10,12,14",
+    "all": "0,2,4,6,8,10,12,14,32"
+   },
+   "standby": {
+    "shards": "16,18,20,22,24,26,28,30",
+    "all": "16,18,20,22,24,26,28,30,34"
+   },
+   "witnesses": {
+    "all": "33,35"
+   },
+   "bench": {
+    "threads": 16,
+    "cpus": "1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31"
+   },
+   "under_way": {
+    "few": 1,
+    "many": 256
+   }
+  }
+ },
+ "reps": 5,
+ "reps_tmpfs": 1,
+ "seconds": 10,
+ "warmup": 2,
+ "checkpoint_s": 5,
+ "samples": 10000,
+ "objects": 100000,
+ "million": 1000000,
+ "restart_s": 10,
+ "move_objects": 100000,
+ "cv": {
+  "speed": 0.05,
+  "p99": 0.1,
+  "restart": 0.1,
+  "memory": 0.05,
+  "move": 0.1
+ },
+ "limits": {
+  "speed": {
+   "least": 0.9
+  },
+  "p99": {
+   "most": 1.25
+  },
+  "restart": {
+   "most": 1.25
+  },
+  "memory": {
+   "most": 1.1
+  },
+  "move": {
+   "most": 1.25
+  }
+ }
+}

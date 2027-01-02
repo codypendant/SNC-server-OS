@@ -18,3 +18,7 @@ webpki = { package = "rustls-webpki", version = "0.103", default-features = fals
 [lints.rust]
 # rust/loom compiles src/ring with this cfg.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
