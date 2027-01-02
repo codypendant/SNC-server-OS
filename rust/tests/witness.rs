@@ -2,7 +2,7 @@
 //! --release --test witness -- --ignored`. Seeds: SNC_SEED.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use snc_core::testdir::{TestDir, free_ports};
 use snc_core::witness::net::{ask, read_line, write_line};
+use snc_core::witness::{Line, paxos::Node};
 
 #[path = "common/mod.rs"]
 mod common;
@@ -813,4 +814,46 @@ fn placement_requests_answer_alike() {
         let mut silent = TcpStream::connect(w.at).unwrap().into();
         assert_eq!(read_line(&mut silent, TIMEOUT).unwrap(), b"NO bad request", "a request that never comes");
     }
+}
+
+/// A change built on a value that another of its own proposals is about to replace would be refused.
+#[test]
+fn a_witness_makes_one_proposal_at_a_time() {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let SocketAddr::V4(at) = port.local_addr().unwrap() else { panic!() };
+    let dir = TestDir::new("wit-one");
+    std::fs::create_dir_all(dir.path()).unwrap();
+    std::fs::write(dir.path().join("state"), "").unwrap();
+    let node = Arc::new(Node::open(dir.path().join("state"), vec![at], 0, "ha/0").unwrap());
+    let acceptor = Arc::clone(&node);
+    thread::spawn(move || {
+        for mut c in port.incoming().map(|c| c.unwrap().into()) {
+            let text = read_line(&mut c, TIMEOUT).unwrap();
+            let mut line = Line(&text);
+            let verb = line.word().unwrap();
+            write_line(&mut c, &acceptor.handle(verb, line).unwrap()).unwrap();
+        }
+    });
+    let inside = AtomicU64::new(0);
+    thread::scope(|s| {
+        for n in 0..4 {
+            let (node, inside) = (&node, &inside);
+            s.spawn(move || {
+                for i in 0..5 {
+                    let version = node.propose(
+                        format!("debug/{}", i % 2).as_bytes(),
+                        |_| {
+                            assert_eq!(inside.fetch_add(1, SeqCst), 0, "two proposals at once");
+                            thread::sleep(Duration::from_millis(10));
+                            inside.fetch_sub(1, SeqCst);
+                            Ok(format!("{n}.{i}").into_bytes())
+                        },
+                        true,
+                    );
+                    version.unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!([0, 1].map(|m| node.chosen(format!("debug/{m}").as_bytes()).version), [12, 8]);
 }

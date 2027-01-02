@@ -607,10 +607,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Opti
     }
     node::write_fence(dir, cfg.io_fence_adopt)?;
     node::write_role(dir, cfg.standby)?;
-    fs::create_dir(dir.join("wal"))?;
-    fs::create_dir(wal::stream_dir(dir, 0))?;
-    wal::sync_dir(&dir.join("wal"))?;
-    wal::sync_dir(dir)?;
+    wal::make_dirs(&wal::stream_dir(dir, 0))?;
     if let Some(parent) = dir.parent() {
         wal::sync_dir(parent)?;
     }
@@ -641,10 +638,9 @@ fn first_checkpoint(
 ) -> Result<(), OpenError> {
     space::restore(dir)?;
     for s in 0..shards {
-        fs::create_dir_all(wal::stream_dir(dir, s))?;
+        wal::make_dirs(&wal::stream_dir(dir, s))?;
         wal::new_segment(dir, s, &sb.uuid, 1, cfg.segment_bytes)?;
     }
-    wal::sync_dir(&dir.join("wal"))?;
     Ok(ckpt::first(dir, sb, shards, lock)?)
 }
 
@@ -2175,14 +2171,18 @@ impl Shard {
         self.home.as_ref()
     }
 
-    /// A newer map: which slots this node serves from now on, and where its follow-ups go.
+    /// A newer map: which slots this node serves from now on, and where its follow-ups go. `map_changed`, once every shard
+    /// of the node has it.
     pub fn set_map(&mut self, map: Arc<Map>) {
         self.progress.epoch.store(map.epoch, Relaxed);
         self.home.iter_mut().for_each(|h| h.map = map.clone());
         self.abroad.links().into_iter().for_each(|l| l.set_epoch(map.epoch));
         self.judge_map();
         self.follow_ups.set_map(&map);
-        // What went by the old map may have found nobody.
+    }
+
+    /// What went by the old map may have found nobody, so it is sent again.
+    pub fn map_changed(&mut self) {
         if !self.standby && !self.fenced() {
             self.resume_all();
         }

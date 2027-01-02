@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,7 +13,9 @@ use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::cluster::{Arrival, Home, Map, parse};
 use snc_core::testdir::{TestDir, free_ports, leases};
-use snc_core::{Chain, Config, ExecOptions, Image, Limits, ObjectId, Pending, Seq, Shard, Status, Step};
+use snc_core::{
+    Chain, Config, ExecOptions, Image, Limits, ObjectId, Pending, Seq, Shard, Status, Step, Team, adopt_map,
+};
 
 const SLOTS: [u16; 2] = [7, 4000];
 
@@ -181,6 +184,7 @@ impl World {
         let map = self.maps[map].clone();
         if map.epoch > self.epoch(n) {
             self.shard(n).set_map(map);
+            self.shard(n).map_changed();
         }
     }
 
@@ -961,4 +965,50 @@ fn a_create_waits_while_the_only_slot_is_sealed() {
     assert_eq!(ask(&mut t, 2), [0, 1].map(|_| (Status::Migrating, true, to_1.clone())));
     t.a().unseal(SLOT, 5).unwrap();
     assert!(ask(&mut t, 2).iter().all(|r| r.0 == Status::Ok && r.1));
+}
+
+/// Its shards do one after another what they are told together.
+struct InTurn(RefCell<Vec<Shard>>);
+
+fn goes_by(s: &Shard) -> u64 {
+    s.home().unwrap().map.epoch
+}
+
+impl InTurn {
+    fn resumed(&self) -> Vec<u64> {
+        self.0.borrow().iter().map(|s| s.stats().resume_triggers).collect()
+    }
+}
+
+impl Team for InTurn {
+    fn each<R: Send + 'static>(&self, f: impl Fn(&mut Shard) -> R + Clone + Send + 'static) -> Vec<R> {
+        let before = self.resumed();
+        let one = |n: usize| {
+            let r = f(&mut self.0.borrow_mut()[n]);
+            let all = self.0.borrow();
+            let same = all.iter().all(|s| goes_by(s) == goes_by(&all[0]));
+            drop(all);
+            assert!(same || self.resumed() == before, "shard {n} sends again while another goes by an older map");
+            r
+        };
+        (0..before.len()).map(one).collect()
+    }
+}
+
+/// AFR-G-38.
+#[test]
+fn no_shard_sends_again_by_a_map_that_another_lacks() {
+    let dir = TestDir::new("moves-team");
+    let groups = format!("127.0.0.1:{}:3,127.0.0.1:{}:3", free_ports(3), free_ports(3));
+    let mut map = Map::new(parse(&groups).unwrap()).unwrap();
+    map.epoch = 1;
+    let cluster = Some(Home::new(Arc::new(map.clone()), 0, 0));
+    let cfg = Config { segment_bytes: 5 << 20, cluster, ..Config::default() };
+    let (_, all) = Shard::start(dir.path(), &leases(), &cfg, 3, |_| {}, |_| Box::new(|| {})).unwrap();
+    let team = InTurn(RefCell::new(all));
+    let before = team.resumed();
+    (map.epoch, map.group_of[usize::from(SLOT)]) = (2, 1);
+    adopt_map(&team, &Arc::new(map));
+    assert!(team.0.borrow().iter().all(|s| goes_by(s) == 2));
+    assert_eq!(team.resumed(), before.iter().map(|n| n + 1).collect::<Vec<_>>());
 }

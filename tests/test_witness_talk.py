@@ -19,8 +19,10 @@ import time
 
 import test_fail_closed as fc
 import test_primary_link as pl
+import test_standby_link as sl
 import witness_state
 from ports import free_ports
+from test_standby_link import oid, slot
 
 BUILD = sys.argv[1]
 RUST = os.path.basename(os.path.realpath(f"{BUILD}/snc_server")) == "snc_rs_server"
@@ -183,6 +185,106 @@ def case_unnamed(work, auth):
     assert lines[-1] == f"READY {p.uuid} 0 after={r.version - 1}", (base, lines)
     stop()
     return p
+
+
+def here(shard):
+    """An ID of that shard of two."""
+    return next(o for i in range(1, 99) if slot(o := oid(i)) % 2 == shard)
+
+
+def frames(kind, op, target, args, n, flags=0):
+    return (struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, flags, 0, op, 0, 1, target, 0) + args) * n
+
+
+def told(p, all, n, shard=0):
+    """The statuses of `n` requests sent at once."""
+    with socket.create_connection(("127.0.0.1", p.port + shard), 5) as s:
+        s.settimeout(20)
+        s.sendall(all)
+        return [pl.answered(s)[0] for _ in range(n)]
+
+
+def case_budget(work, auth):
+    """Nobody has named it, and it has no room to ask its other shard: E_OVERLOADED there, and for its own objects E_STALE."""
+    p = primary(work, auth, Record(), "--pending-budget", "1", shards=2, learned=False)
+    for kind, op, args in (EXEC, fc.OP_GET_BALANCE, b""), (EXEC, fc.OP_DEPOSIT, pl.DEPOSIT), (DELETE, 0, b""):
+        far, own = (told(p, frames(kind, op, here(s), args, 200), 200) for s in (1, 0))
+        assert set(far) == {STALE, pl.OVERLOADED} and set(own) == {STALE}, (kind, op, far, own)
+    return p
+
+
+def case_crowded(work, auth):
+    """A shard with more follow-ups than it takes requests beside says E_OVERLOADED, and E_STALE once nobody lets it serve."""
+    r = Record()
+    p = primary(work, auth, r, "--replica-timeout-ms", "3000", shards=4)
+    links = [p.linked(s) for s in range(4)]
+    stop = [keeps(p, n) for n in links]
+
+    def own(shard):
+        while slot(id := once(p, CREATE, fc.ACCOUNT, args=pl.NEW, shard=shard)[1]) % 4 != shard:
+            pass
+        return id
+
+    froms, to = {shard: [own(shard) for _ in range(10)] for shard in (0, 2, 3)}, own(1)
+    number = once(p, OPEN, shard=1)[1] + struct.pack("<Q", 1)
+    stop[1]()  # from here on it holds no more, but its pings are answered
+    mute = threading.Event()
+
+    def pings():
+        while not mute.is_set():
+            if not pl.waits(links[1].s, 0.05) and (f := links[1].frame())[0] == pl.PING:
+                links[1].ack(links[1].log[-1][0], f[1])
+
+    answers = threading.Thread(target=pings)
+    answers.start()
+    for shard, all in froms.items():
+        pay = b"".join(frames(EXEC, fc.OP_TRANSFER, f, to + pl.DEPOSIT, 60) for f in all)
+        assert told(p, pay, 600, shard) == [OK] * 600
+    asks = {"deposit": (EXEC, fc.OP_DEPOSIT, to, pl.DEPOSIT, 1), "delete": (DELETE, 0, to, b"", 1),
+            "create": (CREATE, fc.ACCOUNT, bytes(16), pl.NEW, 1), "near": (CREATE, fc.ACCOUNT, to, pl.NEW, 1),
+            "numbered": (EXEC, fc.OP_DEPOSIT, to, number + pl.DEPOSIT, 1, 4),
+            "numbered create": (CREATE, fc.ACCOUNT, bytes(16), number + pl.NEW, 1, 4)}
+    got = lambda: {name: told(p, frames(*a), 1, 1)[0] for name, a in asks.items()}
+    assert set((now := got()).values()) == {pl.OVERLOADED}, now
+    r.instead = {"NOTREADY": None}
+    mute.set()
+    answers.join()
+    fc.wait(lambda: got()["deposit"] != pl.OVERLOADED, "the leave ends")
+    assert set((now := got()).values()) == {STALE}, now
+    assert told(p, frames(*asks["deposit"]), 1) == [pl.OVERLOADED]
+    [stop[s]() for s in (0, 2, 3)]
+    return p
+
+
+def case_promoted(work, auth):
+    """A promotion counts as named at once, and is NOT READY: that is asked for again, and READY only after its answer."""
+    r = Record()
+    w, at = Witness(r), free_ports(1)[0]
+    n = sl.Standby(work, auth, "--replica-of", f"127.0.0.1:{at}", "--replica-timeout-ms", "700", "--witness",
+                   f"127.0.0.1:{w.at}")
+    s, _ = n.connect()
+    s.sendall(sl.frame(kind=sl.PROVEN))
+    fc.wait(lambda: n.status()["proven"] == "1", "proven")
+    r.space, r.term, r.instead = sl.UUID.hex(), 1, {"NOTREADY": None}
+    with socket.create_server(("127.0.0.1", at)) as port:
+        port.settimeout(10)
+        assert n.ask(f"PROMOTE 1 {sl.UUID.hex()}") == "OK"
+        link = pl.Link(n, 0, port.accept()[0], b"")
+        link.s.settimeout(10)
+        pl.exactly(link.s, 64)
+        link.answer()
+        stop = keeps(n, link)
+        read = lambda: fc.request(n.port, EXEC, fc.OP_GET_BALANCE, sl.oid(1))[0]
+        fc.wait(lambda: read() == fc.E_NOT_FOUND, f"it serves\n{n.text()}")
+        time.sleep(1.5)  # its standby has everything, and lets it serve
+        asked = [l for l in w.lines() if not l.startswith("SLOT")]
+        assert asked and set(asked) == {f"NOTREADY {sl.UUID.hex()} 1 after=0"}, asked
+        r.instead = {}
+        prints(n, r"recorded NOT READY \(this primary was promoted\) at v=\d+")
+        prints(n, r"standby back in sync \(READY after v=\d+\)")
+        stop()
+        assert w.lines()[-1] == f"READY {sl.UUID.hex()} 1 after={r.version - 1}", w.lines()
+    return n
 
 
 def case_lease(work, auth):
@@ -652,8 +754,9 @@ def main():
             assert p is None or p.proc.poll() is None, p.text()
             print(f"{name}: {case.__doc__.splitlines()[0]}", flush=True)
         finally:
-            while pl.nodes:
-                pl.nodes.pop().kill()
+            for nodes in pl.nodes, sl.nodes:
+                while nodes:
+                    nodes.pop().kill()
             auth.stop()
             shutil.rmtree(work)
 

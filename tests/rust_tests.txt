@@ -19,6 +19,7 @@ test_primary_link.py : pass
 test_seed_link.py : pass
 test_witness_talk.py : pass
 test_starts.py : pass
+test_disk_order.py : pass
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass
@@ -85,7 +86,7 @@ test_s1.py : pass
 test_xnode_proc.py x6 x7 x7b x7b_reads x33 : pass
 
 test_port_auth.py a1 a2 a3 a4 a5 a7 a8 : pass
-test_port_auth.py a6 : pass
+test_port_auth.py a6 a9 : pass
 test_tls_edges.py : pass
 test_port_auth_admin.py b1 b2 b5 b6 : pass
 test_port_auth_admin.py b3 b4 : pass
