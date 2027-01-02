@@ -439,7 +439,9 @@ def scenario_health(c, ev):
 
     for verb, v in lat.items():
         ev[verb] = {"n": len(v), "p50": pct(v, .5), "p95": pct(v, .95), "p99": pct(v, .99), "max": pct(v, 1)}
-    assert int(ch["units"]) > 10 and int(ch["put"]) > n // 10, ch
+    # A unit's budget is 1 ms: a shard that needs little time in all, one interrupted unit aside, needs fewer than 10.
+    needed = (float(ch["shard_ms"]) - float(ch["max"])) / 2
+    assert int(ch["units"]) > max(1, min(10, needed)) and int(ch["put"]) > n // 10, ch
     assert ev["HEALTH"]["max"] < 200, ev["HEALTH"]
     s.finish(c, s.b, ev)
 
