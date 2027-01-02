@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      hours:
+        description: Gate 3 of docs/RUST_DEFAULT_PLAN.md instead of the tests, for this many minutes (300)
+        default: ""
 
 permissions:
   contents: read
@@ -17,6 +21,7 @@ concurrency:
 jobs:
   test:
     name: rust core
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -68,6 +73,7 @@ jobs:
 
   differential:
     name: rust and C++ side by side
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -93,6 +99,7 @@ jobs:
 
   process:
     name: rust process tests${{ matrix.tls && ' in TLS mode' || '' }}
+    if: ${{ !inputs.hours }}
     strategy:
       fail-fast: false
       matrix:
@@ -129,6 +136,7 @@ jobs:
 
   pair:
     name: rust and C++ as a pair
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -161,9 +169,46 @@ jobs:
             done
             rust/tests/own_net.sh python3 tests/test_xnode_proc.py "build-$first" x6 x7 x7b
           done
+      - name: The checker of the change to Rust, and a cluster, a pair and a node that change over and back
+        working-directory: .
+        run: |
+          python3 tests/switch/test_check.py
+          mkdir build-rust
+          for x in server witness ctl; do ln -s "$PWD/rust/target/release/snc_rs_$x" "build-rust/snc_$x"; done
+          for shape in cluster pair single; do
+            rust/tests/own_net.sh python3 tests/switch/change.py build build-rust --shape $shape --seed $GITHUB_RUN_NUMBER
+          done
+
+  hours:
+    name: one engine for hours
+    if: inputs.hours != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked --manifest-path rust/Cargo.toml
+          mkdir build
+          for x in server witness ctl; do ln -s "$PWD/rust/target/release/snc_rs_$x" "build/snc_$x"; done
+          git rev-parse HEAD && sha256sum rust/target/release/snc_rs_server rust/target/release/snc_rs_witness rust/target/release/snc_rs_ctl
+      - name: Run
+        env:
+          MINUTES: ${{ inputs.hours }}
+        run: rust/tests/own_net.sh python3 tests/switch/hours.py build --minutes "$MINUTES" --keep "$PWD/hours"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hours
+          path: |
+            hours/*.log
+            hours/logs
 
   ring-loom:
     name: ring under every interleaving (loom, test only)
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -176,6 +221,7 @@ jobs:
 
   durability:
     name: rust shard under dm-log-writes
+    if: ${{ !inputs.hours }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -230,7 +276,7 @@ jobs:
 
   bench:
     name: rust vs C++ benchmark (on demand)
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.hours
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

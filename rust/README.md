@@ -393,6 +393,14 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 
 - `../tests/test_moves.py asks`: with TLS a slot move asks the witnesses, and they each other, on connections that stay
   (`src/witness/kept.rs`), not with `SNC_HA_KEEP=0`; and the lines `SNC_TRACE=1` writes for a move, both engines.
+- `../tests/switch/`: gates 2 and 3 of `docs/RUST_DEFAULT_PLAN.md`. `change.py` has a cluster, a pair or a single node
+  change its engine over and back under load, one process at a time, half of the rounds broken off by kills; `hours.py`
+  runs one engine for hours, with kills, freezes and new certificates, and compares what its processes use; `disk.py`
+  keeps a standby away until the 16 GiB of log are reached. `check.py` judges the clients' logs of the first two;
+  `test_check.py` shows that it finds what it must. CI runs the first at every change with two rounds of each shape. The
+  hours run on demand: `gh workflow run rust.yml --ref BRANCH -f hours=300`. Three steps of the operator's runbook
+  (`docs/REPLICATION.md`) are done by the program, and it says how often: a node goes on with its copy alone, a decided
+  promotion is forced, a held copy is cleared.
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.
 - `tests/recovery.rs`: a torn last flush (any subset of its blocks, or a block cut at a sector) always recovers a
