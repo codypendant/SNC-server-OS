@@ -112,7 +112,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_bench snc_witness snc_ctl net_bench test_afr_r33
+          cmake --build build -j "$(nproc)" --target snc_server snc_bench snc_witness snc_ctl net_bench snc_load test_afr_r33 test_placement
       - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
         if: ${{ !matrix.tls }}
         run: |
@@ -144,7 +144,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl net_bench snc_load
       - name: The C++ engine on what a killed first start leaves, and in a pair with a Rust node
         run: |
           SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
@@ -157,6 +157,7 @@ jobs:
             for t in restart_yield promote_guard proven standby_term_pair primary_lease backup_restore async_failover; do
               rust/tests/own_net.sh python3 tests/test_$t.py "build-$first"
             done
+            rust/tests/own_net.sh python3 tests/test_xnode_proc.py "build-$first" x6 x7 x7b
           done
 
   ring-loom:

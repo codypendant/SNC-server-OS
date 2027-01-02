@@ -234,7 +234,12 @@ fn random_steps(shards: u16, rounds: usize, rng: &mut Rng) -> [u64; 6] {
             let now = [shards, shards, 1 + rng.below(4) as usize][rng.below(3) as usize];
             // At the least room a log has for one request or follow-up at a time.
             let one_of = |rng: &mut Rng, all: [u64; 4]| all[rng.below(4) as usize];
-            n.intake = Intake { on: true, window: one_of(rng, [0, 1, 3, 64]), budget: one_of(rng, [1, 5, 40, 1024]) };
+            n.intake = Intake {
+                on: true,
+                window: one_of(rng, [0, 1, 3, 64]),
+                budget: one_of(rng, [1, 5, 40, 1024]),
+                ..Intake::default()
+            };
             n.admission.wal_buffer_bytes = one_of(rng, [1, 1 << 20, 1 << 20, 1 << 20]);
             let ends = n.crash(now as u16);
             crashes += 1;
@@ -345,7 +350,7 @@ fn what_is_sent_again_waits_for_newer_transfers() {
 #[test]
 fn a_full_account_refuses_or_asks_again() {
     let d = TestDir::new("transfer-limits");
-    let mut n = Node::start_with(&d, 2, Intake { on: false, window: 0, budget: 0 });
+    let mut n = Node::start_with(&d, 2, Intake { on: false, window: 0, budget: 0, from_links: 0 });
     let to = n.create(1000, 1);
     let from: Vec<_> = (0..17).map(|_| n.create(1000, 0)).collect();
     for (i, &a) in from.iter().enumerate() {

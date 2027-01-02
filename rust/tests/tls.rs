@@ -2,15 +2,18 @@
 //! tests/test_port_auth*.py and tests/test_tls_edges.py, against both engines.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use snc_core::testdir::TestDir;
 use snc_core::tls::{self, Acceptor, Chan, MEMBER, Stream};
+use snc_core::witness::kept::Kept;
+use snc_core::witness::net::{read_line, write_line};
 
 const HERE: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
@@ -172,4 +175,247 @@ fn only_a_configured_member_is_dialed_and_not_waited_for_longer_than_allowed() {
     let begun = Instant::now();
     assert_eq!(refused(at), ErrorKind::PermissionDenied);
     assert!((290..900).contains(&begun.elapsed().as_millis()), "{:?}", begun.elapsed());
+}
+
+const LONG: Duration = Duration::from_secs(2);
+
+type Script = dyn Fn(&mut Stream, usize) -> Option<()> + Send + Sync;
+
+/// The wire to the witness passes on a few bytes at a time: of its answers, of what it is asked.
+static TRICKLE: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
+/// The far end of a wire.
+fn wire(near: TcpStream) -> TcpStream {
+    let (l, at) = listener();
+    let (to, far) = (TcpStream::connect(at).unwrap(), l.accept().unwrap().0);
+    for (way, from, to) in [(0, to.try_clone(), near.try_clone()), (1, Ok(near), Ok(to))] {
+        let (mut from, mut to): (TcpStream, TcpStream) = (from.unwrap(), to.unwrap());
+        thread::spawn(move || {
+            let mut b = vec![0; 1 << 20];
+            while let Ok(n) = from.read(&mut b)
+                && n != 0
+            {
+                // Each wait is well within what a request below may take, and two are not.
+                let slow = TRICKLE[way].load(Relaxed);
+                for part in b[..n].chunks(if slow { n.div_ceil(3) } else { n }) {
+                    if to.write_all(part).is_err() {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(if slow { 200 } else { 0 }));
+                }
+            }
+            let _ = (to.shutdown(Shutdown::Both), from.shutdown(Shutdown::Both));
+        });
+    }
+    far
+}
+
+/// A witness that does `script` with its n-th connection, from 1. How many there were. One at a time: a name has one
+/// address.
+fn witness(
+    script: impl Fn(&mut Stream, usize) -> Option<()> + Send + Sync + 'static,
+) -> (Kept, Arc<AtomicUsize>, MutexGuard<'static, ()>) {
+    static TURN: Mutex<()> = Mutex::new(());
+    static NOW: Mutex<Option<(Arc<Script>, Arc<AtomicUsize>)>> = Mutex::new(None);
+    static AT: OnceLock<SocketAddrV4> = OnceLock::new();
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let count = Arc::new(AtomicUsize::new(0));
+    *NOW.lock().unwrap() = Some((Arc::new(script), count.clone()));
+    let at = *AT.get_or_init(|| {
+        init();
+        let (l, at) = listener();
+        tls::member("127.0.0.1", at.port(), Chan::Witness, "n").unwrap();
+        thread::spawn(move || {
+            for s in l.incoming() {
+                let (script, count) = NOW.lock().unwrap().clone().unwrap();
+                let n = count.fetch_add(1, Relaxed) + 1;
+                thread::spawn(move || {
+                    let mut a = Acceptor::new("test", Chan::Witness, MEMBER).unwrap();
+                    a.add(wire(s.unwrap()), HERE);
+                    let mut one = loop {
+                        match a.take() {
+                            Some(one) => break one.s,
+                            None => thread::sleep(Duration::from_millis(1)),
+                        }
+                    };
+                    one.socket().set_nonblocking(false).unwrap();
+                    script(&mut one, n)
+                });
+            }
+        });
+        at
+    });
+    (Kept::new(at), count, turn)
+}
+
+/// The next request, without its number, and the number.
+fn request(s: &mut Stream) -> Option<(String, String)> {
+    let line = String::from_utf8(read_line(s, LONG).ok()?).unwrap();
+    let (seq, rest) = line.strip_prefix("K ")?.split_once(' ')?;
+    Some((rest.into(), seq.into()))
+}
+
+fn say(s: &mut Stream, line: &str) -> Option<()> {
+    write_line(s, line.as_bytes()).ok()
+}
+
+/// It agrees to keep the connection.
+fn keep(s: &mut Stream) -> Option<()> {
+    (read_line(s, LONG).ok()? == b"KEEP 1").then_some(())?;
+    say(s, "OK keep")
+}
+
+/// And answers `n` requests.
+fn answer(s: &mut Stream, n: usize) -> Option<()> {
+    for _ in 0..n {
+        let (what, seq) = request(s)?;
+        say(s, &format!("{seq} {what}-kept"))?;
+    }
+    Some(())
+}
+
+/// What came back, and "" when nothing did.
+fn said(k: &Kept, line: &str, patience: Duration) -> String {
+    k.ask(line.as_bytes(), patience).map_or(String::new(), |r| String::from_utf8(r).unwrap())
+}
+
+#[test]
+fn one_connection_answers_request_after_request() {
+    let (k, count, _turn) = witness(|s, _| keep(s).and_then(|()| answer(s, 3)));
+    for what in ["A", "B", "C"] {
+        assert_eq!(said(&k, what, LONG), format!("{what}-kept"));
+    }
+    // The other end closed it, which shows before the next request goes out.
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!((said(&k, "D", LONG), count.load(Relaxed)), ("D-kept".into(), 2));
+}
+
+#[test]
+fn where_none_is_kept_each_request_has_its_own() {
+    let (k, count, _turn) = witness(|s, n| {
+        let line = String::from_utf8(read_line(s, LONG).ok()?).unwrap();
+        say(s, &if n == 1 { "NO keep full".into() } else { format!("{line}-alone") })
+    });
+    assert_eq!(said(&k, "A", LONG), "A-alone");
+    assert_eq!(said(&k, "B", LONG), "B-alone"); // and is not asked to keep one again at once
+    assert_eq!(count.load(Relaxed), 3);
+}
+
+#[test]
+fn a_second_request_does_not_wait_for_the_first() {
+    let (k, count, _turn) = witness(|s, n| {
+        if n == 2 {
+            let line = String::from_utf8(read_line(s, LONG).ok()?).unwrap();
+            return say(s, &format!("{line}-alone"));
+        }
+        keep(s)?;
+        thread::sleep(Duration::from_millis(500));
+        answer(s, 1)
+    });
+    thread::scope(|t| {
+        let first = t.spawn(|| said(&k, "A", LONG));
+        while count.load(Relaxed) == 0 {
+            thread::yield_now();
+        }
+        let since = Instant::now();
+        assert_eq!(said(&k, "B", LONG), "B-alone");
+        assert!(since.elapsed() < Duration::from_millis(400));
+        assert_eq!(first.join().unwrap(), "A-kept");
+    });
+}
+
+#[test]
+fn a_connection_whose_answer_is_not_understood_is_not_used_again() {
+    for (reply, want) in [
+        ("SEQ NO bad request", "NO bad request"),
+        ("SEQ NO unknown request", "NO unknown request"),
+        ("7 A", ""),
+        ("A", ""),
+        ("SEQ A\nmore", ""),
+    ] {
+        let (k, count, _turn) = witness(move |s, n| {
+            keep(s)?;
+            if n == 1 {
+                let (_, seq) = request(s)?;
+                say(s, &reply.replace("SEQ", &seq))?;
+            }
+            answer(s, 1)
+        });
+        assert_eq!(said(&k, "A", LONG), want, "{reply}");
+        assert_eq!((said(&k, "B", LONG), count.load(Relaxed)), ("B-kept".into(), 2), "{reply}");
+    }
+}
+
+#[test]
+fn only_a_read_is_asked_again_when_the_connection_ends_under_it() {
+    for (what, want) in [("READ x", "READ x-alone"), ("PREPARE x", "")] {
+        let (k, count, _turn) = witness(|s, n| {
+            if n == 2 {
+                let line = String::from_utf8(read_line(s, LONG).ok()?).unwrap();
+                return say(s, &format!("{line}-alone"));
+            }
+            keep(s)?;
+            answer(s, 1)?;
+            request(s).map(|_| ())
+        });
+        assert_eq!(said(&k, "A", LONG), "A-kept");
+        assert_eq!(said(&k, what, LONG), want);
+        assert_eq!(count.load(Relaxed), if want.is_empty() { 1 } else { 2 });
+    }
+}
+
+#[test]
+fn a_request_ends_in_time_whatever_is_slow() {
+    for slow in ["hello", "request", "reply", "alone"] {
+        let (k, _, _turn) = witness(move |s, n| {
+            let late = |at| thread::sleep(Duration::from_millis(if slow == at { 600 } else { 0 }));
+            if slow == "alone" {
+                read_line(s, LONG).ok()?;
+                thread::sleep(Duration::from_millis(if n == 1 { 150 } else { 600 }));
+                return say(s, "NO keep full");
+            }
+            late("hello");
+            keep(s)?;
+            late("request");
+            let (_, seq) = request(s)?;
+            late("reply");
+            say(s, &format!("{seq} A"))
+        });
+        let what = "A".repeat(if slow == "request" { 32 << 20 } else { 1 });
+        let since = Instant::now();
+        assert_eq!(said(&k, &what, Duration::from_millis(300)), "", "{slow}");
+        let took = since.elapsed().as_millis();
+        assert!((290..450).contains(&took), "{slow}: {took} ms");
+    }
+}
+
+/// Though every part of it comes in time.
+#[test]
+fn a_request_in_small_pieces_ends_in_time_and_is_not_made_again() {
+    for (way, what) in [(0, "PREPARE x".to_string()), (1, "PREPARE ".to_string() + &"x".repeat(32 << 20))] {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (k, count, _turn) = witness({
+            let asked = asked.clone();
+            move |s, _| {
+                keep(s)?;
+                loop {
+                    let (what, seq) = request(s)?;
+                    asked.lock().unwrap().push(what[..9].to_string());
+                    say(s, &format!("{seq} done"))?;
+                }
+            }
+        });
+        assert_eq!(said(&k, "PREPARE a", LONG), "done");
+        TRICKLE[way].store(true, Relaxed);
+        let since = Instant::now();
+        assert_eq!(said(&k, &what, Duration::from_millis(300)), "", "{way}");
+        let took = since.elapsed().as_millis();
+        TRICKLE[way].store(false, Relaxed);
+        assert!((290..390).contains(&took), "{way}: {took} ms");
+        // What is left of it is for nobody: the next goes by another connection.
+        assert_eq!((said(&k, "PREPARE b", LONG), count.load(Relaxed)), ("done".into(), 2), "{way}");
+        thread::sleep(Duration::from_millis(500));
+        let asked = asked.lock().unwrap();
+        assert!(asked.iter().filter(|a| *a == "PREPARE x").count() == 1 - way, "{way}: {asked:?}");
+    }
 }

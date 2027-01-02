@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::mem::{replace, take};
-use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
 use std::sync::atomic::{AtomicBool, AtomicU16};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Barrier};
@@ -19,6 +19,7 @@ use snc_core::{
 };
 
 use crate::gauges::{self, Board, Live};
+use crate::moves::{DROPPED, DROPS};
 
 /// `snc_server`'s: slots of a ring, and as many messages behind it. A turn takes `TURN` of each ring.
 const RING: usize = 1024;
@@ -52,6 +53,8 @@ const MAX_FOUND: u32 = 4096;
 const LOOKUP_PREFIX: usize = 8;
 /// What a lookup counts for among the waiting bytes, as C++ counts it.
 const LOOKUP: u64 = 64;
+/// Of a member's host in the answer to `CLUSTER`.
+const HOST: usize = 64;
 
 /// Where an answer goes.
 #[derive(Clone, Copy)]
@@ -61,6 +64,14 @@ struct Asker {
     req_id: u64,
     /// The client could have asked the owner itself.
     forwarded: bool,
+    numbered: bool,
+}
+
+/// The kind of an answer that is not sent (tests).
+const LOST: u8 = 0;
+
+fn lost(frame: &[u8]) -> bool {
+    frame[4] == LOST
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -150,7 +161,7 @@ impl Desk {
     }
 
     /// Waits for the shard to come to it.
-    pub fn ask<R: Send + 'static>(&self, f: impl FnOnce(&State) -> R + Send + 'static) -> R {
+    pub fn ask<R: Send + 'static>(&self, f: impl FnOnce(&mut State) -> R + Send + 'static) -> R {
         let (tx, rx) = channel();
         self.post(move |s| drop(tx.send(f(s))));
         rx.recv().expect("a shard thread")
@@ -259,8 +270,8 @@ impl Worker<'_> {
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let (mut published, mut cost) = (Instant::now(), Duration::ZERO);
-        board.publish(&s.live(published), s.shard.part_gauges(), &s.shard.intake_gauges());
-        let mut watched = [None; 2];
+        s.publish(&board, published);
+        let mut watched = [None; 3];
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -274,7 +285,7 @@ impl Worker<'_> {
                 && inbox.going_to_sleep();
             let now = Instant::now();
             if sleep || now - published >= gauges::PUBLISH.max(4 * cost) {
-                board.publish(&s.live(now), s.shard.part_gauges(), &s.shard.intake_gauges());
+                s.publish(&board, now);
                 published = Instant::now();
                 cost = published - now;
             }
@@ -352,6 +363,7 @@ impl Worker<'_> {
             turn.lap(DRAIN);
             did |= s.shard.run_follow_ups();
             did |= s.shard.poll_link();
+            did |= s.shard.poll_node_links(s.waiting.front().map(|(_, p)| p.wait_lsn()));
             did |= s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             did |= s.shard.step_checkpoint();
             turn.lap(IO);
@@ -474,9 +486,15 @@ impl Handler for State {
     }
 
     fn run(&mut self, conn: ConnId, frame: &[u8], out: &mut Vec<u8>) -> Ran {
+        let at = out.len();
         match self.frame(conn, frame, out) {
             None => Ran::Close,
-            Some(true) => Ran::Answered,
+            Some(true) => {
+                if lost(&out[at..]) {
+                    out.truncate(at);
+                }
+                Ran::Answered
+            }
             Some(false) => Ran::Later,
         }
     }
@@ -521,12 +539,13 @@ impl State {
     /// A client's request: appends its answer, or false when that comes later. None: the connection has to go.
     fn frame(&mut self, conn: ConnId, f: &[u8], out: &mut Vec<u8>) -> Option<bool> {
         let (kind, flags, target) = (f[4], f[5], ObjectId::from_bytes(&f[24..40]));
-        let mut to = Asker { shard: self.id, to: To::Client(conn), req_id: u64_at(f, 16), forwarded: false };
+        let mut to =
+            Asker { shard: self.id, to: To::Client(conn), req_id: u64_at(f, 16), forwarded: false, numbered: false };
         let mut args = &f[HEADER..];
         let mut session = None;
         let whole = match kind {
             TOPOLOGY => return Some(self.frame_of(to, Status::Ok, &self.topology(), out)),
-            CLUSTER => return Some(self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out)),
+            CLUSTER => return Some(self.frame_of(to, Status::Ok, &self.cluster(), out)),
             INDEX => flags & SEQUENCED == 0,
             OPEN => flags == 0 && args.is_empty(),
             _ => true,
@@ -543,10 +562,25 @@ impl State {
         if !whole || (flags & SEQUENCED != 0 && session.is_none()) {
             return Some(self.refusal(to, Status::BadArgs, ObjectId::NULL, out));
         }
+        to.numbered = session.is_some();
         if session.is_some_and(|s| !self.shard.newest_connection(s.session, conn.0)) {
             return None;
         }
         let (what, here) = (u32_at(f, 8), self.shard.owns(target));
+        // Whatever this node may do now, the client must go elsewhere. Not with a numbered request: it may have run here
+        // before the slot went, and told to go, the client sends it there as a new one.
+        let far =
+            (matches!(kind, EXEC | DELETE) || (kind == CREATE && !target.is_null())) && self.shard.foreign(target);
+        let numbered = session.is_some() && kind != DELETE;
+        if far && !numbered && !self.shard.closed(kind == EXEC) {
+            to.forwarded = !here;
+            if kind != EXEC && self.shard.crowded() && self.shard.authorized() {
+                self.refused_followup += 1;
+                return Some(self.overloaded(to, kind, target, out));
+            }
+            let p = self.shard.moved(target, kind == CREATE);
+            return Some(self.settle(to, p, out));
+        }
         let mine = here || kind == OPEN || (kind == CREATE && session.is_some());
         let refused = self.shard.refuses(kind == EXEC && is_read(what));
         // Another shard has its own link, and its own leave to read.
@@ -572,10 +606,18 @@ impl State {
         }
         let near = kind == CREATE && !target.is_null();
         to.forwarded = kind != OPEN && (kind != CREATE || near) && !here;
+        if far
+            && kind == CREATE
+            && let Some(s) = session
+        {
+            let ran = here.then(|| self.shard.repeat(s, true, what, target, u64_at(f, 40), args));
+            let p = ran.flatten().unwrap_or_else(|| self.shard.moved(target, true));
+            return Some(self.settle(to, p, out));
+        }
         if session.is_some() && to.forwarded && matches!(kind, EXEC | CREATE) {
             // Numbers are per shard and connection: on the way to another shard they could change places.
             if near {
-                self.shard.mint(|_, id| id.slot() == target.slot()); // a refused create leaves a gap
+                self.shard.mint(|_, slot| slot == target.slot()); // a refused create leaves a gap
             }
             return Some(self.refusal(to, Status::NotOwner, if near { ObjectId::NULL } else { target }, out));
         }
@@ -586,15 +628,19 @@ impl State {
             return Some(self.settle(to, p, out));
         }
         let id = match kind {
-            EXEC | DELETE => target,
+            EXEC | DELETE => Some(target),
             OPEN => {
                 let p = self.shard.open_session();
                 return Some(self.settle(to, p, out));
             }
-            CREATE if near => self.shard.mint(|_, id| id.slot() == target.slot()),
-            CREATE if self.mint_local => self.shard.mint(Shard::owns),
-            CREATE => self.shard.mint(|_, _| true),
+            CREATE if near => self.shard.mint(|_, slot| slot == target.slot()),
+            CREATE if self.mint_local => self.shard.new_id(true).or_else(|| self.shard.new_id(false)),
+            CREATE => self.shard.new_id(false),
             _ => return Some(self.refusal(to, Status::BadArgs, target, out)),
+        };
+        let Some(id) = id else {
+            let p = self.shard.no_slots();
+            return Some(self.settle(to, p, out));
         };
         let opts = ExecOptions {
             expected_version: u64_at(f, 40),
@@ -629,7 +675,7 @@ impl State {
     /// Sends an answer on its way: to its client, or into the lookup it is a part of.
     fn deliver(&mut self, to: To, frame: &[u8], conns: &mut Conns) {
         let (to, whole) = match to {
-            To::Client(c) => return conns.respond(c, frame),
+            To::Client(c) => return conns.respond(c, if lost(frame) { &[] } else { frame }),
             To::Lookup(i) => match self.part(i, frame) {
                 Some(l) => l,
                 None => return,
@@ -658,7 +704,7 @@ impl State {
             self.lookups.len() - 1
         });
         self.lookups[i] = Some(Lookup { client, max, left: self.shards, status: Status::Ok, found: Vec::new(), kept });
-        let to = Asker { shard: self.id, to: To::Lookup(i), req_id: 0, forwarded: false };
+        let to = Asker { shard: self.id, to: To::Lookup(i), req_id: 0, forwarded: false, numbered: false };
         let call = |args| Call { kind: INDEX, id: ObjectId::NULL, op: index, opts: ExecOptions::default(), args };
         for s in (0..self.shards).filter(|&s| s != self.id) {
             self.requests.direct(s.into(), (to, call(args.to_vec())));
@@ -742,6 +788,11 @@ impl State {
         self.requests.outbox.overflow_queued()
     }
 
+    fn publish(&self, to: &Board, now: Instant) {
+        let s = &self.shard;
+        to.publish(&self.live(now), s.part_gauges(), &s.intake_gauges(), &s.link_gauges());
+    }
+
     fn live(&self, now: Instant) -> Live {
         let s = self.shard.stats();
         let mut live = Live {
@@ -788,6 +839,30 @@ impl State {
         b
     }
 
+    /// `ClusterBody` and its entries: who owns each slot, and where every member is. Zeros outside a cluster.
+    fn cluster(&self) -> Vec<u8> {
+        let mut b = vec![0; 24 + SLOTS];
+        let Some(h) = self.shard.home() else { return b };
+        let m = &h.map;
+        let members: usize = m.groups.iter().map(|g| g.members.len()).sum();
+        b[..4].copy_from_slice(&m.crc().to_le_bytes());
+        b[4..6].copy_from_slice(&(m.groups.len() as u16).to_le_bytes());
+        b[6..8].copy_from_slice(&h.group.to_le_bytes());
+        b[8..16].copy_from_slice(&m.epoch.to_le_bytes());
+        b[16..18].copy_from_slice(&(members as u16).to_le_bytes());
+        b[24..].copy_from_slice(&m.group_of);
+        for (i, g) in (0u16..).zip(&m.groups) {
+            for of in &g.members {
+                let mut host = [0; HOST];
+                let n = of.host.len().min(HOST - 1);
+                host[..n].copy_from_slice(&of.host.as_bytes()[..n]);
+                b.extend(host);
+                b.extend([of.client_port, g.shards, i, 0].iter().flat_map(|n| n.to_le_bytes()));
+            }
+        }
+        b
+    }
+
     fn overloaded(&self, to: Asker, kind: u8, id: ObjectId, out: &mut Vec<u8>) -> bool {
         self.refusal(to, Status::Overloaded, if kind == CREATE { ObjectId::NULL } else { id }, out)
     }
@@ -815,6 +890,10 @@ impl State {
         let mut h = [0; HEADER];
         h[..4].copy_from_slice(&((HEADER + body.len()) as u32).to_le_bytes());
         h[4] = RESP;
+        if to.numbered && DROPS.load(Relaxed) {
+            h[4] = LOST;
+            DROPPED.fetch_add(1, Relaxed);
+        }
         h[5] = flags | if to.forwarded { FORWARDED } else { 0 };
         h[6..8].copy_from_slice(&(status as u16).to_le_bytes());
         h[8..10].copy_from_slice(&app_code.to_le_bytes());
@@ -889,7 +968,7 @@ mod tests {
         let mut two = Two::start("ringfull", 1 << 20);
         let sent = RING + 10;
         for req_id in 0..sent as u64 {
-            let to = Asker { shard: 1, to: To::Client(ConnId::default()), req_id, forwarded: true };
+            let to = Asker { shard: 1, to: To::Client(ConnId::default()), req_id, forwarded: true, numbered: false };
             let call =
                 Call { kind: EXEC, id: two.id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
             let outbox = &mut two.other.state.requests.outbox;

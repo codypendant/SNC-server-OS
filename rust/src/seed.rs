@@ -143,13 +143,13 @@ pub(crate) fn serve(at: SocketAddrV4, dir: &Path, line: Arc<Line>, progress: Arc
 
 fn answer(mut s: Stream, dir: &Path, line: &Line, progress: &Progress) -> io::Result<()> {
     let seeds = &progress.seeds;
-    timeouts(&s, REQUEST_IN)?;
+    let by = Instant::now() + REQUEST_IN;
     let mut r = [0; REQUEST];
-    s.read_exact(&mut r[..8])?;
+    s.read_exact_by(&mut r[..8], by)?;
     if r[..8] != *MAGIC {
         return Ok(());
     }
-    s.read_exact(&mut r[8..])?;
+    s.read_exact_by(&mut r[8..], by)?;
     timeouts(&s, PATIENCE)?;
     let (why, sb) = seeds.begin(dir, &r[8..24], le64(&r[24..]), line, progress);
     let head = |files: u32| {
@@ -313,7 +313,8 @@ fn ask(from: &str, uuid: [u8; 16], authority: u64) -> Result<(Stream, Offer), Op
         let answered = timeouts(&s, PATIENCE)
             .and_then(|_| s.write_all(&request))
             .and_then(|_| s.flush())
-            .and_then(|_| s.read_exact(&mut h));
+            .and_then(|_| s.read_exact_by(&mut h, Instant::now() + PATIENCE))
+            .and_then(|_| timeouts(&s, PATIENCE));
         if answered.is_err() || h[..8] != *MAGIC {
             return Err(no(format!("no answer from {from}")));
         }

@@ -22,11 +22,14 @@ use snc_core::{HELD, Order, PAUSED, Progress, READS, STALLED, boot_ns, trace};
 use crate::audit::{self, AuditDir};
 use crate::control::{Desks, Timed};
 use crate::gauges::{self, Snapshot};
+use crate::moves::{DROPPED, DROPS, Moves};
 use crate::worker::{Desk, State};
 
 const READ: Duration = Duration::from_millis(500);
 const WRITE: Duration = Duration::from_secs(5);
 const LINE_MAX: usize = 64 << 10;
+/// A slot's objects come in one line.
+const MOVE_MAX: usize = 256 << 20;
 /// Connections whose line is incomplete.
 const HALF_MAX: usize = 256;
 /// Replies on their way.
@@ -50,9 +53,6 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 static ACCEPT_HOLD: AtomicU64 = AtomicU64::new(0);
 
 const STOPPING: &str = "NO stopping";
-
-/// `snc_server`'s other DEBUG verbs: what they act on is still to come.
-const NOT_BUILT: &[&str] = &["DROP-ANSWERS", "MOVE-STOP"];
 
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
@@ -190,6 +190,8 @@ pub struct Node {
     /// None in memory.
     orders: Option<Sender<Order>>,
     is: Role,
+    /// The control plane says who owns what, so a slot can move.
+    moves: Option<Moves>,
     audit_dir: Option<AuditDir>,
     debug: bool,
     half: Crowd,
@@ -214,7 +216,7 @@ impl Node {
         uuid: String,
         (desks, timed, progress): (Arc<[Desk]>, Arc<Timed>, Arc<Progress>),
         orders: Option<Sender<Order>>,
-        is: Role,
+        (is, moves): (Role, Option<Moves>),
         audit_dir: Option<AuditDir>,
         debug: bool,
         keep: bool,
@@ -227,6 +229,7 @@ impl Node {
             progress,
             orders,
             is,
+            moves,
             audit_dir,
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
@@ -248,6 +251,7 @@ impl Node {
     /// Returns once the running request is answered and the waiting ones are refused, as are later ones for the shards.
     pub fn stop(&self) {
         self.stopping.store(true, Relaxed);
+        self.moves.iter().for_each(Moves::stop);
         std::mem::forget(self.serving.write());
     }
 }
@@ -288,17 +292,19 @@ enum Line {
     Gone,
 }
 
-fn read_line(s: &mut Stream) -> Line {
+fn longest(line: &[u8], moves: bool) -> usize {
+    if moves && line.starts_with(b"MOVE ") { MOVE_MAX } else { LINE_MAX }
+}
+
+fn read_line(s: &mut Stream, moves: bool) -> Line {
     let end = Instant::now() + READ;
     let mut line = Vec::new();
-    let mut buf = [0u8; 4096];
+    let mut buf = vec![0u8; 64 << 10];
     loop {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= end {
             return Line::Late(line.len());
         }
-        let _ = s.socket().set_read_timeout(Some(left));
-        match s.read(&mut buf) {
+        match s.in_time(end, |s| s.read(&mut buf)) {
             Ok(0) => return Line::Gone,
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
@@ -306,8 +312,9 @@ fn read_line(s: &mut Stream) -> Line {
                     return Line::Whole(line, nl + 1 < n);
                 }
                 line.extend_from_slice(&buf[..n]);
-                if line.len() > LINE_MAX {
-                    return Line::TooLong;
+                let max = longest(&line, moves);
+                if line.len() > max {
+                    return if max == LINE_MAX { Line::TooLong } else { Line::Gone };
                 }
             }
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
@@ -322,8 +329,8 @@ enum Ask {
     Whole { seq: String, line: String },
 }
 
-/// "K <seq> <line>\n" and nothing after it.
-fn kept_request(b: &[u8]) -> Ask {
+/// "K <seq> <line>\n" and nothing after it. `new`: where what came last begins.
+fn kept_request(b: &[u8], new: usize, moves: bool) -> Ask {
     if b[0] != b'K' || b.get(1).is_some_and(|&c| c != b' ') {
         return Ask::Wrong;
     }
@@ -339,8 +346,9 @@ fn kept_request(b: &[u8]) -> Ask {
     }
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     let line = &rest[digits + 1..];
-    match line.iter().position(|&c| c == b'\n') {
-        None if b.len() > LINE_MAX => Ask::Wrong,
+    let seen = new.saturating_sub(digits + 3);
+    match line[seen..].iter().position(|&c| c == b'\n').map(|nl| seen + nl) {
+        None if b.len() > longest(line, moves) => Ask::Wrong,
         None => Ask::More,
         Some(nl) if nl + 1 < line.len() => Ask::Wrong,
         Some(nl) => Ask::Whole { seq: text(&rest[..digits]), line: text(&line[..nl]) },
@@ -366,7 +374,7 @@ fn ms(t: Duration) -> f64 {
 impl Node {
     fn connection(&self, id: u64, c: &mut Accepted) {
         let accepted = Instant::now();
-        let line = read_line(&mut c.s);
+        let line = read_line(&mut c.s, self.moves.is_some());
         let kept = self.half.leave(id);
         let _serving;
         let reply = match line {
@@ -406,13 +414,12 @@ impl Node {
         let end = Instant::now() + WRITE;
         let mut at = 0;
         let failed = loop {
-            let left = end.saturating_duration_since(Instant::now());
-            if at == out.len() && !s.owes() || left.is_zero() {
+            if at == out.len() && !s.owes() || Instant::now() >= end {
                 break false;
             }
-            let _ = s.socket().set_write_timeout(Some(left));
-            match s.write(&out[at..]) {
-                Ok(n) => at += n,
+            // What went out counts, also when it is late.
+            match s.in_time(end, |s| s.write(&out[at..]).map(|n| at += n)) {
+                Ok(()) => {}
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                 Err(_) => break true,
             }
@@ -431,7 +438,7 @@ impl Node {
         let until = c.s.kept_until();
         let mut reply = "OK keep".to_string();
         let mut serving = None;
-        let mut buf = [0u8; 4096];
+        let mut buf = vec![0u8; 64 << 10];
         loop {
             self.kept.used(id);
             if !self.send(id, &mut c.s, reply) {
@@ -441,8 +448,8 @@ impl Node {
             self.kept.idle(id);
             let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
             let (seq, line) = loop {
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() {
+                let new = got.len();
+                if Instant::now() >= end {
                     let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
                     if !got.is_empty() {
                         let read = ms(end.elapsed() + READ);
@@ -451,8 +458,7 @@ impl Node {
                     late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
                     return;
                 }
-                let _ = c.s.socket().set_read_timeout(Some(left));
-                match c.s.read(&mut buf) {
+                match c.s.in_time(end, |s| s.read(&mut buf)) {
                     Ok(0) => return,
                     Ok(n) => {
                         if got.is_empty() {
@@ -470,7 +476,7 @@ impl Node {
                     }
                     Err(_) => return,
                 }
-                match kept_request(&got) {
+                match kept_request(&got, new, self.moves.is_some()) {
                     Ask::More => {}
                     Ask::Whole { seq, line } => break (seq, line),
                     Ask::Wrong => {
@@ -506,6 +512,16 @@ impl Node {
             return (reply, None);
         }
         let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
+        if let (Some(moves), "MOVE", Some(a)) = (&self.moves, verb, arg) {
+            let run = Instant::now();
+            trace::emit(format_args!("admin_move_in verb={a:.24} bytes={}", line.len()));
+            let reply = moves.answer(a, || self.role_in_moves());
+            trace::emit(format_args!(
+                "admin_move_out verb={a:.24} handle_ms={:.1} reply={reply:.40}",
+                ms(run.elapsed())
+            ));
+            return (reply, Some(serving));
+        }
         // One place is kept for the request that has its turn.
         let before = self.queue.fetch_add(1, Relaxed);
         let reply = if before > QUEUE_MAX {
@@ -573,6 +589,14 @@ impl Node {
         Ok((next, force))
     }
 
+    fn role_in_moves(&self) -> char {
+        match self.role() {
+            _ if self.progress.promoting.load(Relaxed) => 'm',
+            'n' => 'p',
+            role => role,
+        }
+    }
+
     fn health(&self) -> String {
         let mut stall = (0, 0);
         for (i, d) in self.desks.iter().enumerate() {
@@ -594,7 +618,7 @@ impl Node {
         let (sync_active, sync_waiting) = p.tokens.now();
         let cert = if tls::on() { format!(" cert_days={}", tls::cert_days()) } else { String::new() };
         format!(
-            "role={} term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+            "role={} term={} uuid={} epoch={} leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt={} ckpt_age_ms={} \
              ckpt_last_ms={} ckpt_done={} ckpt_state={} ckpt_past_target={} ckpt_catchup={} ckpt_io=dsync \
              ckpt_sync_writes=0{slow_shard} ckpt_sync_k={} ckpt_sync_active={sync_active} \
@@ -603,6 +627,7 @@ impl Node {
             self.role(),
             at(&p.term),
             self.uuid,
+            at(&p.epoch),
             self.leases(),
             self.desks.len(),
             stall.0 / 1_000_000,
@@ -704,9 +729,14 @@ impl Node {
     fn status(&self) -> String {
         let term = self.progress.term.load(Acquire);
         let (mut waiting, mut live, mut proven, mut alone, mut both, mut waits, mut blocked) = (0, 0, 0, 0, 0, 0, 0);
+        let mut unproven = 0;
         for d in self.desks.iter() {
-            let ask = |s: &State| (s.shard.stats().waiters, s.shard.link().unwrap_or_default(), s.shard.pair());
-            let (waiters, link, pair) = d.ask(ask);
+            let ask = |s: &mut State| {
+                let (link, pair) = (s.shard.link().unwrap_or_default(), s.shard.pair());
+                (s.shard.stats().waiters, link, pair, s.shard.unproven())
+            };
+            let (waiters, link, pair, slots) = d.ask(ask);
+            unproven += slots;
             let pair = pair.unwrap_or_default();
             waiting += waiters;
             live += usize::from(link.live || pair.live);
@@ -729,10 +759,11 @@ impl Node {
             _ => "local",
         };
         format!(
-            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch=1 leases={} unproven=0 \
+            "role={role} term={} uuid={} shards={n} live={live} degraded={alone} blocked={blocked} epoch={} leases={} unproven={unproven} \
              proven={} min_copies={} achievable={achievable} writes_waiting={waiting} reduced={}",
             term,
             self.uuid,
+            self.progress.epoch.load(Relaxed),
             self.leases(),
             u8::from(proven == n),
             self.is.copies,
@@ -741,12 +772,12 @@ impl Node {
     }
 
     fn resources(&self) -> String {
-        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
+        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits, mut held) = (0, 0, 0, 0, 0, 0);
         let (mut kept, mut unacked, mut alone, mut blocked) = (0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                let emits = s.shard.intake_gauges().emits_now;
+                let emits = (s.shard.follow_ups().counts().now, s.shard.follow_ups().held());
                 let pair = s.shard.pair().unwrap_or_default();
                 (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, emits, pair)
             });
@@ -758,7 +789,8 @@ impl Node {
             waiters += one.1;
             overflow += one.2;
             undurable += one.3;
-            emits += one.4;
+            emits += one.4.0;
+            held += one.4.1;
         }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb = |key| -> i64 {
@@ -766,7 +798,7 @@ impl Node {
             line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
         };
         format!(
-            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held={held} \
              repl_retained={kept} wal_unacked={unacked} wal_undurable={undurable} blocked={blocked} degraded={alone} \
              disk_readers={} disk_queued={} disk_queued_hwm={} disk_started={} disk_stopped_on_cancel={} \
              ckpt_running={} ckpts={}",
@@ -795,11 +827,15 @@ impl Node {
         };
         let list = to.is_some();
         let (mut accounts, mut total, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
+        let (mut held, mut misrouted) = (0, 0);
         for d in self.desks.iter() {
-            let (n, sum, pending, some) = d.ask(move |s| {
+            let (n, sum, pending, some, lost) = d.ask(move |s| {
                 let (mut n, mut sum, mut open, mut text) = (0u64, 0i64, 0u64, String::new());
                 // A standby serves none of its accounts.
-                let served = s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby());
+                let served = s
+                    .shard
+                    .objects()
+                    .filter(|(id, o)| o.type_id == account::TYPE_ID && !s.shard.is_standby() && s.shard.serves(**id));
                 for (id, o) in served {
                     let cents = balance(&o.payload).0;
                     n += 1;
@@ -809,15 +845,19 @@ impl Node {
                         let _ = writeln!(text, "{id} {cents}");
                     }
                 }
-                (n, sum, open, text)
+                let c = s.shard.follow_ups().counts();
+                (n, sum, open, text, (c.held, c.misrouted))
             });
             accounts += n;
             total = total.wrapping_add(sum);
             open += pending;
             text += &some;
+            (held, misrouted) = (held + lost.0, misrouted + lost.1);
         }
         match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
-            Ok(()) => format!("AUDIT {accounts} {total} {open} 1 0 0"),
+            Ok(()) => {
+                format!("AUDIT {accounts} {total} {open} {} {held} {misrouted}", self.progress.epoch.load(Relaxed))
+            }
             Err(no) => no,
         }
     }
@@ -854,9 +894,16 @@ impl Node {
             crate::say(format_args!("debug: admin accept held for {ms} ms"));
             return "OK".into();
         }
+        if let ("DROP-ANSWERS 1" | "DROP-ANSWERS 0", yes) = (what, what.ends_with('1')) {
+            DROPS.store(yes, Relaxed);
+            crate::say(format_args!("debug: answers {}", if yes { "dropped" } else { "sent" }));
+            return format!("OK dropped={}", DROPPED.load(Relaxed));
+        }
+        if let (Some(moves), Some(what)) = (&self.moves, what.strip_prefix("MOVE-STOP ")) {
+            return moves.halt(what);
+        }
         let Some(stall) = what.strip_prefix("STALL ") else {
-            let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
-            return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };
+            return "NO unknown request".into();
         };
         let mut n = stall.split_whitespace().map(|n| n.parse::<usize>().ok());
         match (n.next().flatten(), n.next().flatten()) {

@@ -5,17 +5,22 @@
 //   xengine write DIR   writes a space the C++ way: both superblock files, two generations,
 //                       and a WAL of Account creates and deposits in several flushes, most of them
 //                       in atomic groups.
+//   xengine maps FILE   per line, "P TEXT" a placement map or "C TEXT" a --cluster list: how it reads, with the map's
+//                       checksums, or that it does not.
 //   xengine placement DIR  prints the superblock placement verdict, as rust/tests/cross_engine.rs does.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 
+#include "snc/cluster.h"
 #include "snc/native_runtime.h"
+#include "snc/placement.h"
 #include "snc/storage.h"
 #include "snc/types/account.h"
 #include "snc/wal_format.h"
@@ -32,6 +37,35 @@ std::atomic<u64> g_durable{0};
 bool poll(void*) {
   if (g_wal) g_wal->poll(sri_now_ns(), false);
   return false;
+}
+
+void print_map(const ClusterMap& m) { std::printf(" %08x %08x\n", m.crc(), m.shape_crc()); }
+
+int read_maps(const std::string& path) {
+  std::ifstream in(path);
+  for (std::string line; std::getline(in, line);) {
+    const std::string text = line.substr(2);
+    if (line[0] == 'P') {
+      const auto p = Placement::decode(text);
+      std::printf("%s", p ? p->encode().c_str() : "malformed\n");
+      if (p) print_map(p->map());
+      continue;
+    }
+    try {
+      const auto groups = parse_cluster(text);
+      const ClusterMap map = ClusterMap::make(groups);
+      for (const ClusterGroup& g : groups) {
+        for (const ClusterMember& m : g.members) {
+          std::printf("[%s@%s:%u:%u:%u]", m.name.c_str(), m.host.c_str(), m.link_port, g.n_shards, m.client_port);
+        }
+        std::printf(",");
+      }
+      print_map(map);
+    } catch (const std::invalid_argument& e) {
+      std::printf("%s\n", e.what());
+    }
+  }
+  return 0;
 }
 
 int read_dir(const std::string& dir) {
@@ -115,11 +149,12 @@ int write_dir(const std::string& dir) {
 
 int main(int argc, char** argv) {
   if (argc != 3) {
-    std::fprintf(stderr, "usage: xengine read|write|placement DIR\n");
+    std::fprintf(stderr, "usage: xengine read|write|placement DIR | maps FILE\n");
     return 2;
   }
   const std::string mode = argv[1];
   if (mode == "read") return read_dir(argv[2]);
+  if (mode == "maps") return read_maps(argv[2]);
   if (mode == "write") return write_dir(argv[2]);
   if (mode == "placement") {
     const SbPlacementReport r = check_sb_placement(argv[2]);

@@ -190,6 +190,7 @@ if(PYTHON3)
   # A cluster member's shard count is its group's (docs/SHARD_COUNT_D3.md).
   add_test(NAME test_cluster_shards COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_cluster_shards.py
            ${CMAKE_BINARY_DIR})
+  add_test(NAME test_cluster_map COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_cluster_map.py ${CMAKE_BINARY_DIR})
   # Listener bind address and AUDIT NAME (AFR-F-02, docs/LISTENER_EXPOSURE.md).
   add_test(NAME test_listen_exposure COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_listen_exposure.py
            ${CMAKE_BINARY_DIR})
@@ -209,6 +210,8 @@ if(PYTHON3)
   add_test(NAME test_retry_refund COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_retry_refund.py ${CMAKE_BINARY_DIR})
   # A standby and a primary made of bytes: every Hello, stray connections, records, bounded memory (AFR-R-15).
   add_test(NAME test_node_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_node_link.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_link_bytes COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_link_bytes.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_link_transfers COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_link_transfers.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_standby_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_standby_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_primary_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_link.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_seed_link COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_seed_link.py ${CMAKE_BINARY_DIR})
@@ -222,6 +225,8 @@ if(PYTHON3)
   add_test(NAME test_backup_restore COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_backup_restore.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_fail_closed COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_fail_closed.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lineage_move COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lineage_move.py ${CMAKE_BINARY_DIR})
+  # Every MOVE request by hand: answers, order, loss, sessions, two drivers at once (docs/MIGRATION.md).
+  add_test(NAME test_moves COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_moves.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_s1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s1.py ${CMAKE_BINARY_DIR})
   # Pre-baseline readiness (docs/EXPERIMENTAL_BASELINE.md section 5): the
   # scenarios of the fixed code (B1: q3_runtime; B2: q5_catchup_race and
@@ -279,7 +284,7 @@ if(PYTHON3)
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
                test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_retry_refund test_transfer_room test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots test_two_copy test_empty_primary
-               test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
+               test_witness_hardening test_index_wire test_system_objects test_moves test_net_bench_rate
                test_standby_term_pair test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
 endif()
 

@@ -16,7 +16,12 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 54] = [
+const BUILT: [(&str, Option<&str>); 71] = [
+    ("--report-ms", Some("50")),
+    ("--move-units", Some("on")),
+    ("--move-unit-us", Some("9")),
+    ("--move-unit-bytes", Some("9")),
+    ("--move-window-bytes", Some("9")),
     ("--standby-reads", Some("500")),
     ("--seed-port", Some("1")),
     ("--seed-from", Some("a@127.0.0.1:1")),
@@ -44,6 +49,7 @@ const BUILT: [(&str, Option<&str>); 54] = [
     ("--data-dir", Some("d")),
     ("--audit-dir", Some(".")),
     ("--debug-admin", None),
+    ("--debug-barrier", Some("crash --debug-admin")),
     ("--admission", Some("s1")),
     ("--waiter-budget-bytes", Some("1")),
     ("--wal-buffer-budget-bytes", Some("1")),
@@ -71,15 +77,28 @@ const BUILT: [(&str, Option<&str>); 54] = [
     ("--tls-dir", Some("d --cluster-name lab")),
     ("--cluster-name", Some("lab --tls-dir d")),
     ("--lease-authority", Some("1")),
+    ("--cluster", Some("127.0.0.1:7000:1")),
+    ("--group", Some("1")),
+    ("--member", Some("1")),
+    ("--control", Some("127.0.0.1:1")),
+    ("--node-id", Some("1")),
+    ("--links-generation-file", Some("g")),
+    ("--links-generation-min", Some("1")),
+    ("--xnode-hb-ms", Some("1")),
+    ("--xnode-dead-ms", Some("1")),
+    ("--xnode-release-ms", Some("1")),
+    ("--xnode-block-ms", Some("1")),
 ];
 
 /// Variables read here, and what a wrong one is told.
-const BUILT_VARS: [(&str, &str); 5] = [
+const BUILT_VARS: [(&str, &str); 7] = [
     ("SNC_CKPT_IO", "SNC_CKPT_IO must be legacy or dsync"),
     ("SNC_CKPT_SYNC_TOKENS", "SNC_CKPT_SYNC_TOKENS must be 0..256"),
     ("SNC_FOLLOWUP_INTAKE", "SNC_FOLLOWUP_INTAKE must be on or off"),
     ("SNC_FOLLOWUP_WINDOW", "SNC_FOLLOWUP_WINDOW must be a number 0..1048576"),
     ("SNC_EXCHANGE_BUDGET", "SNC_EXCHANGE_BUDGET must be a number 0..16777216"),
+    ("SNC_LINK_HOLD_MAX", "SNC_LINK_HOLD_MAX must be a number 0..16777216"),
+    ("SNC_XNODE_ACCOUNTING", "SNC_XNODE_ACCOUNTING must be on or off"),
 ];
 
 /// Every `"PREFIX..."` in the C++ sources that `before` precedes.
@@ -137,20 +156,20 @@ fn every_cxx_flag_is_built_or_refused_by_name() {
 }
 
 #[test]
-fn every_cxx_variable_is_read_or_refused_by_name() {
+fn every_cxx_variable_is_read() {
+    // Neither has a wrong value.
+    let free = ["SNC_TRACE", "SNC_HA_KEEP"];
     let name = |v: &String| {
-        v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase()) && !v.starts_with("SNC_DEBUG_") && v != "SNC_TRACE"
+        let upper = v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase());
+        upper && !v.starts_with("SNC_DEBUG_") && !free.contains(&v.as_str())
     };
     let vars: Vec<String> = literals("", "SNC_").into_iter().filter(name).collect();
-    assert!(vars.len() >= 8, "{vars:?}");
+    assert!(vars.len() >= 7, "{vars:?}");
     let args = ["--shards", "1", "--data-dir", "d", "--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
     for var in vars {
         let (code, err) = run(&args, Some(&var));
-        let (want, says) = match BUILT_VARS.iter().find(|v| v.0 == var) {
-            Some((_, why)) => (2, format!("snc_server: refused: {why}")),
-            None => (3, format!("snc_rs_server: {var} is not built yet: needs ")),
-        };
-        assert!(code == Some(want) && err.starts_with(&says), "{var}: {code:?} {err}");
+        let Some((_, why)) = BUILT_VARS.iter().find(|v| v.0 == var) else { panic!("{var} is not read") };
+        assert!(code == Some(2) && err.starts_with(&format!("snc_server: refused: {why}")), "{var}: {code:?} {err}");
     }
 }
 

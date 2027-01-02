@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
-use snc_core::{CkptConfig, Durability, ExecOptions, Intake, ObjectId, Shard, Status, init};
+use snc_core::{Config, Durability, ExecOptions, ObjectId, Shard, Status, init};
 
 fn ids(result: &[u8]) -> BTreeSet<ObjectId> {
     let all: BTreeSet<_> = result.as_chunks::<16>().0.iter().map(|id| ObjectId::from_bytes(id)).collect();
@@ -35,7 +35,7 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
         let key = keys[rng.below(6) as usize].clone();
         let touched = match (rng.below(100), some) {
             (0..15, _) if key_of.len() < 40 => {
-                let id = s.mint(|_, _| true);
+                let id = s.mint(|_, _| true).unwrap();
                 let _ = s.create_as(id, TYPE_ID, &create_args(0, 1, &key, b"n"));
                 key_of.insert(id, key.clone());
                 vec![key]
@@ -106,7 +106,7 @@ fn a_lookup_waits_for_exactly_what_it_reflects() {
 
 #[test]
 fn in_memory_nothing_is_pending_and_no_more_is_found_than_asked_for() {
-    let mut s = Shard::in_memory(&leases(), 1, CkptConfig::default(), Intake::default()).unwrap().pop().unwrap();
+    let mut s = Shard::in_memory(&leases(), 1, &Config::default()).unwrap().pop().unwrap();
     for key in [b"a", b"b"] {
         for _ in 0..3 {
             let made = s.create(TYPE_ID, &create_args(0, 1, b"a", b"n"));

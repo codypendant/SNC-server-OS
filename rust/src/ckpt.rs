@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::clock::now_ns;
+use crate::cluster::Home;
 use crate::crc32c::crc32c;
 use crate::id::{ObjectId, SLOTS};
 use crate::node::{failed, put};
@@ -19,7 +20,7 @@ use crate::promote::Order;
 use crate::readiness::Held;
 use crate::replica::Line;
 use crate::seed::{Kept, Seeds};
-use crate::shard::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, owner};
+use crate::shard::{DEFAULT_SEGMENT_BYTES, Halt, OpenError, Shard, owner};
 use crate::space::{self, Superblock};
 use crate::types::CATALOG;
 use crate::wal::{self, BLOCK, FORMAT, MAX_SHARDS, RecType, Record, fatal, fault, sync_dir};
@@ -238,6 +239,14 @@ pub struct Progress {
     /// The space's, for the other node and the admin port. Each shard has its own copy, which changes first.
     pub term: AtomicU64,
     pub standby: AtomicBool,
+    /// From when a promotion begins until it is over.
+    pub promoting: AtomicBool,
+    /// The lease authority of the space; 0: not known.
+    pub lineage: AtomicU64,
+    /// Of the placement map; 1 outside a cluster.
+    pub epoch: AtomicU64,
+    /// The highest that another group sent a follow-up under, or what its low half shows of it.
+    pub epoch_seen: AtomicU64,
     /// The lease block it holds.
     pub block: Mutex<(u64, u64)>,
     /// Of a primary with witnesses.
@@ -252,11 +261,12 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32) -> Progress {
+    pub(crate) fn new(start_lsn: &[u64], sync_tokens: u32, home: Option<&Home>) -> Progress {
         let of_each = |n: u64| start_lsn.iter().map(|_| n.into()).collect();
         let (keep, held) = (of_each(u64::MAX), of_each(0));
         let start_lsn = start_lsn.iter().map(|&l| l.into()).collect();
-        Progress { start_lsn, keep, held, tokens: Arc::new(SyncTokens::new(sync_tokens)), ..Progress::default() }
+        let (tokens, epoch) = (Arc::new(SyncTokens::new(sync_tokens)), home.map_or(1, |h| h.map.epoch).into());
+        Progress { start_lsn, keep, held, tokens, epoch, ..Progress::default() }
     }
 
     pub(crate) fn is(&self, term: u64, standby: bool, block: (u64, u64)) {
@@ -373,6 +383,7 @@ pub struct Checkpointer {
     pub(crate) line: Arc<Line>,
     /// What `orders` were given; for the thread that takes the checkpoints.
     pub asked: Option<Receiver<Order>>,
+    pub(crate) halt: Option<Halt>,
     /// How long the start's own checkpoint took, if it needed one.
     pub first: Option<Duration>,
     /// Whether the start changed the number of shards.
@@ -396,6 +407,7 @@ impl Checkpointer {
             progress,
             line,
             asked: None,
+            halt: None,
             first: None,
             remapped: false,
         }

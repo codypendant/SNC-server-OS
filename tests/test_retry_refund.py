@@ -215,6 +215,8 @@ def own(auth, work):
     got = [c.recv() for _ in range(2)]
     assert [r[0] for r in got] == [0, 0] and not any(r[2] & 1 for r in got), got
     r = c.ask(EXEC, BALANCE, a, flags=UNDURABLE)
+    while r[4] == 2:
+        r = c.ask(EXEC, BALANCE, a, flags=UNDURABLE)
     assert r[0] == 0 and r[2] == 0 and r[4] == 3, r  # not on disk: created, debited, refunded
     assert struct.unpack_from("<q", r[5])[0] == 1000, r
     kill(n)

@@ -59,6 +59,7 @@ and prints the evidence. Without it, the fixed behavior is asserted.
 
 Usage: test_fail_closed.py BUILD_DIR [--old OLD_BUILD_DIR] [SCENARIO ...]
 """
+import contextlib
 import glob
 import os
 import shutil
@@ -68,6 +69,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import first_start  # noqa: E402
@@ -177,7 +179,6 @@ class Probe:
     sample where a node served is kept."""
 
     def __init__(self, c, pairs, period=0.01):
-        import threading
         self.c, self.pairs, self.period = c, pairs, period
         self.served, self.samples, self.stop_ = [], 0, False
         self.t = threading.Thread(target=self.run, daemon=True)
@@ -816,7 +817,6 @@ def scenario_f7(c, ev):
     the barrier held open with --debug-barrier): the driver waits; once the
     member is a primary it has re-sealed S; the move commits; S is never
     served by two groups."""
-    import threading
     ids, S = c.create(1, 1, in_slot=10)
     a = owner_primary(c, S)
     b = 3 if a == 1 else 1
@@ -956,7 +956,6 @@ def scenario_f19(c, ev, forced=False):
     7), and the second failover still has every acked write. No deposit is
     acknowledged while the standby is away (docs/AFR_TWO_COPY_DEFAULT.md,
     TC-2)."""
-    import threading
     ids, S = c.create(1, 1, in_slot=10)
     a = owner_primary(c, S)
     b = 3 if a == 1 else 1
@@ -1161,6 +1160,118 @@ def scenario_f15(c, ev):
     c.control_up()
     c.promote(qa)
     assert c.info(qa, S)["serving"] == 1 and read_role(c, qa) == "primary\n"
+
+
+@contextlib.contextmanager
+def unsynced(d, armed):
+    """A server started in here cannot sync the directory `d` itself while the file `armed` is there."""
+    lib, src = f"{armed}.so", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fail_files.c")
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, src, "-ldl"], check=True)
+    had = dict(os.environ)
+    up, name = os.path.split(d)
+    os.environ.update(LD_PRELOAD=lib, DATA=up, FAIL=f"sync /{name}$", ARMED=armed)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(had)
+
+
+def scenario_asked(c, ev):
+    """The barrier goes by what was decided last, not by a map this node has heard of: a move has committed, the source's
+    standby has neither its seal nor the new map, and only PLACEMENT SYNC can tell it. Unanswered, nothing is served."""
+    ids, S = c.create(1, 1, in_slot=5)
+    a = owner_primary(c, S)
+    b = 3 if a == 1 else 1
+    qa = c.peer(a)
+    before = {w: ask(w, "PLACEMENT GET") for w in c.wports}
+    decided, first, odd = ask(c.wports[0], "PLACEMENT SYNC"), [], []
+    silent, fronts = threading.Event(), [socket.create_server(("127.0.0.1", 0)) for _ in c.wports]
+    silent.set()
+
+    def serve(front, witness):
+        while True:
+            try:
+                s, _ = front.accept()
+            except OSError:
+                return
+            with s, contextlib.suppress(OSError):
+                line = s.makefile().readline().strip()
+                if line == "PLACEMENT GET":
+                    s.sendall((before[witness] + "\n").encode())
+                elif line == "PLACEMENT SYNC" and odd and front is fronts[0]:
+                    s.sendall((odd[0] + "\n").encode())
+                elif line == "PLACEMENT SYNC" and first:
+                    s.sendall((first.pop() + "\n").encode())
+                elif line != "PLACEMENT SYNC" or not silent.is_set():
+                    s.sendall(((ask(witness, line, 5) or "") + "\n").encode())
+
+    for f, w in zip(fronts, c.wports):
+        getattr(sys.modules.get("sitecustomize"), "witness", lambda port: None)(f.getsockname()[1])
+        threading.Thread(target=serve, args=(f, w), daemon=True).start()
+    behind = ["--control", ",".join(f"127.0.0.1:{f.getsockname()[1]}" for f in fronts)]
+    log, armed = f"{c.work}/n{qa}.log", f"{c.work}/armed"
+    try:
+        c.kill(qa)
+        with unsynced(f"{c.work}/n{qa}", armed):
+            c.start(qa, standby_of=a, extra=behind)
+        wait(lambda: c.role(qa) == "s" and c.caught_up(qa, S, len(ids)), "A's standby caught up")
+        assert c.ask(a, "DEBUG REPL-PAUSE 1") == "OK"
+        assert c.ctl("move", S, c.group_of(b))[0] == "DONE"
+        c.kill(a)
+
+        def refused(why):
+            had = open(log).read().count(why)
+            if c.how == "offline":
+                c.kill(qa)
+                with unsynced(f"{c.work}/n{qa}", armed):
+                    c.start(qa, extra=behind)
+                assert c.server[qa].wait(timeout=60) != 0
+            else:
+                assert c.ask(qa, "PROMOTE") == "OK"
+            wait(lambda: open(log).read().count(why) > had, why, timeout=60)
+            assert read_role(c, qa) == "standby\n"
+
+        unread = "control: no linearizable placement read: "
+        barrier = ("snc_server: not started: start barrier: this data directory was last a standby (its records may be a "
+                   "lossy prefix), so the placement must be read linearizably before it serves, and the control plane did "
+                   "not answer\n" if c.how == "offline" else "promote: no linearizable placement read (start barrier)")
+        refused(barrier)
+        refused(unread + "no control member answered\n")
+        silent.clear()  # the first member decides: no other one is asked after it
+        nothing, cluster = unread + "no placement (or a malformed one) in the control plane\n", before[c.wports[0]].split()[2]
+        for answer, why in (("STATE 0", nothing), ("STATE 2 v1 x", nothing),
+                            (decided.replace(cluster, "cluster=" + "cd" * 16), "control: the control plane serves another cluster\n")):
+            odd[:] = [answer]
+            refused(why)
+        odd.clear()
+        silent.set()
+        if c.how == "offline":
+            first.append(decided)
+            refused("start barrier: the control plane stopped answering before this node could serve")
+        silent.clear()
+        unkept = "cannot write " if c.how == "offline" else "is not adopted"
+        os.mkdir(f"{c.work}/n{qa}/placement.tmp")
+        refused(unkept)
+        os.rmdir(f"{c.work}/n{qa}/placement.tmp")
+        open(armed, "w").close()
+        refused(unkept if c.how == "offline" else barrier)  # the running one says it once for each map
+        assert "failed sync" in open(log).read()
+        os.unlink(armed)
+        if c.how == "offline":
+            first.append(decided)  # the move commits after the start has asked, and before it serves
+            c.start(qa, extra=behind)
+        else:
+            assert c.ask(qa, "PROMOTE") == "OK"
+        wait(lambda: c.role(qa) in ("p", "n"), "A's standby took over", timeout=60)
+        assert not first
+        iq = c.info(qa, S)
+        ev.update(slot=S, info=iq, old_group=statuses(c.client[qa], ids), dest=statuses(c.client[b], ids))
+        assert iq["serving"] == 0 and iq["map_group"] == c.group_of(b), iq
+        assert ev["old_group"] == {"E_MOVED": len(ids)} and ev["dest"] == {"OK": len(ids)}, ev
+    finally:
+        for f in fronts:
+            f.close()
 
 
 def scenario_f18(c, ev):
@@ -1612,13 +1723,12 @@ def scenario_f7_prepared(c, ev):
     while the move is PREPARED and its barrier is held open (ROLE m); the
     driver, run meanwhile, waits; the promoted node seals S at the barrier
     and the move completes; it never serves S."""
-    import threading
     ids, S = c.create(1, 1, in_slot=10)
     a = owner_primary(c, S)
     b = 3 if a == 1 else 1
     qa = c.peer(a)
     c.kill(qa)
-    c.start(qa, standby_of=a, extra=["--debug-barrier", "hold:4000"])
+    c.start(qa, standby_of=a, extra=["--debug-barrier", "hold:4000", "--group-commit-us", "1000000"])
     wait(lambda: c.role(qa) == "s", "A's standby back")
     wait(lambda: c.caught_up(qa, S, len(ids)), "A's standby caught up")
     out, _ = c.ctl("move", "--stop-after", "prepared", S, c.group_of(b))
@@ -1627,6 +1737,9 @@ def scenario_f7_prepared(c, ev):
     c.kill(a)
     assert c.ask(qa, "PROMOTE") == "OK"
     wait(lambda: c.role(qa) == "m", "ROLE m while the barrier is held")
+    wait(lambda: "start barrier held" in open(f"{c.work}/n{qa}.log").read(), "the barrier held")
+    sealed = c.info(qa, S)
+    assert sealed["phase"] == 2 and sealed["durable"] == 1, sealed
     res = {}
     t = threading.Thread(target=lambda: res.update(r=c.ctl("move", S, c.group_of(b))))
     t.start()
@@ -1656,7 +1769,6 @@ def scenario_admin_pool(c, ev):
     """The test's own asks against a full pending-handshake pool (TLS
     mode): four handshakes from the members' address queue behind an ask
     while node 2 is stopped; the ask is still answered."""
-    import threading
     for _ in range(5):
         c.server[2].send_signal(signal.SIGSTOP)
         out, held = [], []
@@ -1737,8 +1849,8 @@ def size_measure():
 
 # Every scenario of the fixed code that needs no older build (ctest runs
 # these); compat and f7b need --old.
-ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f15",
-       "f17:f1", "f17:f5", "f17:f6", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
+ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f15", "asked",
+       "f17:f1", "f17:f5", "f17:f6", "f17:asked", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
        "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "admin_pool", "size", "init_fail"]
 
 

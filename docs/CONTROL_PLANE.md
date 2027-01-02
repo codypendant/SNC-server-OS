@@ -168,7 +168,10 @@ node and client can hold all of it.
   have one with their own group in it.
 - **Persistence**: the placement state lives in the control members' state
   files (as the witnesses' state does today); each node also keeps its last
-  map in its data directory.
+  map in its data directory. It reads and writes that file only while it
+  holds the directory's lock, and goes by a newer map only once it has
+  stored it; a `node` or `placement` file that is empty or cannot be read
+  refuses the start (AFR-R-68).
 - **Starting from a stored map is safe** (settled at step 3,
   docs/MIGRATION.md, "Proof"). A node that cannot reach the control plane
   at restart serves from its stored map: a sealed source never serves

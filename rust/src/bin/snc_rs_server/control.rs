@@ -8,8 +8,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use snc_core::lease::Leases;
+use snc_core::trace::Caller;
 use snc_core::{Checkpointer, OpenError, Order, Replica, Shard, Team, boot_ns, now_s};
 
+use crate::plane::Plane;
 use crate::say;
 use crate::witnesses::{PATIENCE, Witnesses};
 use crate::worker::Desk;
@@ -49,6 +51,7 @@ pub struct Control {
     pub desks: Desks,
     pub timed: Arc<Timed>,
     pub leases: Leases,
+    pub plane: Option<Arc<Plane>>,
     /// The standby of what is a standby now.
     pub replica: Option<Replica>,
     pub witnesses: Option<Witnesses>,
@@ -134,7 +137,9 @@ impl Control {
                 ));
             }
         }
-        match self.ckpt.promote(&self.leases, self.replica.clone(), &self.desks) {
+        let _caller = Caller::enter("promote");
+        let leaving = || self.plane.as_ref().map_or(Some(None), |p| p.leaving());
+        match self.ckpt.promote(&self.leases, self.replica.clone(), &self.desks, leaving) {
             Ok(took) => {
                 say(format_args!("promoted to primary: term {}, in {:.3}s", self.ckpt.term(), took.as_secs_f64()));
                 true

@@ -273,7 +273,7 @@ impl Witness {
         // A NOT READY chosen but announced to nobody must be finished first: on the older READY this one
         // would find nothing to change and answer OK while NOT READY is chosen.
         if verb == b"READY" {
-            self.paxos.read_linear(&machine(group)).ok_or("no quorum")?;
+            self.paxos.read_linear(&machine(group), false).ok_or("no quorum")?;
         }
         let change = |base: &Value| {
             let v = base.version;
@@ -323,7 +323,7 @@ impl Witness {
             [false, true] => 1,
             _ => return Err("ambiguous identity".into()),
         };
-        let v = self.paxos.read_linear(&machine(group)).ok_or("no quorum")?;
+        let v = self.paxos.read_linear(&machine(group), false).ok_or("no quorum")?;
         let s = match State::parse(&v)? {
             Some(s) if s.space != space => return Err("another space".into()),
             Some(s) => s,

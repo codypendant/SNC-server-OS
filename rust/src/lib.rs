@@ -7,15 +7,19 @@ pub mod account;
 mod ckpt;
 #[doc(hidden)]
 pub mod clock;
+pub mod cluster;
 pub mod conn;
 mod crc32c;
 mod followup;
 mod id;
 mod index;
 pub mod lease;
+mod links;
 mod node;
+mod node_link;
 pub mod pacer;
 mod part;
+pub mod placement;
 mod promote;
 mod readiness;
 mod replica;
@@ -24,14 +28,18 @@ mod seed;
 mod sender;
 mod session;
 mod shard;
+pub mod slot;
 mod space;
 mod sys;
+mod table;
 pub mod tls;
 #[doc(hidden)]
 pub mod trace;
 mod types;
 pub mod wal;
 pub mod witness;
+#[doc(hidden)]
+pub mod xnode;
 mod xxh3;
 
 #[doc(hidden)]
@@ -43,22 +51,25 @@ pub use ckpt::{HELD, Manifest, Part};
 pub use followup::{Intake, IntakeGauges, Item, Parcel};
 pub use id::{IdMap, ObjectId, SLOTS};
 pub use index::MAX_KEY;
+pub use links::From as LinksFrom;
 #[doc(hidden)]
-pub use node::{hold, open_history, read_history};
+pub use node::{hold, open_history, put, read_history};
+pub use node_link::{Config as LinkConfig, LinkGauges};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
 pub use promote::{Order, Team};
 #[doc(hidden)]
 pub use readiness::{Ask, Did, Heard, Held, Seen, Talk, Why};
 pub use replica::LinkStats;
-pub use sender::{Greeting, Replica};
+pub use sender::{Greeting, Replica, Shipped};
 #[doc(hidden)]
 pub use sender::{PAUSED, READS, STALLED};
 #[doc(hidden)]
 pub use session::request_hash;
 pub use session::{Seq, now_s};
 pub use shard::{
-    Admission, Adopt, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Probe,
-    Rebind, Reply, Shard, Stats, init, init_with, lock, owner, read_superblock, recover, replay,
+    Admission, Adopt, Chain, Config, DEFAULT_SEGMENT_BYTES, Decided, Durability, ExecOptions, Halt, Image, Limits,
+    Object, OpenError, Pending, Probe, Rebind, Reply, Report, Shard, Stats, Step, init, init_with, lock, owner,
+    read_superblock, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

@@ -242,9 +242,14 @@ fn a_standby_that_is_late_or_away_or_hangs() {
         wait_for(&p, "achievable=ha");
         settled(&p, &s);
         let (log, say) = (p.log(), |what: &str| format!("snc: shard 1: {what}\n"));
-        assert_eq!(log.matches(&say("standby unreachable, continuing without it")).count(), 4, "{log}");
-        assert_eq!(log.matches(&say("standby caught up, replication is synchronous again")).count(), 4, "{log}");
-        assert_eq!(log.matches("standby shard 1 stopped acking: treating it as down\n").count(), 1, "{log}");
+        // A standby that the machine holds up for 300 ms is down for that time too.
+        let (down, up) = (
+            say("standby unreachable, continuing without it"),
+            say("standby caught up, replication is synchronous again"),
+        );
+        assert!(log.matches(&down).count() >= 4, "{log}");
+        assert_eq!(log.matches(&down).count(), log.matches(&up).count(), "{log}");
+        assert!(log.contains("standby shard 1 stopped acking: treating it as down\n"), "{log}");
         drop((p, s));
 
         // The same directories, and a primary that waits for ever, as C++ does.

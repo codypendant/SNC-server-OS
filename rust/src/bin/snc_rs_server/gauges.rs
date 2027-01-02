@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use snc_core::clock::now_ns;
-use snc_core::{IntakeGauges, PartGauges, Progress};
+use snc_core::{IntakeGauges, LinkGauges, PartGauges, Progress};
 
 pub const PUBLISH: Duration = Duration::from_micros(50);
 
@@ -53,8 +53,17 @@ snc_core::gauges! {
     pending_peak published_ns
 }
 
-fn all(live: &Live, part: &PartGauges, intake: &IntakeGauges) -> impl Iterator<Item = (&'static str, u64)> {
-    live.each().chain(part.each()).chain(intake.each())
+fn all(
+    live: &Live,
+    part: &PartGauges,
+    intake: &IntakeGauges,
+    links: &LinkGauges,
+) -> impl Iterator<Item = (&'static str, u64)> {
+    live.each().chain(part.each()).chain(intake.each()).chain(links.each())
+}
+
+fn none() -> Vec<(&'static str, u64)> {
+    all(&Live::default(), &PartGauges::default(), &IntakeGauges::default(), &LinkGauges::default()).collect()
 }
 
 /// One shard's published values: a seqlock with one writer. The orders and why they suffice are those of C++'s
@@ -69,9 +78,7 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Board {
-        let values = all(&Live::default(), &PartGauges::default(), &IntakeGauges::default())
-            .map(|(name, v)| (name, v.into()))
-            .collect();
+        let values = none().into_iter().map(|(name, v)| (name, v.into())).collect();
         Board { seq: AtomicU64::new(0), values, seen: AtomicU64::new(0) }
     }
 }
@@ -91,10 +98,10 @@ impl Snapshot {
 
 impl Board {
     /// By its shard only.
-    pub fn publish(&self, live: &Live, part: &PartGauges, intake: &IntakeGauges) {
+    pub fn publish(&self, live: &Live, part: &PartGauges, intake: &IntakeGauges, links: &LinkGauges) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Release);
-        for ((_, to), (_, v)) in self.values.iter().zip(all(live, part, intake)) {
+        for ((_, to), (_, v)) in self.values.iter().zip(all(live, part, intake, links)) {
             to.store(v, Ordering::Release);
         }
         self.seq.store(s + 2, Ordering::Release);
@@ -182,13 +189,7 @@ mod tests {
 
     #[test]
     fn the_live_gauges_are_among_the_names() {
-        assert!(
-            all(&Live::default(), &PartGauges::default(), &IntakeGauges::default()).all(|(l, _)| NAMES
-                .split_whitespace()
-                .filter(|n| *n == l)
-                .count()
-                == 1)
-        );
+        assert!(none().into_iter().all(|(l, _)| NAMES.split_whitespace().filter(|n| *n == l).count() == 1));
     }
 
     #[test]
@@ -208,7 +209,7 @@ mod tests {
         let publish = |n| {
             let (waiters_now, wal_next_lsn) = (n, n);
             let live = Live { waiters_now, wal_next_lsn, pending_peak: n, published_ns: n, ..Live::default() };
-            b.publish(&live, &PartGauges::default(), &IntakeGauges::default());
+            b.publish(&live, &PartGauges::default(), &IntakeGauges::default(), &LinkGauges::default());
         };
         publish(1);
         // Two million, and more where the reader had few turns.
@@ -219,7 +220,14 @@ mod tests {
                 || (whole.load(Relaxed) <= 100 && start.elapsed() < Duration::from_secs(30))
         };
         thread::scope(|t| {
-            let writer = t.spawn(|| (1..).take_while(more).for_each(publish));
+            let writer = t.spawn(|| {
+                for n in (1..).take_while(more) {
+                    publish(n);
+                    if n % 1024 == 0 {
+                        thread::sleep(Duration::from_micros(10)); // without a pause the reader may never see one whole
+                    }
+                }
+            });
             while !writer.is_finished() {
                 let v = b.read();
                 if v.whole {

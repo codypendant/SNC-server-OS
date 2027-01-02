@@ -1,5 +1,5 @@
 use crate::id::ObjectId;
-use crate::{account, session};
+use crate::{account, session, slot};
 
 /// Wire values match the C++ engine's `snc::Status` (include/snc/types.h).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -19,8 +19,14 @@ pub enum Status {
     Stale = 12,
     ReplayedOld = 13,
     NotOwner = 14,
+    /// Another group's, by this node's map.
+    Moved = 16,
     /// This primary was replaced while the answer waited for its standby: the request may have taken effect or not.
     Fenced = 17,
+    /// This node's by its map, but nothing here shows that all of it has arrived.
+    Migrating = 18,
+    /// Of a move: the other group's IDs are not from the same lease blocks.
+    Lineage = 19,
     SessionExpired = 20,
 }
 
@@ -68,6 +74,8 @@ pub struct FollowUp {
     pub op: u32,
     /// Runs on the sender, with the same arguments, if there is no such object; 0: nothing does.
     pub fail_op: u32,
+    /// Bytes of `args` that are its arguments: exactly what the op takes, or it is refused.
+    pub len: u8,
     pub args: [u64; 2],
 }
 
@@ -111,15 +119,14 @@ impl TypeDesc {
     }
 }
 
-static TYPES: &[&TypeDesc] = &[&account::TYPE, &session::TYPE];
+static TYPES: &[&TypeDesc] = &[&account::TYPE, &session::TYPE, &slot::TYPE];
 
 /// Types below it are the runtime's own: no client makes, changes or deletes one.
 pub const FIRST_USER_TYPE: u32 = 256;
 
 /// The type list of every checkpoint: ID, schema version and name. C++ refuses one that names a type otherwise.
-/// This build keeps no object of the last one yet.
 pub const CATALOG: [(u32, u16, &str); 3] =
-    [(account::TYPE_ID, 1, "Account"), (session::TYPE_ID, 1, "System.Session"), (2, 1, "System.SlotState")];
+    [(account::TYPE_ID, 1, "Account"), (session::TYPE_ID, 1, "System.Session"), (slot::TYPE_ID, 1, "System.SlotState")];
 
 /// The largest record any type can have.
 pub fn largest_record() -> usize {

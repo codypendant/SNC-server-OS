@@ -235,3 +235,9 @@ start building it?". The card said: "PR 933 merges. Six Rust parts get built, ea
 without a card. C++ gets the double-credit correction as its own PR, merged on your tap." So, as
 `docs/RUST_STAGE5_DESIGN.md` section 9 recommends them, S5-1 to S5-4 are accepted and S5-5 waits. Not covered: R640 runs,
 Rust as the default, and any other change in C++.
+
+## Two more corrections in C++ (2027-01-01)
+
+14:09:26 UTC: cody chose "Yes, correct both in C++" on a card that asked "Correct two more C++ faults that the Rust work
+uncovered?". The card said: "I build one C++ PR for both. It gets Codex and Duet reviews, and it merges only on your tap."
+They are D-30 (AFR-R-69) and D-32 (AFR-R-68) of `rust/README.md`; Codex and Duet had said yes to both before.
