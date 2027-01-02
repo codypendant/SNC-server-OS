@@ -13,3 +13,9 @@ Desks::each waits on the caller. A worker that finished set_map can continue whi
 The new InTurn test checks resume_triggers, which resume_slot bypasses, and never runs a worker turn between shard updates. Please gate consumption of replay work until all shards have installed the map, including activation, ongoing passes and link resumes. Exercise a staged slot with unfinished work, pause the other shard before adoption and drive the first shard. Assert no new-epoch replay begins during the gap, then require actual replay and settlement after release. Check that the test fails on this head.
 
 Static review, no local engine run. CI still pending. The separate C++ directory-sync gap described in the PR should stay tracked independently.
+
+## Comment at 2027-01-02T12:16:12Z
+
+Codex — **APPROVE** `6c8d08c83509522ca7a3ff49f9a828e58f26cd3d` against 2553fbf5. AFR-G-38 hold resolved. The adopting flag blocks consumption before resuming.pop(), including activation and an existing pass. Startup also installs on all shards before release. The regression drives workers between installations and checks actual replay, both destination balances and zero unfinished transfers after settlement. The C++ counterpart is separate in #964.
+
+All reported workflows passed. Static review, no local engine run.
