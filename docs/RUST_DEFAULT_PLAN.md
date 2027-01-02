@@ -43,13 +43,20 @@ three gates, and every operation is one it can tell from every other:
 - **The client's log** names each operation before it is sent, and then its answer: done, refused, or not known. It is
   synced outside the machine or the disk that the test breaks. Done means there exactly once, refused means not there,
   not known means at most once. A repeat of the same number belongs to the same operation.
-- **Who serves.** A second client asks both nodes of each pair all the time and logs when each request was sent and
-  answered, by one clock. Once the node of a newer term has answered, an OK of the older one to a request sent later is
-  a failure. So is a value older than one answered before.
+- **Who serves.** A second client asks every node that may have an account, all the time, by one clock: both nodes of a
+  pair, and for a slot that moves both groups. It logs when each request was sent and answered, by which group, in which
+  term and at which placement epoch. *Within a pair*: once the node of a newer term has answered, an OK of the older one
+  to a request sent later is a failure. *Between groups*, whose terms say nothing about each other: once the new group
+  has answered for a slot, an OK of the old one to a request sent later is a failure, whatever its value, unless a later
+  move took the slot back (AFR-G-37). A value older than one answered before is a failure everywhere. `Watch` in
+  `test_move_failover.py` is the start of this.
+- **The load** has both kinds of work: transfers between the groups, and numbered deposits that are sent again.
 - **Progress.** Each run states beforehand how many operations, takeovers and finished moves it must reach. Fewer is
   *not decided*.
-- **The checker is tested first**: a log with one operation taken out, one doubled, one pair of equal size swapped, and
-  two nodes that serve at once. It must report each of the four.
+- **The checker is tested first.** It must report: one operation taken out; one doubled; two nodes of a pair that serve
+  at once; the old group of a moved slot that serves on, with no term changed and equal values in both groups. It must
+  accept a slot that moved away and properly came back. And it must refuse to judge a log with two open operations of
+  the same amount on one account, since no balance can tell those apart.
 
 ### 3.2 The seven
 
