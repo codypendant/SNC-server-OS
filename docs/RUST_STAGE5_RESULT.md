@@ -48,7 +48,8 @@ server, or on the Rust engine where a server does not show it. By reading, case 
 | C++ | On Rust |
 |---|---|
 | `test_cluster` kill and restart, group failover | `test_xnode_proc.py` x6, x7; `test_move_failover.py` |
-| `test_migrate`, every step and failure | `test_move_failover.py`, the same names |
+| `test_migrate`, every step and failure but one | `test_move_failover.py`, the same names, 66 of its 67 cases |
+| `activated/driver/hint`: nobody tells the nodes of the new map, and a node that gets a follow-up sent under it asks at once | `test_node_link.py` `hinted`, on both engines: such a follow-up arrives, the server then asks many times faster than its one look a second, adopts the map, runs the follow-up, and goes back to one look. Without the rule the case fails on either engine. A whole move that only this rule finishes is not run: no server has a switch for its one look a second |
 | `test_stage_chain` B A W M R | `moves.rs` `a_copy_is_made_in_turns_and_waits_for_the_disk`, `what_is_left_of_a_slot_goes_in_turns_too`; `test_s1.py` `off`, `crash` |
 | I SU G | `moves.rs` `one_copy_at_a_time_and_a_newer_move_takes_over`; `test_s1.py` `duplicate`, `fence` |
 | `test_proof` C D E | `test_cluster_map.py` `arrived`, `kept`; `moves.rs` `a_staged_slot_is_served_from_its_own_commit_on`; `test_fail_closed.py` |
@@ -97,8 +98,8 @@ Rust does none of the three.
 
 | # | Question | Recommendation |
 |---|---|---|
-| **S5-8** *cody* | Accept Stage 5 with the 102 open rows of section 7? | **Yes.** 33 are about things a Rust server cannot have (the C++ program interface, the C++ tools, statuses it never sends) or wait for S5-5. The 69 others are in Rust: numbers, words and counters that no test shows in full |
-| **S5-9** *cody* | What comes next: the preparation of RB-7 (may Rust become the default?) | **Yes**, as a plan first: what has to be shown before Rust may be the default, which runs on the R640 that takes, and what becomes of the tools and client libraries that are C++ today. No switch and no R640 run without a further yes |
+| **S5-8** *cody* | Accept Stage 5 with the 102 open rows of section 7? | **Yes.** 33 are about things a Rust server cannot have (the C++ program interface, the C++ tools, statuses it never sends) or wait for S5-5. The 69 others are in Rust, but no test shows all of them. Most are numbers, words and counters. **Four are safety rules**: both shards have a new map before either sends its unsettled follow-ups again (`guarantee.AFR-G-38`), every connection checks who the other side is (`guarantee.AFR-G-64`, shown for the links), a fenced node stops running follow-ups itself (`contract.shard.withdraw.links-closed`), and a seal that waits for a silent standby ends right (`contract.engine.wait-lsn.withdrawn`). They stay open and get their tests before any switch under RB-7 |
+| **S5-9** *cody* | What comes next: the preparation of RB-7 (may Rust become the default?) | **Yes**, as a plan first: what has to be shown before Rust may be the default (the tests of the four safety rules of S5-8 among it), which runs on the R640 that takes, and what becomes of the tools and client libraries that are C++ today. No switch and no R640 run without a further yes |
 
 ## 7. The 102 open rows
 
@@ -120,10 +121,11 @@ Partial means: Rust has it, but no test shows all of it, or it differs in a deta
 
 | Rows | Why | Which |
 |---|---|---|
-| 14 | A number that is only read in both sources, or that a test would also accept with another value | `config.link_hold_max`, `config.move_unit_bytes`, `config.move_unit_us`, `config.move_window_bytes`, `config.placement_poll_ms`, `const.ha.kHandshakeMs`, `const.ha.kIdleMs`, `const.ha.kRetryMs`, `const.node_link.kConnectTimeoutNs`, `const.node_link.kOutCap`, `const.node_link.kRetryNs`, `contract.engine.map.hint-refresh`, `time.control.resolve`, `time.engine.watch_placement` |
+| 13 | A number that is only read in both sources, or that a test would also accept with another value | `config.link_hold_max`, `config.move_unit_bytes`, `config.move_unit_us`, `config.move_window_bytes`, `config.placement_poll_ms`, `const.ha.kHandshakeMs`, `const.ha.kIdleMs`, `const.ha.kRetryMs`, `const.node_link.kConnectTimeoutNs`, `const.node_link.kOutCap`, `const.node_link.kRetryNs`, `time.control.resolve`, `time.engine.watch_placement` |
 | 13 | One of its statuses is not seen in a test (E_STANDBY, or the one Rust does not have: E_SHUTTING_DOWN, E_NO_MEMORY, E_WRONG_NODE) | `status.engine.export_slot`, `status.engine.seal_slot`, `status.engine.slot_objects`, `status.engine.stage_slot`, `status.engine.unseal_slot`, `status.object_id.status_name`, `status.shard.emit_result`, `status.shard.export_slot`, `status.shard.reseal_slot`, `status.shard.seal_slot`, `status.shard.stage_admit`, `status.shard.stage_unit`, `status.shard.unseal_slot` |
 | 12 | Shown, or compared with 0 only: no test makes it count | `gauge.intake_resume_coalesced`, `gauge.intake_resume_owed`, `gauge.intake_resume_restarts`, `gauge.xnode_debt_increases`, `gauge.xnode_drops_to_resume`, `gauge.xnode_handoff_drops`, `gauge.xnode_held_for_peers`, `gauge.xnode_held_underflow`, `gauge.xnode_reply_drops`, `gauge.xnode_stale_tags`, `gauge.xnode_tag_drops`, `gauge.xnode_uncounted` |
 | 10 | The name or the text is in Rust, but no test compares it | `reply.control.-2e42`, `reply.control.node-b081`, `text.ha.move-have-6249`, `text.ha.move-info-b433`, `text.ha.no-bad-request-no-unknown-request-0808`, `text.ha.read-0a37`, `text.ha.to-port-f45d`, `text.node_link.held-for-49c5`, `text.node_link.plaintext-mode-dials-loopback-only-5864`, `text.placement.node-b081` |
+| 1 | That a node asks at once is shown (test_node_link.py `hinted`), the 50 ms between two such looks are only read | `contract.engine.map.hint-refresh` |
 | 5 | The tests compare only part of the text | `exit.server.2.snc-server-names-this-node-group-8fa3`, `refuse.engine.start-barrier-this-data-directory-has-1822`, `refuse.shard.snc-shard-slot-not-re-sealed-363f`, `refuse.snc_server.snc-server-names-this-node-group-8fa3`, `reply.migrate.no-the-witnesses-have-not-recorded-4ce3` |
 | 2 | A small test is missing: with TLS, one member name given twice in --control and in --cluster | `contract.control.members.name-once`, `reply.control.the-member-name-is-given-twice-5a9a` |
 | 2 | A small test is missing: with TLS, a placement map whose nodes have no names | `exit.server.2.control-the-placement-map-s-admin-260b`, `refuse.snc_server.control-the-placement-map-s-admin-260b` |
