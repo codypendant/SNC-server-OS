@@ -593,7 +593,8 @@ impl Driver {
             let slot = slot.parse().ok().filter(|&s| s < SLOTS)?;
             let (phase, flags, epoch) = (phase.parse().ok()?, flags.parse().ok()?, epoch.parse().ok()?);
             let by = u64::from_str_radix(by, 16).ok()?;
-            Some((slot, Record { phase, flags, by, epoch, durable: durable != "0" }))
+            let durable = durable.parse::<i32>().ok()? != 0;
+            Some((slot, Record { phase, flags, by, epoch, durable }))
         };
         let all: Option<_> = (0..n).map(|_| one(words.next()?)).collect();
         all.ok_or_else(|| format!("group {group} sent a malformed state"))
