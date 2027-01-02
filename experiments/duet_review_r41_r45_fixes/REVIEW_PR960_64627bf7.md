@@ -15,3 +15,12 @@ What the seven gates would also miss (Duet, INFERRED from reading):
    descriptors across link reconnects, not only memory and threads.
 RD-1 NO (add the above and Codex's). RD-2 YES. RD-3 YES. RD-4 YES. RD-5 YES. RD-6 DEFER until the plan is corrected.
 #959 at 828964df: head unchanged; Codex not posted; CI running at 04:29.
+
+## Head moved to 32993dd7 during this review (Fable's answer to Codex, 04:29:45). READ the new §3:
+Covered now: per-operation checker (power-of-four amounts, client log outside the fault, who-serves probe, progress,
+checker tested first); gate 2 breaks the changeover mid-move, mid-takeover and mid-recovery and finishes on the other
+engine, also for a pair and a lone node (covers Duet 1); gate 7 restores backups taken before and after with each
+engine (covers Duet 2); gate 3 keeps one pair and one witness unrestarted and compares open files (part of Duet 5).
+Still missing: (3) certificates both engines accept alike, and a rotation during gate 3; (5) disk use in gate 3
+(retained WAL and seed log).
+Votes at 32993dd7: RD-1 DEFER until those two are added; RD-2..RD-5 YES; RD-6 YES for hosted steps once RD-1 is settled.
