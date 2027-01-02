@@ -349,28 +349,29 @@ impl Witness {
         let mut refused = None;
         let mut last_promote: Option<Instant> = None;
         let mut reported_up = false;
+        let (mut looked, mut late) = (self.start, false);
+        let mut pause = Duration::ZERO;
         loop {
-            let round = Instant::now();
+            thread::sleep(std::mem::replace(&mut pause, poll));
             let v = self.paxos.chosen(&machine(group));
             let known = State::parse(&v);
             let Ok(Some(st)) = known else {
                 if known == Ok(None) {
                     reported_up |= self.learn(group, &mut nodes);
                 }
-                thread::sleep(poll);
                 continue;
             };
             if v.version != watched {
                 // The primary a new decision names gets a full timeout from now.
                 watched = v.version;
-                heard = Instant::now();
+                (heard, looked) = (Instant::now(), Instant::now());
             }
-            let now = Instant::now();
-            let mut promoting = false;
+            let (mut serves, mut promoting) = (false, false);
             if let Some(r) = nodes[st.primary].liveness() {
                 let term = r.term();
                 if r.serves_as_primary() && term == Some(st.term) {
-                    heard = now;
+                    let now = Instant::now();
+                    (heard, serves) = (now, true);
                     if announced != Some(st.term) {
                         let (t, p) = (st.term, st.primary);
                         match decided {
@@ -415,10 +416,23 @@ impl Witness {
                     }
                 }
             }
-            thread::sleep(if promoting { Duration::from_millis(2) } else { poll });
-            // A pause of this process is not the primary's silence. A round waits for two answers at most.
-            heard += round.elapsed().saturating_sub(4 * poll);
-            if promoting || heard.elapsed() < self.watching.failover {
+            let round = looked.elapsed();
+            looked += round;
+            if promoting {
+                pause = Duration::from_millis(2);
+            }
+            if promoting || serves {
+                late = false;
+                continue;
+            }
+            // A sleep and a question take two polls. A longer round had a pause of this process in it: it shows one
+            // question without an answer, and the primary is asked once more first. Where every round is as long, they
+            // count all the same.
+            let first_late = !std::mem::replace(&mut late, 2 * round > 5 * poll) && late;
+            if late {
+                heard += round - poll;
+            }
+            if first_late || heard.elapsed() < self.watching.failover {
                 continue;
             }
             trace::emit(format_args!(

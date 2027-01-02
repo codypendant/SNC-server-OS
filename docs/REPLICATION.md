@@ -188,9 +188,9 @@ each decision (written and synced) before anyone acts on it:
   without waiting on its shard threads, so a long task on a shard does
   not read as death ([HEALTH_DECOUPLING.md](HEALTH_DECOUPLING.md); a node
   without `HEALTH` is polled with `STATUS`). If the primary has not
-  answered for `--failover-ms`, not counting time in which the witness itself
-  stood still (AFR-R-73), and the standby answers `STATUS` (every
-  shard of it, within `--poll-ms`) as a standby in the same space and
+  answered for `--failover-ms` (a witness that itself stood still in that
+  time asks it once more first, AFR-R-73), and the standby answers `STATUS`
+  (every shard of it, within `--poll-ms`) as a standby in the same space and
   term, and the state on record is READY, it records the new term and
   promotes the standby (`PROMOTE`). Otherwise it does not: the standby
   may lack acknowledged writes, so it waits for the primary. READY means
@@ -287,8 +287,12 @@ the current term. After a failover:
    in which another server runs, or that was made while it asked, is not
    moved: the start is refused. The seed
    carries the new term, so the new primary's records are accepted. The
-   number of the node's links goes on from the directories moved aside
-   (AFR-R-72).
+   number of the node's links goes on from the highest one in the
+   directories moved aside (AFR-R-72). Keep those directories: where the
+   highest number is missing or cannot be read, the other groups may refuse
+   the node's links ("below the highest seen") until it is restarted with
+   `--links-generation-min G`, G above the highest they report
+   (`GAUGES xnode_highest_incarnation`).
 3. Once that standby is back in sync (its link has proven it holds every
    durable record), the primary answers the waiting writes and reports
    `READY`, and the witnesses will promote the old primary if the new one fails.

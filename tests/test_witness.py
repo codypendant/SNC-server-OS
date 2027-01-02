@@ -45,6 +45,7 @@ class FakeNode:
         self.uuid = uuid
         self.term = 0
         self.answering = True
+        self.delay = 0  # before an answer
         self.promotes = 0
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -74,6 +75,7 @@ class FakeNode:
                 if not self.answering:
                     time.sleep(2)  # silent: the caller times out
                     return
+                time.sleep(self.delay)
                 reply = f"role={self.role} term={self.term} uuid={self.uuid} shards=4 live=4 degraded=0 blocked=0 proven=1"
             elif line.startswith("PROMOTE"):
                 self.promotes += 1
@@ -407,42 +409,87 @@ def ready_order(build, work):
         prim.stop = sb.stop = True
 
 
-def paused(build, work):
-    """One witness stands still for longer than the failover time, each in turn: what it did not ask for is no silence,
-    so the primary stays. Once the primary is silent, its standby takes over as ever."""
-    primary, standby = FakeNode("p"), FakeNode("s")
-    ports = free_ports(3)
-    peers = ",".join(f"127.0.0.1:{p}" for p in ports)
-    ws = [subprocess.Popen(first_start([f"{build}/snc_witness", "--port", str(p), "--state", f"{work}/p{i}.state", "--id",
-                                        str(i), "--peers", peers, "--group",
-                                        f"0=127.0.0.1:{primary.port},127.0.0.1:{standby.port}", "--failover-ms", "500",
-                                        "--poll-ms", "50"]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-          for i, p in enumerate(ports)]
+class Watched:
+    """Three witnesses of one pair of nodes that are only played."""
 
-    def eventually(cond, what, t=10):
+    def __init__(self, build, work, name, failover_ms, poll_ms, delay=0):
+        self.primary, self.standby = FakeNode("p"), FakeNode("s")
+        self.primary.delay = delay
+        ports = free_ports(3)
+        nodes = ",".join(f"127.0.0.1:{n.port}" for n in (self.primary, self.standby))
+        self.ws = [subprocess.Popen(first_start([
+            f"{build}/snc_witness", "--port", str(p), "--state", f"{work}/{name}{i}.state", "--id", str(i), "--peers",
+            ",".join(f"127.0.0.1:{p}" for p in ports), "--group", f"0={nodes}", "--failover-ms", str(failover_ms),
+            "--poll-ms", str(poll_ms)]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for i, p in enumerate(ports)]
+        self.eventually(lambda: UUID in (ask(ports[0], "READ ha/0") or ""), "the witnesses never learned the primary")
+        make_ready(ports[0], UUID)
+        time.sleep(0.3)
+
+    def eventually(self, cond, what, t=10):
         end = time.time() + t
         while not cond():
             assert time.time() < end, what
             time.sleep(0.01)
 
-    try:
-        eventually(lambda: UUID in (ask(ports[0], "READ ha/0") or ""), "the witnesses never learned the primary")
-        make_ready(ports[0], UUID)
-        for w in ws * 2:
-            time.sleep(0.3)
-            w.send_signal(signal.SIGSTOP)
-            time.sleep(1)
-            w.send_signal(signal.SIGCONT)
-            time.sleep(0.3)
-            assert standby.promotes == 0, "promoted although the primary answered every time"
-        primary.answering, t = False, time.time()
-        eventually(lambda: standby.role == "p", "a silent primary is not replaced")
-        assert time.time() - t >= 0.4, "replaced too early"
-    finally:
+    def pause(self, ws, t, meanwhile=lambda: None):
         for w in ws:
+            w.send_signal(signal.SIGSTOP)
+        time.sleep(t / 2)
+        meanwhile()
+        time.sleep(t / 2)
+        for w in ws:
+            w.send_signal(signal.SIGCONT)
+
+    def replaced(self, since, least):
+        self.eventually(lambda: self.standby.role == "p", "a silent primary is not replaced", 30)
+        assert time.time() - since >= least, "replaced too early"
+
+    def close(self):
+        for w in self.ws:
             w.kill()
             w.wait()
-        primary.stop = standby.stop = True
+        self.primary.stop = self.standby.stop = True
+
+
+def paused(build, work):
+    """A witness that stood still asks the primary again before it calls it silent (AFR-R-73)."""
+    # Each in turn, in its sleep and, where the primary takes its time, while it waits for an answer.
+    for failover_ms, poll_ms, delay in ((500, 50, 0), (300, 100, 0), (300, 100, 0.06)):
+        w = Watched(build, work, f"a{failover_ms}{delay}", failover_ms, poll_ms, delay)
+        try:
+            for one in w.ws * 4:
+                w.pause([one], 1)
+                time.sleep(0.3)
+                assert w.standby.promotes == 0, f"{failover_ms}/{poll_ms}: promoted although the primary always answers"
+            w.primary.answering, t = False, time.time()
+            w.replaced(t, 0.1)
+        finally:
+            w.close()
+    # The primary is silent, but not for long enough, and answers again while they all stand still: the second time most of
+    # them stop while they wait for the answer that would be the last one missed.
+    for failover_ms, poll_ms, silent in ((2000, 100, 1.3), (3000, 1000, 2.7)):
+        w = Watched(build, work, f"b{poll_ms}", failover_ms, poll_ms)
+        try:
+            for _ in range(2):
+                w.primary.answering = False
+                time.sleep(silent)
+                w.pause(w.ws, 2, lambda: setattr(w.primary, "answering", True))
+                time.sleep(1.5)
+                assert w.standby.promotes == 0, f"{failover_ms}/{poll_ms}: promoted although the primary answers again"
+            w.pause(w.ws, 3, lambda: setattr(w.primary, "answering", False))  # it goes for good while they stand still
+            w.replaced(time.time(), failover_ms / 2000)
+        finally:
+            w.close()
+    w = Watched(build, work, "c", 300, 100)
+    try:
+        w.primary.answering = False  # and no round is without a pause
+        end = time.time() + 60
+        while w.standby.role != "p":
+            assert time.time() < end, "a slow witness never replaces a silent primary"
+            w.pause(w.ws, 0.5)
+            time.sleep(0.05)
+    finally:
+        w.close()
 
 
 def main():
