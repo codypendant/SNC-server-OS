@@ -122,6 +122,7 @@ pub fn ask(to: &SocketAddr, line: &str, timeout: Duration) -> io::Result<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::each::{each, near, scar};
 
     const ID: u64 = 0xabc;
     const LO: u64 = FIRST_BLOCK_LEASE + 100;
@@ -132,6 +133,42 @@ mod tests {
 
     fn take(named: u64, b: Option<Block>, sb: &Superblock) -> Result<Block, String> {
         Leases::new(named, move |_| b).take(4, sb).map_err(|e| format!("{e:?}"))
+    }
+
+    /// Of a witness that says anything: no block that the directory did not ask for, or may not use, is taken.
+    #[test]
+    fn no_other_block_is_taken_whatever_is_said() {
+        let real = format!("BLOCK {LO} {} {ID:016x}", LO + 4);
+        each(
+            |_| (),
+            |(), _, rng| {
+                let mut b = real.clone().into_bytes();
+                if rng.chance(50) {
+                    let n = near([LO, LO + 4, ID, FIRST_BLOCK_LEASE][rng.below(4) as usize], rng);
+                    let words: Vec<_> = real.split(' ').collect();
+                    let at = 1 + rng.below(3) as usize;
+                    let word = if at == 3 { format!("{n:x}") } else { n.to_string() };
+                    b = [&words[..at], &[&word], &words[at + 1..]].concat().join(" ").into_bytes();
+                }
+                if rng.chance(50) {
+                    let end = b.len();
+                    scar(&mut b, (0, end), rng);
+                }
+                let Ok(said) = String::from_utf8(b) else { return };
+                let (used, block) = (if rng.chance(50) { 1 } else { LO - 2 + rng.below(5) }, parse_block(&said));
+                let w: Vec<_> = said.split_ascii_whitespace().collect();
+                let n = |at: usize, base| {
+                    let v = w[at].strip_prefix('+').unwrap_or(w[at]);
+                    u64::from_str_radix(v, base).ok().filter(|_| !v.starts_with('+'))
+                };
+                let want = (w.len() > 3 && w[0] == "BLOCK").then(|| Some((n(1, 10)?, n(2, 10)?, n(3, 16)?))).flatten();
+                assert_eq!(block.map(|b| (b.lo, b.hi, b.authority)), want, "{said}");
+                let fits = want.is_some_and(|(lo, hi, id)| {
+                    id == ID && lo >= used && lo >= FIRST_BLOCK_LEASE && hi <= LEASE_END && hi >= lo && hi - lo >= 4
+                });
+                assert_eq!(take(ID, block, &sb(1, used, ID)).is_ok(), fits, "{said}, {used} used");
+            },
+        );
     }
 
     #[test]

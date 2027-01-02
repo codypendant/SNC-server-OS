@@ -253,3 +253,66 @@ fn heard(asked: Ask, said: &str) -> Heard {
         _ => Heard::No,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::each::{each, near, scar};
+
+    /// What a witness says is an answer only as a whole, and a number in it that is none counts as 0: below every other.
+    #[test]
+    fn what_a_witness_says_is_taken_by_its_words() {
+        const SAID: [&str; 8] = [
+            "SLOT 41 11112222 7 1 0 1 a:1 b:2",
+            "OK v=41",
+            "NO ready since v=41",
+            "NO not ready since v=41",
+            "NO term 9",
+            "NO",
+            "",
+            "OK",
+        ];
+        each(
+            |_| (),
+            |(), _, rng| {
+                let real = SAID[rng.below(8) as usize];
+                let mut b = real.replace("41", &near(41, rng).to_string()).into_bytes();
+                if !b.is_empty() && rng.chance(70) {
+                    let end = b.len();
+                    scar(&mut b, (0, end), rng);
+                }
+                b.truncate(if rng.chance(10) { rng.below(1 + b.len() as u64) as usize } else { usize::MAX });
+                let said = String::from_utf8_lossy(&b);
+                let w: Vec<&str> = said.split_ascii_whitespace().collect();
+                let plain = |v: &str| {
+                    let v = v.strip_prefix('+').unwrap_or(v);
+                    Some(v).filter(|v| v.bytes().all(|c| c.is_ascii_digit()))?.parse::<u64>().ok()
+                };
+                let want = (w.len() > 8 && w[0] == "SLOT").then(|| plain(w[1]).zip(plain(w[3]))).flatten();
+                let got = named(&said);
+                assert_eq!(got.as_ref().map(|n| (n.version, n.term)), want, "{said:?}");
+                if let Some(n) = got {
+                    assert!(n.space == w[2] && n.here == (w[4] == w[6]), "{said:?}");
+                }
+                let at = |start: &str| {
+                    let digits: String = said[start.len()..].chars().take_while(char::is_ascii_digit).collect();
+                    digits.parse().unwrap_or(0)
+                };
+                for asked in [Ask::NotReady { why: Why::Unknown, after: 3 }, Ask::Ready { after: 3 }] {
+                    let ready = matches!(asked, Ask::Ready { .. });
+                    let want = match () {
+                        _ if said.is_empty() => Heard::Nothing,
+                        _ if said.starts_with("NO term") => Heard::Replaced,
+                        _ if said.starts_with("OK v=") => Heard::Ok(at("OK v=")),
+                        _ if said.starts_with("NO ready since v=") && !ready => {
+                            Heard::ReadySince(at("NO ready since v="))
+                        }
+                        _ if said.starts_with("NO not ready since") && ready => Heard::NotReadySince,
+                        _ => Heard::No,
+                    };
+                    assert_eq!(heard(asked, &said), want, "{said:?}");
+                }
+            },
+        );
+    }
+}

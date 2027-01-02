@@ -1136,6 +1136,8 @@ pub fn fatal(what: &str, e: io::Error) -> ! {
 }
 
 #[cfg(test)]
+mod range;
+#[cfg(test)]
 mod tests {
     use super::*;
 

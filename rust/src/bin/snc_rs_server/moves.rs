@@ -489,6 +489,7 @@ fn image(text: &str) -> Option<Image> {
     let payload = match next()? {
         "-" => None,
         "~" => Some(Vec::new()),
+        "" => return None, // cut off
         hex => Some(bytes(hex)?),
     };
     next().is_none().then_some(Image { id, version, type_id, schema_ver, crc, payload })
@@ -511,6 +512,15 @@ pub static DROPS: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_cut_before_its_payload_is_none() {
+        let read = |payload| image(&format!("0000000000000007-0000000000000001:1:256:1:77:{payload}"));
+        assert_eq!(
+            ["-", "~", "00", "", "0", "00:"].map(|p| read(p).is_some()),
+            [true, true, true, false, false, false]
+        );
+    }
 
     #[test]
     fn every_status_has_the_name_of_c() {

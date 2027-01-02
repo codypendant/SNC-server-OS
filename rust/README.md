@@ -401,6 +401,13 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   hours run on demand: `gh workflow run rust.yml --ref BRANCH -f hours=300`. Three steps of the operator's runbook
   (`docs/REPLICATION.md`) are done by the program, and it says how often: a node goes on with its copy alone, a decided
   promotion is forced, a held copy is cleared.
+- `tests/hostile/`: gate 4, hostile input. Each reader of bytes from a socket or a disk, in the server, the witness and
+  `snc_rs_ctl`, gets real input that was changed: with a wrong checksum, with the checksum made right again, cut, doubled,
+  out of order. A small model that is not the reader's code says before each input what must come of it, and the state of
+  the node is compared with the model's. No input may take longer than 10 s or have a process hold 1 GiB. Every test run
+  gives each reader 20,000 inputs (`SNC_INPUTS`, `SNC_SEED`); 10 million on demand:
+  `gh workflow run rust.yml --ref BRANCH -f hostile=10000000`. Readers that are private have theirs beside them
+  (`src/sender/answers.rs`, `src/wal/range.rs`, `src/bin/snc_rs_ctl/replies.rs`).
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.
 - `tests/recovery.rs`: a torn last flush (any subset of its blocks, or a block cut at a sector) always recovers a

@@ -626,3 +626,6 @@ fn came_by(all: &[BTreeMap<usize, Record>], slot: usize, owner: usize, epoch: u6
     }
     Ok(Arrival { by: own.by, epoch: own.epoch })
 }
+
+#[cfg(test)]
+mod replies;

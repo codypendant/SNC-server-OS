@@ -55,7 +55,7 @@ macro_rules! gauges {
     };
     ($(#[$m:meta])* $t:ident $before:literal: $($name:ident)*) => {
         $(#[$m])*
-        #[derive(Clone, Copy, Default, Debug)]
+        #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
         pub struct $t {
             $(pub $name: u64,)*
         }

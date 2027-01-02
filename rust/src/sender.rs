@@ -990,6 +990,9 @@ impl Sender {
 }
 
 #[cfg(test)]
+mod answers;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
