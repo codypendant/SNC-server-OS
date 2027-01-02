@@ -7,6 +7,7 @@ follow-ups they send. Group 2 is the server; groups 0 and 1 are played here; the
   stepwise       the same, the server adopting both maps
   restarted      the same, the server restarted at the last map
   unrelated      a transfer whose slots never moved, its answer dropped by that rule, still settles, once
+  hinted         a follow-up sent under a newer map has the server ask for that map at once, nobody else telling it to
   backwards      a map with a lower epoch is not adopted, and a start with one is refused
 
 Usage: test_node_link.py BUILD [CASE...]
@@ -149,10 +150,10 @@ class Cluster:
         assert r.returncode == 0, r.stdout + r.stderr
         return r.stdout.strip()
 
-    def start(self, wait=True):
+    def start(self, wait=True, control=None):
         self.server = subprocess.Popen(
             [f"{BUILD}/snc_server", "--shards", "1", "--objects", "1000", "--data-dir", f"{self.work}/d", "--control",
-             self.control, "--node-id", "3", "--admin-port", str(self.admin), "--lease-authority", self.authority],
+             control or self.control, "--node-id", "3", "--admin-port", str(self.admin), "--lease-authority", self.authority],
             stdout=open(f"{self.work}/log", "a"), stderr=subprocess.STDOUT)
         self.procs.append(self.server)
         if wait:
@@ -287,6 +288,50 @@ def case_unrelated(c):
     fc.wait(lambda: peer.saw(FORGET, b, far), "the new answer is taken")
     fc.wait(lambda: c.gauge("xnode_remote_live") == peer.held, "nothing else is counted")
     assert fc.balance(c.port, x) == (fc.OK, START - 6)
+
+
+class Front:
+    """A control member in front of that one, which notes when it was asked for the map."""
+
+    def __init__(self, witness):
+        self.witness, self.asked = witness, []
+        self.listen = socket.create_server(("127.0.0.1", 0))
+        self.name = f"127.0.0.1:{self.listen.getsockname()[1]}"
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            s, _ = self.listen.accept()
+            with s, contextlib.suppress(OSError):
+                line = s.makefile().readline().strip()
+                if line.startswith("PLACEMENT GET"):
+                    self.asked.append(time.time())
+                s.sendall(((fc.ask(self.witness, line, 5) or "") + "\n").encode())
+
+    def idles(self):
+        """Asked once a second, as by a server that knows of no newer map."""
+        n, t = len(self.asked), time.time()
+        time.sleep(3)
+        n = len(self.asked) - n
+        assert 1 <= n <= time.time() - t + 2, n
+
+
+def case_hinted(c):
+    x, s, moving = fc.create_here(c.port), made_by(c, 0), made_by(c, 1)
+    front = Front(c.witness)
+    c.server.kill()
+    c.server.wait()
+    c.start(control=front.name)
+    front.idles()
+    n, t = len(front.asked), time.time()
+    pay(c.peers[0], 2, s, fc.oid_bytes(x), 1, 7)
+    fc.wait(lambda: len(front.asked) >= n + 20, "it asks again and again")
+    assert front.asked[n + 19] - t < 10, "no more often than without that word"
+    assert c.epoch() == 1
+    c.write(2, slot(moving), 0)
+    fc.wait(lambda: c.epoch() == 2, "epoch 2")
+    fc.wait(lambda: fc.balance(c.port, x) == (fc.OK, START + 7), "the payment is in")
+    front.idles()
 
 
 def case_backwards(c):
