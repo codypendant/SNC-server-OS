@@ -1318,6 +1318,7 @@ void x26_not_bound() {
   {
     std::unique_ptr<Load> load;
     EntryView before;
+    const auto t0 = Clock::now();
     // Steering may move the link to the other member meanwhile: then again with that one.
     for (bool held = false; !held;) {
       wait_until([&] { return bound_to(A, 1, 0) || bound_to(A, 1, 1); }, "bound to a member");
@@ -1334,6 +1335,8 @@ void x26_not_bound() {
         return held || !same;
       }, "an item held on member m0's wire");
       if (!held) {
+        CHECK_MSG(since(t0) < 30, "the link keeps moving: last asked for member %u on connection %llx", m0,
+                  static_cast<unsigned long long>(before.out.conn));
         wire.set(LinkProxy::PASS, LinkProxy::PASS);
         load.reset();
       }
