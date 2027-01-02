@@ -57,7 +57,7 @@ fn log() -> Vec<Seg> {
         .collect()
 }
 
-fn damage(segs: &mut Vec<Seg>, rng: &mut Rng) {
+fn damage(segs: &mut Vec<Seg>, alone: bool, rng: &mut Rng) {
     let which = rng.below(segs.len() as u64) as usize;
     let s = &mut segs[which];
     let i = rng.below(s.items.len() as u64) as usize;
@@ -78,7 +78,9 @@ fn damage(segs: &mut Vec<Seg>, rng: &mut Rng) {
             // A record that is sound: with another LSN it is not the next one.
             let field = [(8, 1), (40, 1), (24, 16), (56, 8)][rng.below(4) as usize];
             if field.0 == 8 {
-                s.bytes[at + 8..at + 16].copy_from_slice(&near(lsn, rng).to_le_bytes());
+                // Behind other damage, a sound record with a lower LSN could be the next one.
+                let other = if alone { near(lsn, rng) } else { lsn + 1 + rng.below(3) };
+                s.bytes[at + 8..at + 16].copy_from_slice(&other.to_le_bytes());
             } else if field.0 + field.1 <= size {
                 scar(&mut s.bytes, (at + field.0, at + field.0 + field.1), rng);
             }
@@ -102,7 +104,8 @@ impl Seg {
         let damaged = |&(at, size, lsn): &(usize, usize, u64)| {
             let Some(b) = self.bytes.get(at..at + size) else { return true };
             let closes = lsn == 0 && !at.is_multiple_of(BLOCK);
-            !closes && (crc32c(&b[4..]) != u32_at(b, 0) || lsn != 0 && le64(&b[8..]) != lsn)
+            let fits = || claimed(b).is_some_and(|c| c.0 == size) && le64(&b[8..]) == lsn;
+            !closes && (crc32c(&b[4..]) != u32_at(b, 0) || lsn != 0 && !fits())
         };
         self.items.iter().position(damaged).unwrap_or(usize::MAX)
     }
@@ -146,8 +149,9 @@ fn a_standby_gets_no_record_that_is_not_whole_or_not_the_next() {
         },
         |(d, there), i, rng| {
             let mut segs = whole.clone();
-            for _ in 0..if i % 16 == 0 { 0 } else { 1 + rng.below(2) } {
-                damage(&mut segs, rng);
+            let times = if i % 16 == 0 { 0 } else { 1 + rng.below(2) };
+            for _ in 0..times {
+                damage(&mut segs, times == 1, rng);
             }
             for (s, there) in whole.iter().zip(&mut *there) {
                 let path = segment_path(d.path(), STREAM, s.first);
