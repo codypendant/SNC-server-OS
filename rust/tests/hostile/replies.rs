@@ -103,7 +103,8 @@ fn replies() {
                     let found = sync(&w.from, ask_sync);
                     // A version makes it an answer, and then it must have a map.
                     let state = said.as_deref().and_then(|l| {
-                        let (n, body) = l.strip_prefix("STATE ")?.trim_start().split_once(' ').unwrap_or((l, ""));
+                        let l = l.strip_prefix("STATE ")?.trim_start();
+                        let (n, body) = l.split_once(' ').unwrap_or((l, ""));
                         let digits = n.strip_prefix('+').unwrap_or(n);
                         let n = Some(digits).filter(|d| d.bytes().all(|c| c.is_ascii_digit()))?.parse::<u64>().ok()?;
                         Some((n, valid(body)))
