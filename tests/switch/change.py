@@ -51,7 +51,8 @@ class Change:
         how = self.r.choice([signal.SIGTERM, signal.SIGKILL])
         c.stop(f"n{k}", how)
         if was == k and c.pair and self.r.random() < 0.6:
-            wait(lambda: c.serves(c.peer(k)), f"node {c.peer(k)} takes over")
+            # None takes over if the last word of node k was a NOT READY.
+            wait(lambda: c.serves(c.peer(k)) or c.record(g)[::2] == (k, False), f"node {c.peer(k)} takes over")
         t = time.time()
         c.bring_up(k, to)
         self.say(f"node {k} ({'primary' if was == k else 'standby'}, {how.name}) goes on as {to}: group {g} ready after "

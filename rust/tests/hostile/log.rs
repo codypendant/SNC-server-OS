@@ -230,19 +230,15 @@ fn set_field(i: &mut Item, rng: &mut Rng) -> String {
     };
     i.b[at..at + n].copy_from_slice(&v.to_le_bytes()[..n]);
     seal(&mut i.b, 0);
-    i.kind = kind(&i.b, i.kind);
+    i.kind = kind(&i.b);
     format!("{at} is {v:x}")
 }
 
 /// What an item is once a field of it was set.
-fn kind(b: &[u8], was: Kind) -> Kind {
+fn kind(b: &[u8]) -> Kind {
     let num = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
     let sizes = num(4) == b.len() && num(52) <= 1 << 20 && (RECORD_HEADER + num(52)).next_multiple_of(8) == b.len();
-    if let Kind::Frame(..) = was
-        && b[16..18] == [6, 0]
-        && num(4) == FRAME
-        && num(52) == 16
-    {
+    if b.len() == FRAME && num(4) == FRAME && b[16..18] == [6, 0] && num(52) == 16 {
         return Kind::Frame(u64_at(b, 8), u64_at(b, 56), false);
     }
     if sizes { Kind::Record } else { Kind::Junk }

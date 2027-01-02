@@ -159,14 +159,14 @@ class Cluster:
         return next((k for k in self.members[g] if self.serves(k)), None)
 
     def record(self, g):
-        """(the node that the witnesses have on record as primary, its term)"""
+        """(the node that the witnesses have on record as primary, its term, whether its standby may be promoted)"""
         uuid = self.placement()["spaces"][g]
         k = self.members[g][0]
         line = f"SLOT {uuid} 127.0.0.1:{self.ports[k]['admin']} {g}"
         for p in self.wports:
             f = (self.ask(p, line, "snc-witness/1", f"node-{k}") or "").split()
             if f[:1] == ["SLOT"]:
-                return self.members[g][int(f[4])], int(f[3])
+                return self.members[g][int(f[4])], int(f[3]), f[5] == "0"
         raise AssertionError("no witness majority answers")
 
     def ready(self, g=None):
@@ -211,7 +211,7 @@ class Cluster:
             for n in (k, peer):
                 if self.procs[f"n{n}"].poll() is None:
                     continue
-                named, term = self.record(g)
+                named, term, _ = self.record(g)
                 other = self.peer(n)
                 if n != named and self.procs[f"n{n}"].returncode in (8, 10) and self.serves(other):
                     # Step 3: held for a conflict with a copy that was promoted meanwhile. Its directory is cleared.
@@ -236,7 +236,7 @@ class Cluster:
                     self.spawn(n, pick(), "--rejoin", f"{self.ports[n]['repl']},node-{other}@127.0.0.1:{o['admin']},"
                                                       f"node-{other}@127.0.0.1:{o['seed']}")
             time.sleep(0.2)
-            named, _ = self.record(g)
+            named, *_ = self.record(g)
             code = self.procs[f"n{named}"].poll()
             if code == 11 and self.procs[f"n{self.peer(named)}"].poll() is not None:
                 alone += 1

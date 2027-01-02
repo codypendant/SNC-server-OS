@@ -279,8 +279,9 @@ for name in ONLY or CASES:
         CASES[name](c)
         print(f"{name}: OK", flush=True)
     except BaseException:
-        for k in (1, 2):
-            print(f"-- n{k}.log\n" + open(f"{work}/n{k}.log").read()[-2500:], flush=True)
+        for f in sorted(os.listdir(work)):
+            if f.endswith(".log"):
+                print(f"-- {f}\n" + open(f"{work}/{f}").read()[-2500:], flush=True)
         raise
     finally:
         c.stop()
