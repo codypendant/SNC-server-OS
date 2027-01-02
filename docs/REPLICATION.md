@@ -188,7 +188,8 @@ each decision (written and synced) before anyone acts on it:
   without waiting on its shard threads, so a long task on a shard does
   not read as death ([HEALTH_DECOUPLING.md](HEALTH_DECOUPLING.md); a node
   without `HEALTH` is polled with `STATUS`). If the primary has not
-  answered for `--failover-ms`, and the standby answers `STATUS` (every
+  answered for `--failover-ms`, not counting time in which the witness itself
+  stood still (AFR-R-73), and the standby answers `STATUS` (every
   shard of it, within `--poll-ms`) as a standby in the same space and
   term, and the state on record is READY, it records the new term and
   promotes the standby (`PROMOTE`). Otherwise it does not: the standby
@@ -285,7 +286,9 @@ the current term. After a failover:
    deleted) and starts as that node's standby, seeded from it. A directory
    in which another server runs, or that was made while it asked, is not
    moved: the start is refused. The seed
-   carries the new term, so the new primary's records are accepted.
+   carries the new term, so the new primary's records are accepted. The
+   number of the node's links goes on from the directories moved aside
+   (AFR-R-72).
 3. Once that standby is back in sync (its link has proven it holds every
    durable record), the primary answers the waiting writes and reports
    `READY`, and the witnesses will promote the old primary if the new one fails.
@@ -706,7 +709,8 @@ lease** from a sync primary, and answers `E_STALE` without one.
   may still need (from the standby's last acked LSN), up to
   `replica_retain_disk_bytes` per shard (16 GiB by default) beyond what the
   checkpoint itself keeps. Past that budget the oldest go, and a standby
-  that needs them is reported `repl_lost`: it must be reseeded.
+  that needs them is reported `repl_lost`: it must be reseeded, and the
+  primary restarted, as it dials no standby any more until then.
 - **Seeding** (round 2). A primary started with `seed_port`
   (`snc_server --seed-port P`) serves its active checkpoint's files. A
   standby started on an empty directory with `seed_from`

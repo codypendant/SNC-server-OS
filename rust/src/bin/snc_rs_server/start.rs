@@ -5,7 +5,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -182,10 +182,21 @@ fn rejoin(flags: &mut Flags, to: Rejoin, who: &mut Witnesses) {
         }
         say(format_args!("rejoin: the other node is primary; old data moved to {aside}"));
     }
+    if let Some(dir) = dir {
+        flags.links.goes_on_from(&aside(dir));
+    }
     say(format_args!("rejoin: starting as its standby, seeded from {}", to.seed.rsplit('@').next().unwrap()));
     flags.space_uuid = Some(space);
     flags.standby = Some(to.port);
     flags.seed_from = Some(to.seed);
+}
+
+/// Every directory that was moved out of this one's place.
+fn aside(dir: &Path) -> Vec<PathBuf> {
+    let name = format!("{}.stale-", dir.file_name().unwrap_or_default().to_string_lossy());
+    let beside = dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let all = fs::read_dir(beside).into_iter().flatten().filter_map(|e| Some(e.ok()?.path()));
+    all.filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&name))).collect()
 }
 
 /// Decides how this node starts, and has `cfg` ask what can only be asked once the log is read. The version of the NOT

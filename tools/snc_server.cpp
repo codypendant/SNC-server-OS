@@ -162,6 +162,7 @@
 #include <memory>
 #include <optional>
 #include <condition_variable>
+#include <filesystem>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -448,6 +449,18 @@ std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, uns
 struct StartExit {
   int status;
 };
+
+// Every directory a --rejoin moved out of this one's place.
+std::vector<std::string> moved_aside(const std::string& dir) {
+  namespace fs = std::filesystem;
+  const fs::path at(dir);
+  std::vector<std::string> all;
+  std::error_code e;
+  for (const fs::directory_entry& d : fs::directory_iterator(at.has_parent_path() ? at.parent_path() : ".", e)) {
+    if (d.path().filename().string().rfind(at.filename().string() + ".stale-", 0) == 0) all.push_back(d.path());
+  }
+  return all;
+}
 
 // Writes path durably: the file, then its directory.
 bool write_durable(const std::string& dir, const std::string& path, const std::string& text) {
@@ -1357,6 +1370,7 @@ int main(int argc, char** argv) {
         }
         std::printf("rejoin: the other node is primary; old data moved to %s\n", aside.c_str());
       }
+      if (!cfg.data_dir.empty()) cfg.links_goes_on_from = moved_aside(cfg.data_dir);
       cfg.standby = true;
       cfg.standby_port = rejoin_port;
       cfg.seed_from = peer_seed;

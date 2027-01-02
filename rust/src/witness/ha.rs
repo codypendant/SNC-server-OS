@@ -350,6 +350,7 @@ impl Witness {
         let mut last_promote: Option<Instant> = None;
         let mut reported_up = false;
         loop {
+            let round = Instant::now();
             let v = self.paxos.chosen(&machine(group));
             let known = State::parse(&v);
             let Ok(Some(st)) = known else {
@@ -415,6 +416,8 @@ impl Witness {
                 }
             }
             thread::sleep(if promoting { Duration::from_millis(2) } else { poll });
+            // A pause of this process is not the primary's silence. A round waits for two answers at most.
+            heard += round.elapsed().saturating_sub(4 * poll);
             if promoting || heard.elapsed() < self.watching.failover {
                 continue;
             }

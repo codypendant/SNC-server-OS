@@ -1085,6 +1085,7 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
   auto last_promote = t0 - std::chrono::seconds(1);  // when this witness last sent PROMOTE
   u64 refused_term = ~0ull;  // the decided term whose refusal was last logged
   while (true) {
+    const auto round = clock::now();
     const State st = chosen_state(group);
     const auto now = clock::now();
     std::map<std::string, std::string> f;
@@ -1162,6 +1163,8 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
       }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(promoting ? 2 : poll_ms));
+    // A pause of this process is not the primary's silence. A round waits for two answers at most.
+    primary_ok += std::max(clock::duration{}, clock::now() - round - 4 * std::chrono::milliseconds(poll_ms));
     if (promoting || secs(primary_ok, clock::now()) * 1000 < failover_ms) continue;
     // The primary is gone. Promote its standby if it has every acked write.
     SNC_TRACE("witness_suspect group=%u primary=%u term=%llu silent_ms=%.1f degraded=%d", group, p,

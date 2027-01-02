@@ -22,6 +22,20 @@ pub struct From {
     pub file: Option<PathBuf>,
     /// Below this none is given out.
     pub floor: u64,
+    /// The last one of a directory that this one takes the place of.
+    pub before: u64,
+}
+
+impl From {
+    /// A directory that was moved aside takes its number along, and the other groups refuse whatever is not above it.
+    pub fn goes_on_from(&mut self, aside: &[PathBuf]) {
+        let of = |dir: &PathBuf| read(&fs::read(dir.join(FILE)).ok()?);
+        self.before = aside.iter().filter_map(of).max().unwrap_or(0);
+    }
+}
+
+fn read(b: &[u8]) -> Option<u64> {
+    (b.len() >= 24 && b[..8] == head()[..] && b[16..24] == tail(&b[..16])).then(|| le64(&b[8..]))
 }
 
 pub(crate) struct Generation {
@@ -65,13 +79,15 @@ impl Generation {
             lock = Some(f);
         }
         let stored = match fs::read(&at) {
-            Ok(b) if b.len() >= 24 && b[..8] == head()[..] && b[16..24] == tail(&b[..16]) => Some(le64(&b[8..])),
-            Ok(_) => {
-                return refuse(format!(
-                    "{shown} is truncated or corrupt; refusing to start (never reused or reset: restart with \
-                     --links-generation-min G after establishing a safe floor)"
-                ));
-            }
+            Ok(b) => match read(&b) {
+                None => {
+                    return refuse(format!(
+                        "{shown} is truncated or corrupt; refusing to start (never reused or reset: restart with \
+                         --links-generation-min G after establishing a safe floor)"
+                    ));
+                }
+                last => last,
+            },
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 return refuse(format!("cannot open {shown}: {}", strerror(&e)));
             }
@@ -85,7 +101,7 @@ impl Generation {
             }
             Err(_) => None,
         };
-        let was = stored.unwrap_or(0);
+        let was = stored.unwrap_or(from.before);
         if from.floor > was {
             eprintln!(
                 "snc: links generation: raising {shown} from {was} to the operator floor {} (--links-generation-min)",

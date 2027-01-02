@@ -995,9 +995,13 @@ def scenario_f19(c, ev, forced=False):
     assert not oks, ("acknowledged on one copy", oks)
     if forced:  # before b rejoins: its first proof is the READY held
         assert all(ask(w, "DEBUG HOLD") == "OK" for w in c.wports), "witnesses without --debug"
-    shutil.move(f"{c.work}/n{b}", f"{c.work}/n{b}.aside")
-    c.start(b, standby_of=qb, extra=["--seed-from", f"node-{qb}@127.0.0.1:{seed}"])
+    c.start(b, extra=["--rejoin", f"{c.repl[b]},node-{qb}@127.0.0.1:{c.admin[qb]},node-{qb}@127.0.0.1:{seed}"])
     wait(lambda: c.role(b) == "s", "B's old primary rejoined as a standby", timeout=60)
+    links = lambda d: struct.unpack("<8xQ", open(f"{d}/links_generation", "rb").read(16))[0]  # noqa: E731
+    aside, = glob.glob(f"{c.work}/n{b}.stale-*")
+    # The other group refuses a link that is not above the last one it took from this member.
+    wait(lambda: os.path.exists(f"{c.work}/n{b}/links_generation"), "its number for links")
+    assert links(f"{c.work}/n{b}") >= links(aside) > 0, "the links' number started anew"
     first.join()
     assert oks == [OK] * len(ids), oks
     if forced:

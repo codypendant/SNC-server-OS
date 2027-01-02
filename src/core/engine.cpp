@@ -999,7 +999,11 @@ void Engine::open_links_generation_(bool fresh) {
   // covered by the data-directory lock this engine already holds (invariant
   // M, taken in recover() before this runs).
   const bool explicit_file = !cfg_.links_generation_file.empty();
-  state_->links_gen = LinksGeneration::open_file(path, fresh, cfg_.links_generation_min, explicit_file);
+  u64 before = 0;
+  for (const std::string& d : cfg_.links_goes_on_from) {
+    before = std::max(before, LinksGeneration::last_in(d + "/links_generation").value_or(0));
+  }
+  state_->links_gen = LinksGeneration::open_file(path, fresh, cfg_.links_generation_min, explicit_file, before);
 }
 
 // Shard s's replication settings, as standby or as primary.
@@ -1166,6 +1170,8 @@ void Engine::recover() {
   if (sb->term > kMaxTerm) throw std::runtime_error("the superblock's term is not a valid one");
   sb_ = *sb;
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
+  // Else the shards make it side by side, and one may write in it before the other has synced it into the directory.
+  if (recovery_.fresh || seeded) make_dirs(dir + "/wal");
   refuse_counter_history(sb_);
   // AD-2: a first block only on both superblock copies, so a lost newest
   // copy cannot hide counter history behind an older one.

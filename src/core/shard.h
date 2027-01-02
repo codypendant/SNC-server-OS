@@ -843,6 +843,7 @@ class Shard {
     bool owed_lsn = false;       // some trigger asked to wait for the WAL so far
   };
   ResumeScan scan_;
+  bool adopting_ = false;  // another shard may still go by the map before, so nothing is sent again yet
   Checkpoint ckpt_;
   // Observability (S0): survives `ckpt_ = Checkpoint{}`.
   struct CkptObs {

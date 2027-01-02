@@ -48,11 +48,7 @@ def first(steps, what, path, since=0):
 def dirs_are_safe(steps, at_least):
     """Each directory is synced into its parent before anything is made or synced in it."""
     made = [(i, path) for i, (what, path) in enumerate(steps) if what == "mkdir"]
-    names = {path for _, path in steps}
     for i, path in made:
-        # The shards of a C++ server make wal/ side by side, and a cluster's node (tools/control.h) never syncs its own.
-        if not pl.rust() and (path.endswith("/wal") or f"{path}/placement" in names):
-            continue
         synced = first(steps, "sync", os.path.dirname(path), i)
         early = [s for s in steps[i + 1:synced] if s[1].startswith(path + "/")]
         assert not early, (path, early)

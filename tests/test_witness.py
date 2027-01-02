@@ -12,7 +12,8 @@ Checked in every trial:
   - never both a DEGRADE answered OK and a PROMOTE received by the standby;
   - exactly one of them happens (the trial decides something);
   - every witness ends with the same chosen state.
-And once, with one witness killed first: the other two still decide.
+And once, with one witness killed first: the other two still decide. And a witness
+that stood still does not take its own pause for the primary's silence.
 
 The state files are in memory: a witness whose save takes 300 ms misses the
 round (docs/REPLICATION.md, "Limits of this version"), and a CI disk can be that slow.
@@ -406,6 +407,44 @@ def ready_order(build, work):
         prim.stop = sb.stop = True
 
 
+def paused(build, work):
+    """One witness stands still for longer than the failover time, each in turn: what it did not ask for is no silence,
+    so the primary stays. Once the primary is silent, its standby takes over as ever."""
+    primary, standby = FakeNode("p"), FakeNode("s")
+    ports = free_ports(3)
+    peers = ",".join(f"127.0.0.1:{p}" for p in ports)
+    ws = [subprocess.Popen(first_start([f"{build}/snc_witness", "--port", str(p), "--state", f"{work}/p{i}.state", "--id",
+                                        str(i), "--peers", peers, "--group",
+                                        f"0=127.0.0.1:{primary.port},127.0.0.1:{standby.port}", "--failover-ms", "500",
+                                        "--poll-ms", "50"]), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          for i, p in enumerate(ports)]
+
+    def eventually(cond, what, t=10):
+        end = time.time() + t
+        while not cond():
+            assert time.time() < end, what
+            time.sleep(0.01)
+
+    try:
+        eventually(lambda: UUID in (ask(ports[0], "READ ha/0") or ""), "the witnesses never learned the primary")
+        make_ready(ports[0], UUID)
+        for w in ws * 2:
+            time.sleep(0.3)
+            w.send_signal(signal.SIGSTOP)
+            time.sleep(1)
+            w.send_signal(signal.SIGCONT)
+            time.sleep(0.3)
+            assert standby.promotes == 0, "promoted although the primary answered every time"
+        primary.answering, t = False, time.time()
+        eventually(lambda: standby.role == "p", "a silent primary is not replaced")
+        assert time.time() - t >= 0.4, "replaced too early"
+    finally:
+        for w in ws:
+            w.kill()
+            w.wait()
+        primary.stop = standby.stop = True
+
+
 def main():
     build = sys.argv[1] if len(sys.argv) > 1 else "build"
     trials = int(sys.argv[2]) if len(sys.argv) > 2 else 20
@@ -430,6 +469,7 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
     work = tempfile.mkdtemp(prefix="snc-witness-", dir="/dev/shm")
     try:
+        paused(build, work)
         ready_order(build, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)

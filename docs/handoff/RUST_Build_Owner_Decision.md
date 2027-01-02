@@ -253,3 +253,8 @@ plan for the switch. No switch and no R640 run without a new yes." So, as `docs/
 
 - S5-8: Stage 5 is accepted with the open rows of its section 7.
 - S5-9: the preparation of RB-7, as a plan. Codex and Duet had said yes to both.
+
+04:42:33 UTC: cody chose "Accept all, start the tests" on a card that asked "Accept the plan for making Rust the default,
+and start its tests?". The card said: "PR 960 merges. I build the tests and a Rust snc_ctl on hosted machines, merging once
+Codex and Duet approve. The R640 visit and the switch stay separate questions." So RD-1 to RD-6 of
+`docs/RUST_DEFAULT_PLAN.md` are accepted, as it recommends them. Not covered: any R640 run, the switch, and changes in C++.
