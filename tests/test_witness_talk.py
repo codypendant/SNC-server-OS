@@ -213,6 +213,27 @@ def case_budget(work, auth):
     return p
 
 
+def case_elsewhere(work, auth):
+    """Nobody has named it: a numbered request for a slot of another group is E_STALE, and E_MOVED without a number."""
+    links = free_ports(2, span=2)
+    p = primary(work, auth, Record(), "--cluster", ",".join(f"127.0.0.1:{n}:2" for n in links), "--group", "0", "--member",
+                "0", "--links-generation-file", f"{work}/gen", shards=2, learned=False)
+    number = oid(1) + struct.pack("<Q", 1)
+    seen = set()
+    for n in range(1, 65):
+        o = oid(n)
+        says = [told(p, frames(EXEC, op, o, args, 1), 1)[0]
+                for op, args in ((fc.OP_GET_BALANCE, b""), (fc.OP_DEPOSIT, pl.DEPOSIT))]
+        says += [told(p, frames(k, op, o, b"" if k == DELETE else pl.NEW, 1), 1)[0]
+                 for k, op in ((DELETE, 0), (CREATE, fc.ACCOUNT))]
+        assert says in ([STALE] * 4, [fc.E_MOVED] * 4), says
+        numbered = [told(p, frames(k, op, o, number + args, 1, 4), 1)[0]
+                    for k, op, args in ((EXEC, fc.OP_DEPOSIT, pl.DEPOSIT), (CREATE, fc.ACCOUNT, pl.NEW))]
+        seen.add((says[0], *numbered))
+    assert seen == {(says, n, STALE) for says in (STALE, fc.E_MOVED) for n in (STALE, NOT_OWNER)}, seen
+    return p
+
+
 def case_crowded(work, auth):
     """A shard with more follow-ups than it takes requests beside says E_OVERLOADED, and E_STALE once nobody lets it serve."""
     r = Record()
