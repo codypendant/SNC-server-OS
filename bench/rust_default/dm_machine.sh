@@ -15,6 +15,11 @@ table() {  # the disk does something else from now on
   dmsetup resume $name
 }
 
+kill_server() {
+  pkill -9 -f "data-dir $at/" || true
+  while pgrep -f "data-dir $at/" > /dev/null; do sleep 0.05; done
+}
+
 case $what in
 make)
   truncate -s 1G "$file"
@@ -41,8 +46,7 @@ cut)
   table "0 $size error"
   echo $(($(cat "$file.count") + 1)) > "$file.count"
   touch "$file.off"
-  pkill -9 -f "data-dir $at/" || true
-  while pgrep -f "data-dir $at/" > /dev/null; do sleep 0.05; done
+  kill_server
   umount "$at"
   blockdev --flushbufs $disk || true ;;
 up)
@@ -53,6 +57,7 @@ up)
 sh)
   [ ! -e "$file.off" ] && exec sh -c "$3" ;;
 remove)
+  kill_server
   umount "$at" 2>/dev/null || true
   dmsetup remove $name
   losetup -d "$(cut -d' ' -f1 "$file.loop")" ;;
