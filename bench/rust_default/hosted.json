@@ -1,0 +1,97 @@
+{
+ "for": "trying the harness on a hosted machine: too short and too shared to count",
+ "setups": [
+  "single",
+  "pair",
+  "pair-tls"
+ ],
+ "mixes": {
+  "deposit": "read=0,deposit=100,transfer=0,index=0",
+  "half-read": "read=50,deposit=50,transfer=0,index=0",
+  "transfer": "read=0,deposit=0,transfer=100,index=0"
+ },
+ "sizes": {
+  "single one": {
+   "shards": 1,
+   "primary": {
+    "shards": "0",
+    "all": "0,1"
+   },
+   "witnesses": {
+    "all": "3"
+   },
+   "bench": {
+    "threads": 1,
+    "cpus": "2"
+   },
+   "under_way": {
+    "few": 1,
+    "many": 64
+   }
+  },
+  "single all": {
+   "shards": 2,
+   "bench": {
+    "threads": 2
+   },
+   "under_way": {
+    "few": 1,
+    "many": 64
+   }
+  },
+  "pair one": {
+   "shards": 1,
+   "bench": {
+    "threads": 1
+   },
+   "under_way": {
+    "few": 1,
+    "many": 64
+   }
+  },
+  "pair all": {
+   "shards": 2,
+   "bench": {
+    "threads": 2
+   },
+   "under_way": {
+    "few": 1,
+    "many": 64
+   }
+  }
+ },
+ "reps": 1,
+ "reps_tmpfs": 1,
+ "seconds": 1,
+ "warmup": 0.5,
+ "checkpoint_s": 1,
+ "samples": 100,
+ "objects": 10000,
+ "million": 100000,
+ "restart_s": 1,
+ "move_objects": 20000,
+ "cv": {
+  "speed": 0.05,
+  "p99": 0.1,
+  "restart": 0.1,
+  "memory": 0.05,
+  "move": 0.1
+ },
+ "limits": {
+  "speed": {
+   "least": 0.9
+  },
+  "p99": {
+   "most": 1.25
+  },
+  "restart": {
+   "most": 1.25
+  },
+  "memory": {
+   "most": 1.1
+  },
+  "move": {
+   "most": 1.25
+  }
+ }
+}

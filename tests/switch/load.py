@@ -54,7 +54,7 @@ class Conn:
         s = socket.create_connection(("127.0.0.1", port), ANSWER_S)
         try:
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.s = net.context(alpn).wrap_socket(s)
+            self.s = net.context(alpn).wrap_socket(s) if net.certs else s
             self.f = self.s.makefile("rb")
         except BaseException:
             s.close()

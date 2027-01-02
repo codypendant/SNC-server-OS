@@ -404,6 +404,11 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 - `../tests/switch/papers.py`: gate 7. It takes the commands out of the operator documents and runs them with Rust
   programs: README, `CLUSTER.md`, `BACKUP_RESTORE.md`, `REPLICATION.md` (a lost standby), and `ENGINE_CHANGE.md` over and
   back under load. CI also runs the tests of the runbook in `REPLICATION.md` on a directory of Rust programs.
+- `../bench/rust_default/`: the harness of gates 5 and 6, for the R640. `speed.py` compares the engines cell by cell by the
+  limits of `criteria.json`, which is frozen with its checksum before a run counts; CI runs a few cells with
+  `hosted.json`, and every cell on demand. `power.py` cuts the power under load and compares every operation with the
+  clients' logs; CI tries it on a disk that fails from one moment to the next (`dm_machine.sh`), and on one that loses
+  what it confirmed, which it must find.
 - `tests/hostile/`: gate 4, hostile input. Each reader of bytes from a socket or a disk, in the server, the witness and
   `snc_rs_ctl`, gets real input that was changed: with a wrong checksum, with the checksum made right again, cut, doubled,
   out of order. A small model that is not the reader's code says before each input what must come of it, and the state of

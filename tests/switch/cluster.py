@@ -29,7 +29,10 @@ def wait(cond, what, timeout=90, every=0.05):
 class Cluster:
     """`engines`: name -> {"server", "witness", "ctl"} paths. Node 2g+1 and, in a pair, 2g+2 are group g."""
 
-    def __init__(self, work, engines, groups=2, pair=True, seed=1, engine=None, args=(), keep_links=True):
+    def __init__(self, work, engines, groups=2, pair=True, seed=1, engine=None, args=(), keep_links=True,
+                 shards=SHARDS, objects=20000, checkpoint_s=5, tls=True, place=lambda name: ([], [])):
+        """`place`: for a process, what goes before its command, and a server's --cpus."""
+        self.shards, self.objects, self.checkpoint_s, self.with_tls, self.place = shards, objects, checkpoint_s, tls, place
         self.work, self.engines, self.r, self.more = work, engines, random.Random(f"cluster {seed}"), list(args)
         self.keep_links = keep_links
         self.pair, self.procs, self.engine, self.logs = pair, {}, {}, f"{work}/logs"
@@ -39,19 +42,20 @@ class Cluster:
         first = engine or sorted(engines)[0]
         self.members = [[2 * g + 1, 2 * g + 2] if pair else [g + 1] for g in range(groups)]
         nodes = [k for m in self.members for k in m]
-        ports = free_ports(3 + 5 * len(nodes), span=SHARDS)
+        ports = free_ports(3 + 5 * len(nodes), span=shards)
         self.wports = ports[:3]
         self.ports = {k: dict(zip(("admin", "link", "client", "repl", "seed"), ports[3 + 5 * i:])) for i, k in enumerate(nodes)}
-        self.sh(CERTS, "ca", f"{work}/ca", "lab")
-        for role, name in [("operator", "op"), ("client", "app"), *(("member", f"w{i}") for i in range(3)),
+        if tls:
+            self.sh(CERTS, "ca", f"{work}/ca", "lab")
+        for role, name in tls * [("operator", "op"), ("client", "app"), *(("member", f"w{i}") for i in range(3)),
                            *(("member", f"node-{k}") for k in nodes)]:
             self.sh(CERTS, "issue", f"{work}/ca", role, name)
         self.control = ",".join(f"w{i}@127.0.0.1:{p}" for i, p in enumerate(self.wports))
-        self.net = load.Net({"certs": f"{work}/ca/op"})
+        self.net = self.net_of("op")
         for i in range(3):
             self.witness(i, first, "--new-state", "1")
         self.ctl("--placement-v2", "init", "--nodes", ",".join(f"{k}@127.0.0.1:{self.ports[k]['admin']}" for k in nodes),
-                 "--groups", ",".join(f"{SHARDS}:" + "+".join(f"{k}/{self.ports[k]['link']}/{self.ports[k]['client']}"
+                 "--groups", ",".join(f"{shards}:" + "+".join(f"{k}/{self.ports[k]['link']}/{self.ports[k]['client']}"
                                                              for k in m) for m in self.members), ok=None)
         self.authority = self.ctl("lease-authority", ok=None)
         for m in self.members:
@@ -69,14 +73,18 @@ class Cluster:
         return r.stdout.strip()
 
     def tls(self, name):
-        return ["--tls-dir", f"{self.work}/ca/{name}", "--cluster-name", "lab"]
+        return ["--tls-dir", f"{self.work}/ca/{name}", "--cluster-name", "lab"] if self.with_tls else []
+
+    def net_of(self, name):
+        return load.Net({"certs": self.with_tls and f"{self.work}/ca/{name}"})
 
     # ---- processes ----
 
     def run(self, name, engine, args):
         out = open(f"{self.work}/{name}.log", "a")
         print(f"--- {engine}: {' '.join(map(str, args[1:]))}", file=out, flush=True)
-        self.procs[name], self.engine[name] = subprocess.Popen([str(a) for a in args], stdout=out, stderr=out), engine
+        args = [str(a) for a in self.place(name)[0] + args]
+        self.procs[name], self.engine[name] = subprocess.Popen(args, stdout=out, stderr=out), engine
 
     def witness(self, i, engine, *more):
         groups = []
@@ -96,8 +104,9 @@ class Cluster:
 
     def spawn(self, k, engine, *more):
         p, peer = self.ports[k], self.peer(k)
-        args = [self.engines[engine]["server"], "--shards", SHARDS, "--objects", 20000, "--data-dir", f"{self.work}/n{k}",
-                "--control", self.control, "--node-id", k, "--admin-port", p["admin"], "--checkpoint-s", 5,
+        args = [self.engines[engine]["server"], "--shards", self.shards, "--objects", self.objects, "--data-dir", f"{self.work}/n{k}",
+                "--control", self.control, "--node-id", k, "--admin-port", p["admin"], "--checkpoint-s", self.checkpoint_s,
+                *self.place(f"n{k}")[1],
                 *(["--links-generation-file", f"{self.work}/n{k}.links"] if self.keep_links else []), "--lease-authority", self.authority, *self.tls(f"node-{k}"), *self.more]
         if peer:
             args += ["--witness", self.control, "--replica-of", f"node-{peer}@127.0.0.1:{self.ports[peer]['repl']}",
@@ -124,7 +133,7 @@ class Cluster:
 
     def ask(self, port, line, alpn="snc-admin/1", cert="op"):
         """One line to an admin or a witness port; None without an answer."""
-        net = self.net if cert == "op" else load.Net({"certs": f"{self.work}/ca/{cert}"})
+        net = self.net if cert == "op" else self.net_of(cert)
         try:
             c = load.Conn(net, port, alpn)
         except OSError:
@@ -271,7 +280,7 @@ class Cluster:
             accounts.append([*first, *(create(i % len(conn), first[i % len(conn)]) for i in range(each - len(first)))])
         self.slots = sorted({load.slot_of(a) for w in accounts for a in w})
         owner = self.placement()["slots"]
-        config = {"certs": f"{self.work}/ca/app", "seed": self.r.random(), "logs": self.logs, "shards": SHARDS, "pause": pause,
+        config = {"certs": f"{self.work}/ca/app", "seed": self.r.random(), "logs": self.logs, "shards": self.shards, "pause": pause,
                   "groups": [[{"id": k, **self.ports[k]} for k in m] for m in self.members],
                   "owner": {s: owner[s] for s in self.slots}, "accounts": [[a.hex() for a in w] for w in accounts]}
         with open(f"{self.work}/config.json", "w") as f:

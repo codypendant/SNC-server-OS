@@ -11,7 +11,9 @@ is a failure. With --all the waiting rows run too: one that passes, or whose ser
 does not name, is a failure, so the list cannot go stale. A waiting row must meet a refusal it names, or, with "; seen
 TEXT", print TEXT: any other reason to fail, a broken server above all, is a failure too.
 
-Usage: run_on_engine.py BUILD ENGINE [--all] [TEST...]
+--part K/N: every Nth row only, from the Kth.
+
+Usage: run_on_engine.py BUILD ENGINE [--all] [--part K/N] [TEST...]
 """
 import glob
 import os
@@ -107,6 +109,12 @@ def verdict(cmd, state, build, engine, run_all):
 
 def main():
     args = [a for a in sys.argv[1:] if a != "--all"]
+    part, parts = 1, 1
+    if "--part" in args:
+        i = args.index("--part")
+        part, parts = map(int, args[i + 1].split("/"))
+        assert 1 <= part <= parts
+        del args[i:i + 2]
     build, engine = os.path.abspath(args[0]), args[1]
     if engine != "cxx":
         engine = os.path.abspath(engine)
@@ -115,7 +123,7 @@ def main():
     todo = [r for r in rows() if not only or r[0][0] in only]
     assert only <= {r[0][0] for r in todo}, f"no row for {sorted(only - {r[0][0] for r in todo})}"
     count = {}
-    for cmd, state in todo:
+    for cmd, state in todo[part - 1::parts]:
         v, out = verdict(cmd, state, build, engine, "--all" in sys.argv)
         if v.startswith("fail"):
             print(out)
