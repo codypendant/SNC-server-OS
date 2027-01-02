@@ -181,6 +181,14 @@ jobs:
           for shape in cluster pair single; do
             rust/tests/own_net.sh python3 tests/switch/change.py build build-rust --shape $shape --seed $GITHUB_RUN_NUMBER
           done
+      - name: The operator documents, followed with Rust programs
+        working-directory: .
+        run: |
+          rust/tests/own_net.sh python3 tests/switch/papers.py build rust/target/release
+          ln -s "$PWD/build/net_bench" build-rust/net_bench
+          for t in restart_yield promote_guard empty_primary backup_restore; do
+            rust/tests/own_net.sh python3 tests/test_$t.py build-rust
+          done
 
   hours:
     name: one engine for hours

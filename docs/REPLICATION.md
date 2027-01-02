@@ -706,7 +706,10 @@ lease** from a sync primary, and answers `E_STALE` without one.
   may still need (from the standby's last acked LSN), up to
   `replica_retain_disk_bytes` per shard (16 GiB by default) beyond what the
   checkpoint itself keeps. Past that budget the oldest go, and a standby
-  that needs them is reported `repl_lost`: it must be reseeded.
+  that needs them is reported `repl_lost`: it must be reseeded. **The primary
+  then dials no standby until it is restarted:** clear the standby's directory,
+  start it with `--seed-from`, and restart the primary (`STATUS` says
+  `achievable=ha` once the two copies are there).
 - **Seeding** (round 2). A primary started with `seed_port`
   (`snc_server --seed-port P`) serves its active checkpoint's files. A
   standby started on an empty directory with `seed_from`

@@ -43,7 +43,7 @@ systems; they support no general performance claim.
 - replication covers two nodes only; ports use mutual TLS 1.3 only when
   started with `--tls-dir` (AFR-D-07 slices S1-S3, PRs 332, 344 and 357;
   [design](docs/PORT_AUTHENTICATION_DESIGN.md)), and without it every listener
-  and dial is loopback only; the Rust server has no authentication;
+  and dial is loopback only;
 - behavior on power loss with volatile device caches is not verified;
 - no timers, cancellation, external-effect executor, backup/restore or
   multi-object snapshots.
@@ -97,9 +97,11 @@ unchanged.
 **Rust.** The Rust-native production build is accepted in the ADR above. On
 2026-12-10 the owner authorized a ground-up Rust core ahead of the readiness
 review ([record](docs/handoff/RUST_Slice1_Owner_Decision.md)). [rust/](rust)
-holds one shard with execute, WAL, recovery and a wire-protocol server,
-checked against the C++ engine by a differential test; its open items are in
-[rust/README.md](rust/README.md). The Rust/C++
+holds the server, the witness and `snc_ctl`, built in five accepted stages and
+checked against the C++ engine by differential tests and by the same process
+tests; its open items are in [rust/README.md](rust/README.md). Whether it
+becomes the default is decided by the gates of
+[docs/RUST_DEFAULT_PLAN.md](docs/RUST_DEFAULT_PLAN.md). The Rust/C++
 [comparison plan](docs/RUST_CXX_COMPARISON_PLAN.md) is merged as PROPOSED, and
 its R-0 storage fault tests merged as PR 331; each further increment waits for
 the owner's authorization. The C++ prototype stays the
@@ -148,6 +150,17 @@ AUTH=$(./build/snc_ctl --control 127.0.0.1:7500 lease-authority)
 ./build/snc_server --cpus 0,1 --port 7400 --leases 127.0.0.1:7500 --lease-authority $AUTH &
 ./build/net_bench --cpus 2,3 --threads 2 --port 7400 --route owner
 ```
+
+The same programs exist in Rust ([rust/README.md](rust/README.md)), with the same options and files. This puts them where
+the commands of this page and of the operator documents find them (the benchmarks are C++ only):
+
+```sh
+cargo build --release --manifest-path rust/Cargo.toml
+mkdir -p build-rust
+for x in server witness ctl; do ln -sfn "$PWD/rust/target/release/snc_rs_$x" "build-rust/snc_$x"; done
+```
+
+Changing a running node, pair or cluster from one to the other and back: [docs/ENGINE_CHANGE.md](docs/ENGINE_CHANGE.md).
 
 Flags and method: [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
 [docs/ROUTING.md](docs/ROUTING.md). Replication, witnesses and slot moves:
