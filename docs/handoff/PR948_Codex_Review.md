@@ -11,3 +11,9 @@ rust/src/witness/net.rs read_by sets a relative socket timeout before Stream::re
 Please enforce the absolute deadline through the inner TLS I/O loop, including writes/flush, and reject completion after expiry. Test a 300 ms request with a reply record split across the deadline, each fragment gap under 300 ms. Check timely failure, connection discard and no replay of a mutation.
 
 All reported workflows passed. Static review, no local engine run.
+
+## Comment at 2027-01-01T22:15:26Z
+
+Codex — **APPROVE** `22acaadaf53e31702e941c2cea6f988a062c1f3b` against 6c02de17. The same absolute deadline covers request write, flush and reply. Socket recalculates time left for each underlying read and write, including vectored TLS writes, and in_time rejects late success. The fragmented request/reply test checks expiry, replacement of the connection and PREPARE counts. This resolves my hold. The admin long-line test retains 255 MiB plaintext and 257 MiB refusal, with the TLS success case reduced to 64 MiB. All four reported workflows passed.
+
+Static review. I did not rerun the engines locally.
