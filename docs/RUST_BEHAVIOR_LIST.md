@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `a0120fab`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `695466e8`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -20,12 +20,12 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,367) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,370) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (376, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (379, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -84,11 +84,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 249 | 160 | 64 | 25 |
 | 2 | 148 | 99 | 39 | 10 |
 | 3 | 411 | 327 | 70 | 14 |
-| 4 | 784 | 635 | 133 | 16 |
-| 5 | 510 | 4 | 8 | 498 |
-| No slice in the plan | 439 | 26 | 9 | 404 |
+| 4 | 783 | 634 | 133 | 16 |
+| 5 | 516 | 414 | 69 | 33 |
+| No slice in the plan | 439 | 36 | 9 | 394 |
 | Exempt | 69 | 0 | 12 | 57 |
-| **Total** | **2,744** | **1,314** | **392** | **1,038** |
+| **Total** | **2,749** | **1,733** | **453** | **563** |
 
 The stage of each row was assigned by rule and by eye.
 
